@@ -13,6 +13,49 @@ import { carregarGruposFornecedores } from "@/lib/senior/vinculosOc";
 // (GetDBInfo), com a situacao de aprovacao, se ja tem titulo e se tem dossie.
 // A tela so' mostra as que AINDA NAO TEM titulo: a que ja' virou titulo segue na Programacao de Pagamento
 // (regra em src/lib/conferenciaOc/titulosDaOc.ts).
+//
+// 29/11/2026 (pagamentos travados, tela levando ate' 30 min ou dando erro): todas as consultas desta tela passam por UMA FILA
+// so' da Senior, compartilhada pelo processo inteiro (src/lib/senior/getDbInfo.ts) -- quando mais de uma pessoa abre a tela ao
+// mesmo tempo (comum na hora de aprovar pagamento), as consultas de todo mundo se empilham ali. Mudanca: o resultado da Senior
+// por periodo (de/ate) fica em cache por CACHE_SENIOR_MS -- so' a primeira pessoa a pedir aquele periodo nesse intervalo
+// consulta a Senior de verdade; o resto pega o que ja foi buscado. O que vem do banco local (dossie, titulo gerado aqui,
+// vinculo manual, NF associada) continua sendo lido direto a cada chamada, sem cache, porque e' rapido e precisa estar em dia
+// com o que acabou de acontecer na tela. Erro NAO fica em cache (uma falha passageira da Senior nao trava o periodo por 90s).
+const CACHE_SENIOR_MS = 90_000;
+type DadosSeniorDoPeriodo = {
+  ocs: Awaited<ReturnType<typeof listarOcsPorVencimento>>;
+  grupos: Awaited<ReturnType<typeof carregarGruposFornecedores>>;
+  titulos: Awaited<ReturnType<typeof lerTitulosDasOcs>>["titulos"];
+  nfsSenior: Awaited<ReturnType<typeof lerTitulosDasOcs>>["nfs"];
+  titulosConferidos: boolean;
+};
+const cacheConferenciaOc = ((globalThis as { __cacheConferenciaOc?: Map<string, { quando: number; dados: DadosSeniorDoPeriodo }> }).__cacheConferenciaOc ??= new Map());
+
+async function dadosDaSeniorComCache(de: string, ate: string): Promise<DadosSeniorDoPeriodo> {
+  const chave = `${de}|${ate}`;
+  const emCache = cacheConferenciaOc.get(chave);
+  if (emCache && Date.now() - emCache.quando < CACHE_SENIOR_MS) {
+    console.log(`[conferencia-oc] cache HIT ${chave} (${Math.round((Date.now() - emCache.quando) / 1000)}s atras) -- nao consultou a Senior`);
+    return emCache.dados;
+  }
+  console.log(`[conferencia-oc] cache MISS ${chave} -- vai consultar a Senior agora`);
+
+  const ocs = await listarOcsPorVencimento(de, ate); // falha aqui = excecao pro chamador (nao ha' o que mostrar sem isso)
+
+  // Titulos de cada OC, lidos agora na Senior (NF de compra, USU_NUMOCP do titulo, numero digitado, grupo de fornecedores
+  // e vinculo manual). Se a Senior falhar so' nessa parte, a tela cai na conferencia antiga (base espelhada) e avisa.
+  let dados: DadosSeniorDoPeriodo;
+  try {
+    const grupos = await carregarGruposFornecedores();
+    const { titulos, nfs: nfsSenior } = await lerTitulosDasOcs(ocs, grupos);
+    dados = { ocs, grupos, titulos, nfsSenior, titulosConferidos: true };
+  } catch (e) {
+    console.error("[conferencia-oc] titulos na Senior:", String((e as Error)?.message ?? e).replace(/<[^>]+>/g, " ").slice(0, 200));
+    dados = { ocs, grupos: new Map(), titulos: [], nfsSenior: [], titulosConferidos: false };
+  }
+  cacheConferenciaOc.set(chave, { quando: Date.now(), dados });
+  return dados;
+}
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -27,12 +70,13 @@ export async function GET(req: Request) {
   const ate = u.searchParams.get("ate") ?? "";
   if (!ISO.test(de) || !ISO.test(ate) || de > ate) return NextResponse.json({ error: "Informe o período de vencimento (de/até)." }, { status: 422 });
 
-  let ocs;
+  let dadosSenior: DadosSeniorDoPeriodo;
   try {
-    ocs = await listarOcsPorVencimento(de, ate);
+    dadosSenior = await dadosDaSeniorComCache(de, ate);
   } catch (e) {
     return NextResponse.json({ error: `Não foi possível consultar a Senior: ${(e as Error).message}` }, { status: 502 });
   }
+  const { ocs, grupos, titulos, nfsSenior, titulosConferidos } = dadosSenior;
 
   const numeros = ocs.map((o) => o.numOcp);
   const [dossies, gerados, manuais] = await Promise.all([
@@ -69,23 +113,15 @@ export async function GET(req: Request) {
     else validos.push(g);
   }
 
-  // Titulos de cada OC, lidos agora na Senior (NF de compra, USU_NUMOCP do titulo, numero digitado, grupo de fornecedores,
-  // vinculo manual e titulo gerado aqui). Se a Senior falhar nessa parte, cai na conferencia antiga (base espelhada, so' o
-  // numero digitado) e a tela avisa.
-  let apuracao: Map<string, ApuracaoTitulos> | null = null;
-  try {
-    const grupos = await carregarGruposFornecedores();
-    const { titulos, nfs: nfsSenior } = await lerTitulosDasOcs(ocs, grupos);
-    apuracao = apurarTitulosDasOcs(ocs, {
-      titulos,
-      nfs: nfsSenior,
-      manuais,
-      gerados: validos.map((g) => ({ ...g, vencimento: g.vencimento.toISOString().slice(0, 10) })),
-      grupos,
-    });
-  } catch (e) {
-    console.error("[conferencia-oc] titulos na Senior:", String((e as Error)?.message ?? e).replace(/<[^>]+>/g, " ").slice(0, 200));
-  }
+  const apuracao: Map<string, ApuracaoTitulos> | null = titulosConferidos
+    ? apurarTitulosDasOcs(ocs, {
+        titulos,
+        nfs: nfsSenior,
+        manuais,
+        gerados: validos.map((g) => ({ ...g, vencimento: g.vencimento.toISOString().slice(0, 10) })),
+        grupos,
+      })
+    : null;
 
   const resposta = apuracao ? montarPelaSenior(ocs, apuracao) : await montarPelaBaseEspelhada(ocs, validos);
   return NextResponse.json({
