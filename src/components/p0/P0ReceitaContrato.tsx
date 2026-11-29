@@ -3,8 +3,9 @@
 // Aba P0 > Receita: o previsto de faturamento do contrato, item a item (cada linha da planilha de medicoes), mes a mes, comparado com o
 // realizado da aba Receita e Medicao (NF + ND + medido ainda sem nota). O realizado aqui e' so' o TOTAL do mes: a medicao do Senior e' organizada
 // por pedido/boletim, nao pelas mesmas atividades da planilha, entao nao da' pra casar item a item com seguranca -- pra ver a medicao linha a
-// linha de verdade, o link abaixo leva pra la. Clicar numa celula do previsto abre as linhas do P0 por tras daquele valor (mesmo mecanismo do P0
-// de custos).
+// linha de verdade, o link abaixo leva pra la. Clicar numa celula do previsto abre as linhas do P0 por tras daquele valor; clicar no grafico
+// destaca o mes na tabela. Dois graficos, mesma logica do P0 de custos: "Previsto x realizado" (mensal/acumulado) e "Acompanhamento mensal"
+// (linha/acumulado, so' aparece quando ja' ha' realizado no periodo).
 
 import { useMemo, useState } from "react";
 import { serieDaConta, soma } from "@/lib/custos/agregacao";
@@ -39,6 +40,9 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
   const mesesP = useMemo(() => mesesEntre(p0.mesIni, p0.mesFim), [p0.mesIni, p0.mesFim]);
   const [deEsc, setDeEsc] = useState<string | null>(null);
   const [ateEsc, setAteEsc] = useState<string | null>(null);
+  const [modoCol, setModoCol] = useState<"mensal" | "acumulado">("mensal");
+  const [modo, setModo] = useState<"linha" | "acumulado">("linha");
+  const [mesDestaque, setMesDestaque] = useState<string | null>(null);
   const mesAtual = new Date().toISOString().slice(0, 7);
   const mesCorrente = mesesP.includes(mesAtual) ? mesAtual : "";
 
@@ -67,6 +71,7 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
   const totalRealizadoJ = soma(realizadoJ.filter((v): v is number => v !== null));
   const maxCelula = Math.max(1, ...linhas.flatMap((l) => l.serie.map((v) => Math.abs(v))));
   const maior = linhas[0] ?? null;
+  const temRealizado = !realizado.carregando && realizadoJ.some((v) => v !== null && v > 0.005);
 
   const [alvo, setAlvo] = useState<AlvoP0 | null>(null);
 
@@ -99,12 +104,46 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
         <Kpi rotulo="Maior linha prevista" valor={<span className="block truncate text-lg">{maior ? maior.conta.contaFinanceira : "—"}</span>} detalhe={maior && totalJ ? `${moedaCompacta(maior.total)} · ${percentual(maior.total / totalJ, 0)} do previsto` : undefined} />
       </div>
 
-      <Cartao titulo="Previsto × realizado, mês a mês" subtitulo="O que o P0 previa faturar e o que o Senior já reconheceu de receita em cada mês">
+      <Cartao
+        titulo="Previsto × realizado, mês a mês"
+        subtitulo={modoCol === "acumulado" ? "Quanto o P0 previa acumular e quanto o Senior já reconheceu de receita" : "O que o P0 previa faturar em cada mês contra o que o Senior já reconheceu · os meses por vir mostram só o previsto"}
+        acao={
+          <div className="inline-flex overflow-hidden rounded-lg border border-gray-200" role="group" aria-label="Tipo de gráfico">
+            {(["mensal", "acumulado"] as const).map((k) => (
+              <button key={k} type="button" onClick={() => setModoCol(k)} className={`px-3 py-1.5 text-[13px] font-medium ${modoCol === k ? "bg-brand text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+                {k === "mensal" ? "Mensal" : "Acumulado"}
+              </button>
+            ))}
+          </div>
+        }
+      >
         <div className="mb-3">
-          <LegendaPrevistoRealizado modo="mensal" temRealizado={!realizado.carregando} />
+          <LegendaPrevistoRealizado modo={modoCol} temRealizado={temRealizado} />
         </div>
-        <GraficoPrevistoRealizado meses={mesesJ} previsto={previstoJ} realizado={realizadoJ} mesCorrente={mesCorrente} modo="mensal" />
+        <GraficoPrevistoRealizado meses={mesesJ} previsto={previstoJ} realizado={realizadoJ} mesCorrente={mesCorrente} modo={modoCol} mesDestaque={mesDestaque ?? undefined} onMesClick={setMesDestaque} />
+        {!temRealizado && <p className="mt-2 text-[13px] text-gray-500">Ainda não há realizado no período. O previsto continua valendo; o realizado aparece aqui assim que o Senior reconhecer a receita.</p>}
       </Cartao>
+
+      {temRealizado && (
+        <Cartao
+          titulo="Acompanhamento mensal"
+          subtitulo={modo === "acumulado" ? "Quanto o P0 previa acumular e quanto o Senior já reconheceu de receita · * mês em andamento (só o já reconhecido)" : "A linha do realizado contra a linha do previsto no P0, mês a mês · * mês em andamento (só o já reconhecido)"}
+          acao={
+            <div className="inline-flex overflow-hidden rounded-lg border border-gray-200" role="group" aria-label="Tipo de gráfico">
+              {(["linha", "acumulado"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setModo(k)} className={`px-3 py-1.5 text-[13px] font-medium ${modo === k ? "bg-brand text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+                  {k === "linha" ? "Mensal" : "Acumulado"}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <div className="mb-3">
+            <LegendaPrevistoRealizado modo={modo} temRealizado={temRealizado} />
+          </div>
+          <GraficoPrevistoRealizado meses={mesesJ} previsto={previstoJ} realizado={realizadoJ} mesCorrente={mesCorrente} modo={modo} mesDestaque={mesDestaque ?? undefined} onMesClick={setMesDestaque} />
+        </Cartao>
+      )}
 
       <Cartao titulo="Receita prevista × mês, item a item" subtitulo="Clique numa célula para ver as linhas do P0 por trás do valor">
         <div className="overflow-x-auto rounded-xl border border-gray-100">
@@ -114,7 +153,7 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
                 <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left">Item</th>
                 <th className="px-3 py-2 text-right">Total</th>
                 {mesesJ.map((m) => (
-                  <th key={m} className="whitespace-nowrap px-2 py-2 text-right">{mesCurto(m)}</th>
+                  <th key={m} className={`whitespace-nowrap px-2 py-2 text-right ${m === mesDestaque ? "bg-brand-light/70 text-gray-900" : ""}`}>{mesCurto(m)}</th>
                 ))}
               </tr>
             </thead>
@@ -124,7 +163,7 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
                   <td className="sticky left-0 z-10 bg-white px-3 py-1.5 font-medium text-gray-800">{l.conta.contaFinanceira}</td>
                   <td className="px-3 py-1.5 text-right font-semibold text-gray-900" title={moeda(l.total)}>{moedaCompacta(l.total)}</td>
                   {l.serie.map((v, i) => (
-                    <td key={mesesJ[i]} className="px-1 py-1" title={`${l.conta.contaFinanceira} · ${mesCurto(mesesJ[i])}: ${moeda(v)} previsto`}>
+                    <td key={mesesJ[i]} className={`px-1 py-1 ${mesesJ[i] === mesDestaque ? "bg-brand-light/40" : ""}`} title={`${l.conta.contaFinanceira} · ${mesCurto(mesesJ[i])}: ${moeda(v)} previsto`}>
                       {v ? (
                         <button
                           type="button"
@@ -145,14 +184,14 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
                 <td className="sticky left-0 z-10 bg-gray-50 px-3 py-2">Total previsto</td>
                 <td className="px-3 py-2 text-right" title={moeda(totalJ)}>{moedaCompacta(totalJ)}</td>
                 {previstoJ.map((v, i) => (
-                  <td key={mesesJ[i]} className="px-2 py-2 text-right text-[12.5px]" title={moeda(v)}>{moedaCompacta(v).replace("R$ ", "")}</td>
+                  <td key={mesesJ[i]} className={`px-2 py-2 text-right text-[12.5px] ${mesesJ[i] === mesDestaque ? "bg-brand-light/40" : ""}`} title={moeda(v)}>{moedaCompacta(v).replace("R$ ", "")}</td>
                 ))}
               </tr>
               <tr className="border-t border-gray-100 text-gray-500">
                 <td className="sticky left-0 z-10 bg-white px-3 py-2">Realizado (Senior)</td>
                 <td className="px-3 py-2 text-right" title={moeda(totalRealizadoJ)}>{realizado.carregando ? "…" : moedaCompacta(totalRealizadoJ)}</td>
                 {realizadoJ.map((v, i) => (
-                  <td key={mesesJ[i]} className="px-2 py-2 text-right text-[12.5px]" title={v === null ? "sem dado" : moeda(v)}>{v === null ? <span className="text-gray-300">–</span> : moedaCompacta(v).replace("R$ ", "")}</td>
+                  <td key={mesesJ[i]} className={`px-2 py-2 text-right text-[12.5px] ${mesesJ[i] === mesDestaque ? "bg-brand-light/40" : ""}`} title={v === null ? "sem dado" : moeda(v)}>{v === null ? <span className="text-gray-300">–</span> : moedaCompacta(v).replace("R$ ", "")}</td>
                 ))}
               </tr>
             </tbody>
