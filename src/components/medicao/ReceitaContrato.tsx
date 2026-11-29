@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Conciliacao, MesConc, Vinculo } from "@/lib/medicao/conciliacao";
 import { origemNoSenior } from "@/lib/medicao/origem";
 import { mesCurto, mesLongo, moeda, moedaCompacta } from "@/lib/custos/formato";
+import { useP0Custos } from "@/components/p0/useP0Custos";
 import CurvaFaturamentoContrato from "./CurvaFaturamentoContrato";
 
 type Resposta = {
@@ -97,6 +98,15 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
   const notaAcimaNoMes = !!c && !!mes && (c.meses.find((x) => x.mes === mes)?.dif ?? 0) < -0.05; // mes em que a nota passou do pedido: pedido sem nota ligada nao quer dizer "nota nao entrada"
   const origem = useMemo(() => (c && mes ? origemNoSenior(c, mes) : null), [c, mes]); // fatos do Senior quando o mes nao fecha (nota sem pedido lancado, pedido sem nota)
 
+  // Previsto no P0 de receita deste CCU, somado por mes, pra comparar com o faturado na curva. Contrato sem P0 de receita = sem linha (undefined).
+  const p0Receita = useP0Custos(dados?.ccu ?? "", "receita");
+  const previstoP0 = useMemo(() => {
+    if (p0Receita.estado !== "ok") return null;
+    const porMes = new Map<string, number>();
+    for (const conta of p0Receita.p0.contas) for (const ponto of conta.meses) porMes.set(ponto.competencia.slice(0, 7), (porMes.get(ponto.competencia.slice(0, 7)) ?? 0) + ponto.valor);
+    return porMes;
+  }, [p0Receita]);
+
   if (erro && !dados) return <div className={`rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 ${className}`} role="alert">{erro}</div>;
   if (!dados) return <div className={`h-72 animate-pulse rounded-2xl bg-gray-200/70 ${className}`} aria-busy />;
   if (!c) return <section className={`rounded-2xl border border-gray-100 bg-white p-5 text-sm text-gray-500 shadow-soft ${className}`}>Este contrato ainda não tem pedido de medição no Senior; a receita aparece quando houver.</section>;
@@ -107,7 +117,7 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
   const mesAtual = dados.mesAtual ?? new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
   const curva = dados.semFaturamento
     ? <p className="rounded-xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">A curva de faturamento fica disponível quando as notas forem sincronizadas.</p>
-    : <CurvaFaturamentoContrato meses={c.meses} de={dados.de ?? de} ate={dados.ate ?? ate} mesAtual={mesAtual} />;
+    : <CurvaFaturamentoContrato meses={c.meses} de={dados.de ?? de} ate={dados.ate ?? ate} mesAtual={mesAtual} previstoP0={previstoP0} />;
   if (somenteCurva) return <section className={`space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-soft ${className}`} aria-label="Faturamento mensal do contrato">
     <header><h2 className="text-[15px] font-semibold text-gray-900">Faturamento mensal</h2><p className="mt-1 text-[13px] text-gray-500">Notas fiscais e notas de débito por competência, no período selecionado.</p></header>
     {avisoFaturamento}
