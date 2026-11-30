@@ -48,6 +48,7 @@ const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: 
   { href: "/pdi", module: "gestao", label: "PDI", icon: IconTrendingUp, modulos: ["pdi"] },
   { href: "/timesheet", module: "gestao", label: "Timesheet", icon: IconCalendar, modulos: ["timesheet_auto"] },
   { href: "/aprovacoes", module: "gestao", label: "Aprovações", icon: IconCheckCircle, modulos: ["aprovacoes_projetos"] },
+  { href: "/minhas-ocs", module: "comum", label: "Minhas OCs", icon: IconFolders, modulos: ["minhas_ocs"] },
   // modulo proprio "Aprovações de OC" (26/11/2026): minhas pendentes (ao vivo na Senior) e o painel geral sincronizado
   { href: "/aprovacoes/oc", module: "aprovacoes_oc", label: "Minhas aprovações de OC", icon: IconCheckCircle, modulos: ["aprovacoes_oc", "aprovacoes_oc_todas"] },
   { href: "/aprovacoes/requisicao", module: "aprovacoes_oc", label: "Minhas aprovações de requisição", icon: IconCheckCircle, modulos: ["aprovacoes_oc", "aprovacoes_oc_todas"] },
