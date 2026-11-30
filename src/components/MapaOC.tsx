@@ -5,6 +5,7 @@ import { montarConferenciaPagamento } from "@/lib/pagamentos/conferenciaPagament
 import type { DadosSeniorDoTitulo } from "@/lib/senior/dadosPagamentoTitulos";
 import { codigoPeloNome, nomeConta } from "@/lib/custos/planoContas";
 import { sincronizarEAcompanhar } from "@/lib/senior/sincronizacao/cliente";
+import AnexosDaOc from "@/components/AnexosDaOc";
 
 // Modal com o descritivo completo de uma Ordem de Compra do Senior
 // (fornecedor, valor, rateio por centro de custo, alçada/níveis de
@@ -535,6 +536,8 @@ export default function MapaOC({
               </div>
             )}
           </dl>
+
+          <AnexosDaOc numOcp={a.numOcp} />
 
           {titulosVinculados && titulosVinculados.length > 0 && (
             <div className="mb-4">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import AnexosDaOc from "@/components/AnexosDaOc";
 
 // Detalhe completo de uma OC pendente do usuario: dados do web service (itens, quantidades, valores, rateios, observacao) +
 // niveis de aprovacao e vencimento lidos ao vivo na Senior (/api/aprovacoes-oc/detalhe).
@@ -116,6 +117,10 @@ export default function DetalheOcModal({ oc, aoFechar, aoDecidir }: { oc: OcDeta
             </table>
           </div>
         </section>
+
+        <div className="mb-4">
+          <AnexosDaOc numOcp={String(oc.numero)} />
+        </div>
 
         <div className="flex justify-end gap-2">
           <button onClick={() => aoDecidir("reprovar")} className="rounded-lg border border-red-300 px-4 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50">Reprovar</button>

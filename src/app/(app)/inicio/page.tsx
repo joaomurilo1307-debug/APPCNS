@@ -8,6 +8,7 @@ import { modulosDoUsuario } from "@/lib/acesso/servidor";
 // Tela inicial: escolhe o modulo. Cada cartao aparece se a pessoa entra em ao menos um modulo do grupo (catalogo de acesso) e
 // abre o primeiro modulo liberado dela.
 const IDS_APROVACAO_OC = ["aprovacoes_oc", "aprovacoes_oc_todas"];
+const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs"];
 const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string; descricao: string; icon: any }[] = [
   {
     grupos: ["gestao"],
@@ -29,6 +30,14 @@ const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string
     descricao: "As ordens de compra e as requisições de estoque que aguardam a sua aprovação na Senior, e o painel geral das OCs.",
     icon: IconCheckCircle,
   },
+  {
+    grupos: [],
+    ids: ["minhas_ocs"],
+    href: "/minhas-ocs",
+    titulo: "Minhas OCs",
+    descricao: "As ordens de compra que você emitiu na Senior: anexe documentos para os aprovadores.",
+    icon: IconFolders,
+  },
 ];
 
 export default async function InicioPage() {
@@ -36,10 +45,10 @@ export default async function InicioPage() {
   const user = session?.user as any;
   const liberados = new Set(user?.id ? await modulosDoUsuario(user) : []);
   const modulos = CARTOES.flatMap((c) => {
-    // as aprovacoes de OC tem cartao proprio: nao contam para abrir o cartao do Financeiro
+    // as aprovacoes de OC e Minhas OCs tem cartao proprio: nao contam para abrir o cartao do Financeiro
     const primeiro = c.ids
       ? MODULOS.find((m) => c.ids!.includes(m.id) && liberados.has(m.id))
-      : MODULOS.find((m) => c.grupos.includes(m.grupo) && !IDS_APROVACAO_OC.includes(m.id) && liberados.has(m.id));
+      : MODULOS.find((m) => c.grupos.includes(m.grupo) && !IDS_COM_CARTAO_PROPRIO.includes(m.id) && liberados.has(m.id));
     return primeiro ? [{ ...c, href: c.href ?? primeiro.href }] : [];
   });
 
