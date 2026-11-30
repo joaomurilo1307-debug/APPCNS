@@ -207,17 +207,31 @@ export default function ConferenciaOcPage() {
     }
   }
 
-  // Enquanto houver dossiê sendo gerado, atualiza só o status dos dossiês a cada 8 s.
+  async function cancelarDossie(o: Oc) {
+    try {
+      await fetch("/api/dossies/gerar", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ numOcp: o.numOcp, codFil: o.codFil }) }).then(json);
+      setOcs((l) => l.map((x) => (x.numOcp === o.numOcp && x.codFil === o.codFil ? { ...x, dossieStatus: "ERRO", dossieMotivo: "Geração cancelada." } : x)));
+    } catch (e) {
+      setAviso(`OC ${o.numOcp}: ${(e as Error).message}`);
+    }
+  }
+
+  // Enquanto houver dossiê sendo gerado, atualiza só o status dos dossiês: 8 s DEPOIS da resposta anterior (30/11/2026: com
+  // setInterval as recargas se empilhavam quando a Senior demorava, cada uma uma consulta completa).
   const algumGerando = ocs.some((o) => o.dossieStatus === "GERANDO");
   useEffect(() => {
     if (!algumGerando) return;
-    const id = setInterval(() => {
+    let vivo = true;
+    let id: ReturnType<typeof setTimeout>;
+    const proxima = () => { id = setTimeout(() => {
       fetch(`/api/conferencia-oc?de=${de}&ate=${ate}`)
         .then(json)
         .then((d) => setOcs((atual) => atual.map((o) => ({ ...o, ...(d.ocs.find((n: Oc) => n.numOcp === o.numOcp && n.codFil === o.codFil) ? { dossieId: d.ocs.find((n: Oc) => n.numOcp === o.numOcp && n.codFil === o.codFil).dossieId, dossieStatus: d.ocs.find((n: Oc) => n.numOcp === o.numOcp && n.codFil === o.codFil).dossieStatus, dossieMotivo: d.ocs.find((n: Oc) => n.numOcp === o.numOcp && n.codFil === o.codFil).dossieMotivo } : {}) }))))
-        .catch(() => {});
-    }, 8000);
-    return () => clearInterval(id);
+        .catch(() => {})
+        .finally(() => { if (vivo) proxima(); });
+    }, 8000); };
+    proxima();
+    return () => { vivo = false; clearTimeout(id); };
   }, [algumGerando, de, ate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function baixarDossies() {
@@ -460,7 +474,12 @@ export default function ConferenciaOcPage() {
                 </td>
                 <td className="px-3 py-1.5">
                   {o.dossieStatus === "GERANDO" ? (
-                    <span className="text-amber-700">gerando…</span>
+                    <div className="flex flex-col items-start gap-0.5">
+                      <span className="text-amber-700">gerando…</span>
+                      <button onClick={() => cancelarDossie(o)} className="text-[11px] text-gray-500 underline decoration-dotted underline-offset-2 hover:text-red-600">
+                        cancelar
+                      </button>
+                    </div>
                   ) : (
                     <div className="flex flex-col items-start gap-0.5">
                       {o.dossieId ? (

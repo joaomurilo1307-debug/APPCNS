@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { negarSemModulo } from "@/lib/acesso/servidor";
 import { prisma } from "@/lib/prisma";
+import { liberarGeracoesMortas } from "@/lib/dossie/salvar";
 import { lerTitulosDasOcs, listarOcsPorVencimento, titulosQueExistem } from "@/lib/senior/ocsConferencia";
 import { decidirReserva } from "@/lib/senior/reservaTitulo";
 import { tituloDigitadoExiste } from "@/lib/conferenciaOc/tituloDigitado";
@@ -31,6 +32,8 @@ type DadosSeniorDoPeriodo = {
 };
 const cacheConferenciaOc = ((globalThis as { __cacheConferenciaOc?: Map<string, { quando: number; dados: DadosSeniorDoPeriodo }> }).__cacheConferenciaOc ??= new Map());
 
+const consultasEmAndamento = ((globalThis as { __consultasConferenciaOc?: Map<string, Promise<DadosSeniorDoPeriodo>> }).__consultasConferenciaOc ??= new Map());
+
 async function dadosDaSeniorComCache(de: string, ate: string): Promise<DadosSeniorDoPeriodo> {
   const chave = `${de}|${ate}`;
   const emCache = cacheConferenciaOc.get(chave);
@@ -38,8 +41,21 @@ async function dadosDaSeniorComCache(de: string, ate: string): Promise<DadosSeni
     console.log(`[conferencia-oc] cache HIT ${chave} (${Math.round((Date.now() - emCache.quando) / 1000)}s atras) -- nao consultou a Senior`);
     return emCache.dados;
   }
+  // 30/11/2026: o cache so' era gravado quando a consulta TERMINAVA (pode levar minutos). Quem pedisse o mesmo periodo antes disso
+  // (outra pessoa, ou a propria tela recarregando a cada 8 s) disparava OUTRA consulta completa na fila da Senior -- 50+ em 40 min no
+  // log de producao. Agora quem chega no meio espera a consulta que ja esta rodando.
+  const andando = consultasEmAndamento.get(chave);
+  if (andando) {
+    console.log(`[conferencia-oc] ${chave} ja' esta sendo consultado -- espera a mesma consulta`);
+    return andando;
+  }
   console.log(`[conferencia-oc] cache MISS ${chave} -- vai consultar a Senior agora`);
+  const consulta = consultarPeriodoNaSenior(chave, de, ate).finally(() => consultasEmAndamento.delete(chave));
+  consultasEmAndamento.set(chave, consulta);
+  return consulta;
+}
 
+async function consultarPeriodoNaSenior(chave: string, de: string, ate: string): Promise<DadosSeniorDoPeriodo> {
   const ocs = await listarOcsPorVencimento(de, ate); // falha aqui = excecao pro chamador (nao ha' o que mostrar sem isso)
 
   // Titulos de cada OC, lidos agora na Senior (NF de compra, USU_NUMOCP do titulo, numero digitado, grupo de fornecedores
@@ -64,6 +80,7 @@ export async function GET(req: Request) {
   if (!session) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   const negado = await negarSemModulo(session.user as any, "conferencia_oc");
   if (negado) return negado;
+  await liberarGeracoesMortas(); // "gerando" preso faz a tela recarregar para sempre (ver lib/dossie/salvar.ts)
 
   const u = new URL(req.url);
   const de = u.searchParams.get("de") ?? "";
