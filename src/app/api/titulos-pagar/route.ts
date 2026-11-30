@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { negarSemModulo } from "@/lib/acesso/servidor";
 import { prisma } from "@/lib/prisma";
+import { liberarGeracoesMortas } from "@/lib/dossie/salvar";
 import { aplicarCorrecaoManual } from "@/lib/vinculoOcTitulo";
 import { motorDeOcs } from "@/lib/cache/ocsMotor";
 import { criarIndiceDossies } from "@/lib/dossieTitulo";
@@ -23,6 +24,7 @@ export async function GET() {
   const user = session.user as any;
   const negado = await negarSemModulo(session.user as any, "programacao_pagamento", "pagamentos_itau", "conferencia_oc");
   if (negado) return negado;
+  await liberarGeracoesMortas(); // "gerando" preso faz a tela recarregar para sempre (ver lib/dossie/salvar.ts)
 
   // Mantem o codigo/descricao da forma de pagamento atualizados em segundo plano (aparecem dentro da OC).
   garantirFormasPagamentoAtualizadas(true);

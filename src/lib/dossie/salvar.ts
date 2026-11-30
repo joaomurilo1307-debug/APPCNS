@@ -80,6 +80,29 @@ export async function salvarDossie(d: DadosDossie, pdf?: { bytes: Buffer; nome: 
   return registro;
 }
 
+/** Passou disso em "gerando", a geracao morreu (ex.: reinicio do servidor no meio dela). */
+export const GERANDO_VALE_MS = 15 * 60 * 1000;
+
+/**
+ * "Gerando" velho vira ERRO (30/11/2026). Antes, um registro preso em GERANDO (3 desde 27/11, servidor reiniciado no meio)
+ * fazia a Conferencia de OC e a Programacao de Pagamento recarregarem a cada 8 s PARA SEMPRE, cada recarga uma consulta
+ * completa na fila unica da Senior -- o sistema inteiro ficava lento e nenhum dossie novo terminava. Chamado pelas listas.
+ */
+export function liberarGeracoesMortas(agora = new Date()) {
+  return prisma.dossieOC.updateMany({
+    where: { status: "GERANDO", atualizadoEm: { lt: new Date(agora.getTime() - GERANDO_VALE_MS) } },
+    data: { status: "ERRO", motivo: "Geração interrompida (ficou mais de 15 min em \"gerando\"). Gere de novo." },
+  });
+}
+
+/** "Cancelar" da tela: tira do "gerando" na hora. A geracao que ainda estiver rodando nao e' interrompida; se terminar, o PDF vale. */
+export function cancelarGeracao(codFil: string, numOcp: string, quem: string | null | undefined) {
+  return prisma.dossieOC.updateMany({
+    where: { chave: chaveDaOc(codFil, numOcp), status: "GERANDO" },
+    data: { status: "ERRO", motivo: `Geração cancelada${quem ? ` por ${quem}` : ""}. Gere de novo quando quiser.` },
+  });
+}
+
 /** Marca a OC como "gerando" sem apagar nada do que ja existe. */
 export async function marcarGerando(codFil: string, numOcp: string) {
   const chave = chaveDaOc(codFil, numOcp);

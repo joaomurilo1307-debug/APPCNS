@@ -27,7 +27,7 @@ import { consultarSenior, type LinhaSenior } from "@/lib/senior/getDbInfo";
 import { COD_EMP, dataIso, numeroSenior } from "@/lib/senior/ocsConferencia";
 import { chavesFornecedor, normalizarReferencia, prefixoParcela, referenciaPreenchida } from "@/lib/vinculoOcTitulo";
 import { gerarEGravar } from "./gerar";
-import { chaveDaOc, marcarGerando } from "./salvar";
+import { GERANDO_VALE_MS, chaveDaOc, marcarGerando } from "./salvar";
 import { VERSAO_DOSSIE, assinaturaManual, versaoDaAssinatura } from "./versao";
 
 // ---------------------------------------------------------------- tipos
@@ -104,7 +104,7 @@ export type ResultadoCiclo = {
 
 // ---------------------------------------------------------------- puras
 
-export const GERANDO_VALE_MS = 15 * 60 * 1000; // passou disso, a geracao morreu (ex.: reinicio do servidor)
+export { GERANDO_VALE_MS } from "./salvar";
 const INTERVALOS_MS = [5, 15, 30, 60, 120, 240, 480, 1440].map((m) => m * 60_000);
 
 /** Espera depois de `tentativas` falhas seguidas: 5 min, 15, 30, 1 h, 2 h, 4 h, 8 h e, dai em diante, 24 h. */

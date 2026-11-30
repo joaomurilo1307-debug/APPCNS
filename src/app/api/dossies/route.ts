@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { negarSemModulo } from "@/lib/acesso/servidor";
 import { prisma } from "@/lib/prisma";
+import { liberarGeracoesMortas } from "@/lib/dossie/salvar";
 import { garantirFormasPagamentoAtualizadas } from "@/lib/senior/formasPagamento";
 
 // Lista os dossiês de OC recebidos da automação do n8n.
@@ -15,6 +16,7 @@ export async function GET() {
   const user = session.user as any;
   const negado = await negarSemModulo(session.user as any, "conferencia_oc", "programacao_pagamento");
   if (negado) return negado;
+  await liberarGeracoesMortas(); // "gerando" preso faz a tela recarregar para sempre (ver lib/dossie/salvar.ts)
 
   // Mantem o codigo/descricao da forma de pagamento atualizados em segundo plano (aparecem dentro da OC).
   garantirFormasPagamentoAtualizadas(true);

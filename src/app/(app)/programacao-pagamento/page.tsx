@@ -444,8 +444,12 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
   const algumGerando = titulos.some((t) => t.dossie?.status === "GERANDO");
   useEffect(() => {
     if (!algumGerando) return;
-    const id = setInterval(() => { carregar().catch(() => {}); }, 8000);
-    return () => clearInterval(id);
+    // 8 s depois da resposta anterior, sem empilhar recargas quando o servidor demora (30/11/2026)
+    let vivo = true;
+    let id: ReturnType<typeof setTimeout>;
+    const proxima = () => { id = setTimeout(() => { carregar().catch(() => {}).finally(() => { if (vivo) proxima(); }); }, 8000); };
+    proxima();
+    return () => { vivo = false; clearTimeout(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [algumGerando]);
 
@@ -1410,7 +1414,21 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
                   )}
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
                     {t.dossie?.status === "GERANDO" ? (
-                      <span className="text-gray-500">gerando dossiê…</span>
+                      <>
+                        <span className="text-gray-500">gerando dossiê…</span>
+                        {t.ocRelacionada && t.ocCodFil && (
+                          <button
+                            onClick={() =>
+                              fetch("/api/dossies/gerar", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ numOcp: t.ocRelacionada!.numOcp, codFil: t.ocCodFil }) })
+                                .then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Não foi possível cancelar"); return carregar(); })
+                                .catch((e) => setMsgDossies(e.message))
+                            }
+                            className="text-gray-500 underline decoration-dotted underline-offset-2 hover:text-red-600"
+                          >
+                            cancelar
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <>
                         {t.dossie?.temArquivo && (
