@@ -214,7 +214,7 @@ export default function ControleRecorrentes() {
             ), "w-32")}
             {campo("1ª ocorrência", <input type="month" className={inp} value={form.mesInicio} onChange={(e) => set({ mesInicio: e.target.value })} />)}
             {campo("Avisar NF (dias antes)", <input type="number" className={inp} value={form.diasAvisoNf} onChange={(e) => set({ diasAvisoNf: Number(e.target.value) })} />, "w-36")}
-            {campo("Responsável (e-mail)", <input type="email" className={inp} value={form.responsavelEmail ?? ""} onChange={(e) => set({ responsavelEmail: e.target.value })} />, "w-64")}
+            {campo("Responsáveis (e-mails, separe com ;)", <input className={inp} value={form.responsavelEmail ?? ""} onChange={(e) => set({ responsavelEmail: e.target.value })} />, "w-96")}
           </div>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <div className="w-full text-[11px] text-gray-500">OC do mês (item de serviço; produto o Senior recusa pela porta)</div>

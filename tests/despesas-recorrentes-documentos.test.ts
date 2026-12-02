@@ -103,6 +103,21 @@ test("verificar: um candidato vincula sozinho; NF que serve a duas despesas nao;
   await limpar();
 });
 
+test("fornecedor generico (DIVERSOS): NF do fornecedor nao vira documento da despesa; varios responsaveis = um aviso", async () => {
+  await limpar();
+  const g = await despesa("G", "126400", { fornecedorNome: "FORNECEDORES DIVERSOS", responsavelEmail: "a@teste.local; b@teste.local" });
+  const cg = await ciclo(g.id);
+  const { f, emails } = fontes({ "126400": [doc("126400|1|U", "2026-11-20")] });
+  const r = await verificarDocumentos(HOJE, f);
+  assert.equal(r.vinculados, 0);
+  const c = await prisma.despesaRecorrenteCiclo.findUniqueOrThrow({ where: { id: cg.id } });
+  assert.equal(c.docFonte, null);
+  assert.equal(c.candidatos, null);
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].para, "a@teste.local; b@teste.local");
+  await limpar();
+});
+
 test("falhas: eDocs fora do ar nao impede a busca; e-mail recusado nao marca o aviso como enviado", async () => {
   await limpar();
   const a = await despesa("E", "990805", { responsavelEmail: "resp@teste.local", cnpj: "12345678000199" });

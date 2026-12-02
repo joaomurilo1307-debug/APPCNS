@@ -63,6 +63,13 @@ export const numTitPrv = (serie: string, comp: string) => `${serie}${comp.replac
 
 const COMP_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MAX_RESPONSAVEIS = 5;
+
+/** Responsaveis: e-mails separados por ; ou , (ou espaco). Minusculos, sem repetir. null = algum invalido ou mais que o maximo. */
+export function emailsDe(v: unknown): string[] | null {
+  const lista = [...new Set(String(v ?? "").split(/[;,\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  return lista.length <= MAX_RESPONSAVEIS && lista.every((e) => EMAIL_RE.test(e)) ? lista : null;
+}
 
 export type DadosCadastro = {
   descricao: string; codFil: string; codFor: string; fornecedorNome: string | null; cnpj: string | null;
@@ -86,7 +93,8 @@ export function validarCadastro(b: any): { ok: true; dados: DadosCadastro } | { 
   const periodicidade = Number(b?.periodicidade ?? 1);
   const mesInicio = txt(b?.mesInicio);
   const diasAvisoNf = Number(b?.diasAvisoNf ?? 5);
-  const responsavelEmail = txt(b?.responsavelEmail) || null;
+  const emails = emailsDe(b?.responsavelEmail);
+  const responsavelEmail = emails?.length ? emails.join("; ") : null;
   if (!descricao || descricao.length > 120) return { ok: false, erro: "Informe a descrição (até 120 caracteres)." };
   if (!codFil || !codFor) return { ok: false, erro: "Informe a filial e o código do fornecedor no Senior." };
   if (!/^[A-Z0-9]{1,9}$/.test(serie)) return { ok: false, erro: "Série: de 1 a 9 letras ou números, sem espaço (o título fica SERIE + AAAAMM)." };
@@ -96,7 +104,7 @@ export function validarCadastro(b: any): { ok: true; dados: DadosCadastro } | { 
   if (![1, 2, 3, 6, 12].includes(periodicidade)) return { ok: false, erro: "Periodicidade inválida." };
   if (!COMP_RE.test(mesInicio)) return { ok: false, erro: "Mês de início inválido." };
   if (!Number.isInteger(diasAvisoNf) || diasAvisoNf < 0 || diasAvisoNf > 60) return { ok: false, erro: "Dias de aviso da NF: de 0 a 60." };
-  if (responsavelEmail && !EMAIL_RE.test(responsavelEmail)) return { ok: false, erro: "E-mail do responsável inválido." };
+  if (!emails) return { ok: false, erro: `E-mail do responsável inválido (até ${MAX_RESPONSAVEIS}, separados por ;).` };
   const rateio: LinhaRateioCad[] = Array.isArray(b?.rateio)
     ? b.rateio.map((r: any) => ({ codCcu: dig(r?.codCcu), ctaFin: dig(r?.ctaFin), numPrj: dig(r?.numPrj) || "1", codFpj: dig(r?.codFpj) || "1", perc: Number(r?.perc) }))
     : [];
