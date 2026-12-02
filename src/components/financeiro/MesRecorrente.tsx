@@ -62,7 +62,7 @@ export default function MesRecorrente({ titulo, ciclo, podeEditar, aoMudar, fech
     void acao(async () => {
       const r = await json(`${BASE}/${ciclo.id}/oc`, corpo);
       const d = await r.clone().json().catch(() => ({}));
-      if (d.mensagem) setMsgOc([d.mensagem, ...(d.avisos ?? [])].join("\n"));
+      if (d.ok && d.mensagem) setMsgOc([d.mensagem, ...(d.avisos ?? [])].join("\n"));
       return r;
     });
   }

@@ -70,6 +70,11 @@ export function criarSeniorSimulado(porta = 3099) {
       const retorno = `<lines>${linhas.map(l => `<line>${Object.entries(l).map(([k, v]) => `<${k}>${xml(v)}</${k}>`).join("")}</line>`).join("")}</lines>`;
       res.end(`<GetDBInfoResponse><pmReturnGetDBInfo>${Buffer.from(retorno).toString("base64")}</pmReturnGetDBInfo></GetDBInfoResponse>`); return;
     }
+    if (req.url === "/oc") {
+      // GravarOrdensCompra_8 simulado: nunca grava (a releitura pela marca na E420OCP nao acha nada -> "nao criou")
+      envios++;
+      res.end(`<GravarOrdensCompra_8Response><result><dadosRetorno><numOcp>0</numOcp><retorno>Senior simulado: OC nao gravada</retorno><tipRet>2</tipRet></dadosRetorno><tipoRetorno>1</tipoRetorno></result></GravarOrdensCompra_8Response>`); return;
+    }
     if (req.url === "/baixa") {
       envios++;
       if (modo === "SEM_RESPOSTA") { req.socket.destroy(); return; }

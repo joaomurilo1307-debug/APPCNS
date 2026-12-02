@@ -22,7 +22,7 @@ async function main() {
   const ambiente: Record<string, string> = {
     DATABASE_URL: origem.toString(), NEXTAUTH_URL: "http://localhost:3001", NEXTAUTH_SECRET: antigo.NEXTAUTH_SECRET || randomBytes(32).toString("hex"),
     UPLOAD_DIR: "uploads-homologacao", APP_ENV: "homologacao", NEXT_PUBLIC_APP_ENV: "homologacao",
-    SENIOR_WS_SAPIENS_URL: "http://127.0.0.1:3099/leitura", SENIOR_WS_BAIXA_URL: "http://127.0.0.1:3099/baixa",
+    SENIOR_WS_SAPIENS_URL: "http://127.0.0.1:3099/leitura", SENIOR_WS_BAIXA_URL: "http://127.0.0.1:3099/baixa", SENIOR_WS_OC_URL: "http://127.0.0.1:3099/oc",
     SENIOR_WS_SAPIENS_USER: "homologacao-ficticia", SENIOR_WS_SAPIENS_PASSWORD: "credencial-ficticia-sem-acesso-real",
     SENIOR_SYNC_KEY: antigo.SENIOR_SYNC_KEY || randomBytes(32).toString("hex"),
     HOMOLOGACAO_LOGIN: "homologacao@consominas.local", HOMOLOGACAO_PASSWORD: antigo.HOMOLOGACAO_PASSWORD || randomBytes(18).toString("base64url"),
