@@ -2316,6 +2316,12 @@ model DespesaRecorrente {
   diasAvisoNf      Int      @default(5)
   responsavelEmail String?
   rateio           String   @db.Text // JSON: [{codCcu, ctaFin, numPrj, codFpj, perc}] -- a Senior exige rateio na PRV
+  // OC do mes (Fase 3), item de servico unico. Pre-preenchidos com a ultima OC do fornecedor no Senior.
+  codSer           String?  // servico (E420ISO.CODSER)
+  tnsSer           String?  // transacao do servico (ex.: 90402)
+  uniMed           String?  // unidade (ex.: UN)
+  codCpg           String?  // condicao de pagamento (E420OCP.CODCPG)
+  codFpg           String?  // forma de pagamento (E420OCP.CODFPG)
   ativa            Boolean  @default(true)
   criadoPorId      String?
   criadoEm         DateTime @default(now())
@@ -2331,7 +2337,7 @@ model DespesaRecorrenteCiclo {
   despesaId     String
   despesa       DespesaRecorrente @relation(fields: [despesaId], references: [id], onDelete: Cascade)
   competencia   String    // yyyy-mm
-  status        String    // GERANDO (reserva antes de gravar no Senior) | PREVISTA | DOC_RECEBIDO
+  status        String    // GERANDO (reserva antes de gravar no Senior) | PREVISTA | DOC_RECEBIDO | OC_GERANDO | OC_CRIADA
   prvNumTit     String?
   prvVencimento DateTime?
   prvValor      Float?
@@ -2349,6 +2355,15 @@ model DespesaRecorrenteCiclo {
   verificadoEm    DateTime? // ultima busca de documento
   alertaEnviadoEm DateTime? // e-mail de "documento nao chegou" (um por mes)
   alertaErro      String?
+  // OC do mes (Fase 3): criada pela porta GravarOrdensCompra_8 com o valor do documento, vai para a aprovacao normal.
+  ocIdeExt        Int?      @unique // identificador externo enviado (NUMBER(9)); tambem vai na observacao para reler a OC
+  ocNumero        String?
+  ocValor         Float?
+  ocVencimento    DateTime?
+  ocCriadaPor     String?
+  ocCriadaEm      DateTime?
+  ocErro          String?   @db.Text
+  ocAvisos        String?   @db.Text // anexos que nao foram para o dossie etc.
   criadoEm      DateTime  @default(now())
   atualizadoEm  DateTime  @updatedAt
 
