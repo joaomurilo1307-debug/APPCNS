@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import BotaoExcel from "@/components/BotaoExcel";
 import type { AbaExcel } from "@/lib/exportarExcel";
+import ControleRecorrentes from "@/components/financeiro/ControleRecorrentes";
 
 type Mes = { mes: string; previsto: number; realizado: number };
 type Grupo = {
@@ -29,6 +30,21 @@ const TIPO: Record<Grupo["tipoValor"], { rotulo: string; cor: string }> = {
 };
 
 export default function DespesasRecorrentesPage() {
+  const [aba, setAba] = useState<"controle" | "relatorio">("controle");
+  return (
+    <div className="p-6">
+      <div className="mb-4 flex items-end gap-4 border-b border-gray-100">
+        <h1 className="mr-4 pb-2 text-xl font-semibold">Despesas recorrentes</h1>
+        {([["controle", "Controle"], ["relatorio", "Relatório previsto × realizado"]] as const).map(([id, rotulo]) => (
+          <button key={id} onClick={() => setAba(id)} className={`-mb-px border-b-2 px-1 pb-2 text-sm ${aba === id ? "border-brand font-medium text-brand" : "border-transparent text-gray-500 hover:text-gray-700"}`}>{rotulo}</button>
+        ))}
+      </div>
+      {aba === "controle" ? <ControleRecorrentes /> : <RelatorioRecorrentes />}
+    </div>
+  );
+}
+
+function RelatorioRecorrentes() {
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [hoje, setHoje] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -80,12 +96,11 @@ export default function DespesasRecorrentesPage() {
   const mesAtual = hoje.slice(0, 7);
 
   return (
-    <div className="p-6">
+    <div>
       <div className="mb-5">
-        <h1 className="text-xl font-semibold">Despesas recorrentes</h1>
         <p className="mt-0.5 text-sm text-gray-500">
           Relatório (somente leitura) das despesas que a Consominas lança no Senior como <strong>previsão</strong> (tipo PRV), comparadas com o que
-          foi de fato lançado do mesmo fornecedor. Nada é gravado aqui: para criar, mudar ou encerrar uma recorrência, use o Senior.
+          foi de fato lançado do mesmo fornecedor.
         </p>
       </div>
 

@@ -2293,3 +2293,52 @@ model InventarioSubmissao {
   @@index([email])
   @@index([criadoEm])
 }
+
+// ============================================================================
+// Despesas recorrentes (02/12/2026): cadastro no APPCNS + previsao (titulo PRV, transacao 90503) no Senior, que
+// alimenta o fluxo de caixa. Um ciclo por despesa e mes guarda a PRV e, nas fases seguintes, a NF, a OC e o titulo
+// real. Ver src/lib/financeiro/despesasRecorrentes.ts.
+// ============================================================================
+model DespesaRecorrente {
+  id               String   @id @default(cuid())
+  descricao        String
+  codFil           String
+  codFor           String
+  fornecedorNome   String?
+  cnpj             String?  // so' digitos; a busca da NF no eDocs usa este campo
+  serie            String   @unique // prefixo do NUMTIT das PRV geradas aqui (SERIE + AAAAMM, ate 15 caracteres)
+  serieSenior      String?  // nome-base das PRV que ja existiam no Senior (ex.: CEMIG de CEMIG_01), adotadas sem recriar
+  valorEstimado    Float
+  regraTipo        String   // DIA (dia fixo do mes) | UTIL (n-esimo dia util)
+  regraNum         Int
+  periodicidade    Int      @default(1) // meses entre ocorrencias: 1 mensal, 3 trimestral, 12 anual
+  mesInicio        String   // yyyy-mm da primeira ocorrencia (ancora da periodicidade)
+  diasAvisoNf      Int      @default(5)
+  responsavelEmail String?
+  rateio           String   @db.Text // JSON: [{codCcu, ctaFin, numPrj, codFpj, perc}] -- a Senior exige rateio na PRV
+  ativa            Boolean  @default(true)
+  criadoPorId      String?
+  criadoEm         DateTime @default(now())
+  atualizadoEm     DateTime @updatedAt
+
+  ciclos DespesaRecorrenteCiclo[]
+
+  @@unique([codFor, serieSenior])
+}
+
+model DespesaRecorrenteCiclo {
+  id            String    @id @default(cuid())
+  despesaId     String
+  despesa       DespesaRecorrente @relation(fields: [despesaId], references: [id], onDelete: Cascade)
+  competencia   String    // yyyy-mm
+  status        String    // GERANDO (reserva antes de gravar no Senior) | PREVISTA
+  prvNumTit     String?
+  prvVencimento DateTime?
+  prvValor      Float?
+  prvOrigem     String?   // ADOTADA (ja existia no Senior) | GERADA (criada pelo APPCNS)
+  observacao    String?   @db.Text
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @updatedAt
+
+  @@unique([despesaId, competencia])
+}
