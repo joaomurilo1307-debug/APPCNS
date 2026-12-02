@@ -68,6 +68,8 @@ export type DadosCadastro = {
   descricao: string; codFil: string; codFor: string; fornecedorNome: string | null; cnpj: string | null;
   serie: string; serieSenior: string | null; valorEstimado: number; regraTipo: "DIA" | "UTIL"; regraNum: number;
   periodicidade: number; mesInicio: string; diasAvisoNf: number; responsavelEmail: string | null; rateio: LinhaRateioCad[];
+  // OC do mes (Fase 3): opcionais no cadastro, exigidos so' na hora de criar a OC
+  codSer: string | null; tnsSer: string | null; uniMed: string | null; codCpg: string | null; codFpg: string | null;
 };
 
 /** Confere o que veio do navegador. Devolve o dado limpo ou a mensagem de erro (para a tela). */
@@ -100,12 +102,21 @@ export function validarCadastro(b: any): { ok: true; dados: DadosCadastro } | { 
     : [];
   if (!rateio.length || rateio.some((r) => !r.codCcu || !r.ctaFin || !(r.perc > 0))) return { ok: false, erro: "Rateio: toda linha precisa de centro de custo, conta financeira e percentual." };
   if (Math.abs(rateio.reduce((s, r) => s + r.perc, 0) - 100) > 0.001) return { ok: false, erro: "O rateio precisa somar 100%." };
+  const codSer = txt(b?.codSer).toUpperCase() || null;
+  const tnsSer = dig(b?.tnsSer) || null;
+  const uniMed = txt(b?.uniMed).toUpperCase() || null;
+  const codCpg = txt(b?.codCpg).toUpperCase() || null;
+  const codFpg = dig(b?.codFpg) || null;
+  if (codSer && !/^[A-Z0-9.\-]{1,14}$/.test(codSer)) return { ok: false, erro: "Código do serviço inválido." };
+  if (tnsSer && tnsSer.length > 5) return { ok: false, erro: "Transação do serviço inválida." };
+  if (uniMed && !/^[A-Z0-9]{1,3}$/.test(uniMed)) return { ok: false, erro: "Unidade inválida (até 3 letras)." };
+  if (codCpg && !/^[A-Z0-9]{1,6}$/.test(codCpg)) return { ok: false, erro: "Condição de pagamento inválida." };
   return {
     ok: true,
     dados: {
       descricao, codFil, codFor, fornecedorNome: txt(b?.fornecedorNome) || null, cnpj: dig(b?.cnpj) || null,
       serie, serieSenior: txt(b?.serieSenior).toUpperCase() || null, valorEstimado: Math.round(valorEstimado * 100) / 100,
-      regraTipo, regraNum, periodicidade, mesInicio, diasAvisoNf, responsavelEmail, rateio,
+      regraTipo, regraNum, periodicidade, mesInicio, diasAvisoNf, responsavelEmail, rateio, codSer, tnsSer, uniMed, codCpg, codFpg,
     },
   };
 }

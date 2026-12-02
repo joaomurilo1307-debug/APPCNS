@@ -288,6 +288,6 @@ export async function removerArquivo(cicloId: string, anexoId: string) {
   await prisma.despesaRecorrenteAnexo.delete({ where: { id: a.id } });
   await unlink(path.join(UPLOAD_DIR, a.caminho)).catch(() => {});
   const c = await prisma.despesaRecorrenteCiclo.findUnique({ where: { id: cicloId }, include: { _count: { select: { anexos: true } } } });
-  if (c && c.docFonte === "UPLOAD" && c._count.anexos === 0) await desvincularDocumento(cicloId);
+  if (c && c.status === "DOC_RECEBIDO" && c.docFonte === "UPLOAD" && c._count.anexos === 0) await desvincularDocumento(cicloId);
   return a;
 }

@@ -12,8 +12,9 @@ type Despesa = {
   id: string; descricao: string; codFil: string; codFor: string; fornecedorNome: string | null; cnpj: string | null; serie: string; serieSenior: string | null;
   valorEstimado: number; regraTipo: "DIA" | "UTIL"; regraNum: number; periodicidade: number; mesInicio: string; diasAvisoNf: number;
   responsavelEmail: string | null; rateio: Rateio[]; ativa: boolean; ciclos: Ciclo[];
+  codSer: string | null; tnsSer: string | null; uniMed: string | null; codCpg: string | null; codFpg: string | null;
 };
-type Sugestao = Omit<Despesa, "id" | "descricao" | "ativa" | "ciclos" | "diasAvisoNf" | "responsavelEmail"> & { qtdPrv: number; variosNoMes: boolean };
+type Sugestao = Omit<Despesa, "id" | "descricao" | "ativa" | "ciclos" | "diasAvisoNf" | "responsavelEmail" | "codSer" | "tnsSer" | "uniMed" | "codCpg" | "codFpg"> & { qtdPrv: number; variosNoMes: boolean };
 type Form = Omit<Despesa, "id" | "ativa" | "ciclos"> & { id?: string };
 
 const moeda = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -28,6 +29,7 @@ const somaMeses = (mes: string, n: number) => {
 const vazio = (mes: string): Form => ({
   descricao: "", codFil: "1", codFor: "", fornecedorNome: "", cnpj: "", serie: "", serieSenior: null, valorEstimado: 0,
   regraTipo: "DIA", regraNum: 10, periodicidade: 1, mesInicio: mes, diasAvisoNf: 5, responsavelEmail: "", rateio: [{ codCcu: "", ctaFin: "", numPrj: "1", codFpj: "1", perc: 100 }],
+  codSer: null, tnsSer: null, uniMed: "UN", codCpg: null, codFpg: null,
 });
 
 async function chamar(url: string, init?: RequestInit) {
@@ -76,6 +78,17 @@ export default function ControleRecorrentes() {
       await chamar(`/api/financeiro/despesas-recorrentes/controle${id ? `/${id}` : ""}`, { method: id ? "PATCH" : "POST", body: JSON.stringify(corpo) });
       if (!id && sugestoes) setSugestoes(sugestoes.filter((s) => !(s.codFor === form.codFor && s.serieSenior === form.serieSenior)));
       setForm(null); setAviso("Cadastro salvo. Nada foi gravado no Senior ainda."); carregar();
+    } catch (e) { setErro((e as Error).message); }
+    finally { setOcupado(null); }
+  }
+
+  async function copiarUltimaOc() {
+    if (!form?.codFor) return setErro("Informe o fornecedor antes.");
+    setOcupado("modelo"); setErro(null);
+    try {
+      const m = await chamar(`/api/financeiro/despesas-recorrentes/controle/oc-modelo?codFor=${encodeURIComponent(form.codFor)}`);
+      setForm((f) => (f ? { ...f, codSer: m.codSer, tnsSer: m.tnsSer, uniMed: m.uniMed || "UN", codCpg: m.codCpg, codFpg: m.codFpg } : f));
+      setAviso(`Copiado da OC ${m.numOcp}: serviço ${m.codSer} (${m.complemento}), transação ${m.tnsSer}, condição ${m.codCpg}, forma ${m.codFpg}.`);
     } catch (e) { setErro((e as Error).message); }
     finally { setOcupado(null); }
   }
@@ -203,6 +216,15 @@ export default function ControleRecorrentes() {
             {campo("Avisar NF (dias antes)", <input type="number" className={inp} value={form.diasAvisoNf} onChange={(e) => set({ diasAvisoNf: Number(e.target.value) })} />, "w-36")}
             {campo("Responsável (e-mail)", <input type="email" className={inp} value={form.responsavelEmail ?? ""} onChange={(e) => set({ responsavelEmail: e.target.value })} />, "w-64")}
           </div>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="w-full text-[11px] text-gray-500">OC do mês (item de serviço; produto o Senior recusa pela porta)</div>
+            {campo("Serviço", <input className={inp} value={form.codSer ?? ""} onChange={(e) => set({ codSer: e.target.value })} />, "w-28")}
+            {campo("Transação", <input className={inp} value={form.tnsSer ?? ""} onChange={(e) => set({ tnsSer: e.target.value })} />, "w-24")}
+            {campo("Unidade", <input className={inp} value={form.uniMed ?? ""} onChange={(e) => set({ uniMed: e.target.value })} />, "w-20")}
+            {campo("Cond. pagamento", <input className={inp} value={form.codCpg ?? ""} onChange={(e) => set({ codCpg: e.target.value })} />, "w-32")}
+            {campo("Forma pagamento", <input className={inp} value={form.codFpg ?? ""} onChange={(e) => set({ codFpg: e.target.value })} />, "w-32")}
+            <button onClick={copiarUltimaOc} disabled={ocupado !== null} className="rounded-lg border border-gray-200 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50">{ocupado === "modelo" ? "Lendo…" : "Copiar da última OC do fornecedor"}</button>
+          </div>
           <div className="mt-3">
             <div className="mb-1 text-[11px] text-gray-500">Rateio (obrigatório no Senior) · soma {somaRateio.toLocaleString("pt-BR")}%</div>
             {form.rateio.map((r, i) => (
@@ -262,6 +284,8 @@ export default function ControleRecorrentes() {
                             <button onClick={() => setAberto({ despesaId: d.id, cicloId: c.id })}
                               className={`rounded px-1 hover:bg-gray-100 ${c.status === "GERANDO" ? "text-amber-700" : c.docFonte ? "text-emerald-700" : c.candidatos.length ? "text-amber-700" : atrasado ? "text-red-700" : c.prvOrigem === "ADOTADA" ? "text-gray-500" : "text-gray-800"}`}>
                               {c.docFonte ? "✓ " : ""}{c.docValor != null ? moeda(c.docValor) : c.prvValor != null ? moeda(c.prvValor) : "—"}{c.status === "GERANDO" && " ?"}
+                              {c.status === "OC_CRIADA" && <span className="block text-[10px]">OC {c.ocNumero}</span>}
+                              {c.status === "OC_GERANDO" && <span className="block text-[10px] text-amber-700">OC sem confirmação</span>}
                               {!c.docFonte && c.candidatos.length > 0 && <span className="block text-[10px]">escolher NF</span>}
                               {!c.docFonte && !c.candidatos.length && atrasado && <span className="block text-[10px]">sem documento</span>}
                             </button>
@@ -286,7 +310,7 @@ export default function ControleRecorrentes() {
       )}
       <p className="mt-3 text-[11px] text-gray-400">
         Cinza = PRV que já existia no Senior e foi aproveitada; preto = PRV criada aqui; “?” = gravação sem confirmação (confira no Senior);
-        verde ✓ = documento do mês recebido (mostra o valor dele); laranja = há NF para escolher; vermelho = sem documento perto do vencimento. Clique no mês para ver, escolher ou enviar o documento.
+        verde ✓ = documento do mês recebido (mostra o valor dele); “OC” = OC criada; laranja = há NF para escolher; vermelho = sem documento perto do vencimento. Clique no mês para ver, escolher ou enviar o documento.
         Dia útil considera sábado e domingo, não feriados.
       </p>
     </div>

@@ -11,6 +11,7 @@ export type CicloMes = {
   docFonte: string | null; docNumero: string | null; docValor: number | null; docEmissao: string | null; docVinculadoPor: string | null;
   candidatos: Documento[]; verificadoEm: string | null; alertaEnviadoEm: string | null; alertaErro: string | null;
   anexos: { id: string; nome: string; bytes: number; criadoPorNome: string | null; criadoEm: string }[];
+  ocNumero: string | null; ocValor: number | null; ocVencimento: string | null; ocCriadaPor: string | null; ocCriadaEm: string | null; ocErro: string | null; ocAvisos: string | null;
 };
 
 const moeda = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -26,13 +27,16 @@ export default function MesRecorrente({ titulo, ciclo, podeEditar, aoMudar, fech
   const [numero, setNumero] = useState("");
   const [valor, setValor] = useState("");
   const [emissao, setEmissao] = useState("");
+  const [ocValor, setOcValor] = useState(String(ciclo.docValor ?? ciclo.prvValor ?? "").replace(".", ","));
+  const [ocVenc, setOcVenc] = useState(ciclo.prvVencimento?.slice(0, 10) ?? "");
+  const [msgOc, setMsgOc] = useState<string | null>(null);
 
   async function acao(fn: () => Promise<Response>) {
     setOcupado(true); setErro(null);
     try {
       const r = await fn();
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || d.resultado?.filter((x: any) => !x.ok).map((x: any) => `${x.nome}: ${x.erro}`).join("\n") || `Erro ${r.status}`);
+      if (!r.ok) throw new Error(d.error || d.mensagem || d.resultado?.filter((x: any) => !x.ok).map((x: any) => `${x.nome}: ${x.erro}`).join("\n") || `Erro ${r.status}`);
       const falhas = d.resultado?.filter((x: any) => !x.ok) ?? [];
       if (falhas.length) setErro(falhas.map((x: any) => `${x.nome}: ${x.erro}`).join("\n"));
       setArquivos(null);
@@ -52,6 +56,16 @@ export default function MesRecorrente({ titulo, ciclo, podeEditar, aoMudar, fech
     void acao(() => fetch(`${BASE}/${ciclo.id}/arquivos`, { method: "POST", body: f }));
   }
   const inp = "rounded-lg border border-gray-200 px-2 py-1 text-sm";
+  function oc(corpo: Record<string, unknown>) {
+    if (corpo.acao === "criar" && !confirm(`Criar no Senior a OC de ${ocValor} com vencimento ${ocVenc.split("-").reverse().join("/")}? Ela vai para a aprovação.`)) return;
+    setMsgOc(null);
+    void acao(async () => {
+      const r = await json(`${BASE}/${ciclo.id}/oc`, corpo);
+      const d = await r.clone().json().catch(() => ({}));
+      if (d.ok && d.mensagem) setMsgOc([d.mensagem, ...(d.avisos ?? [])].join("\n"));
+      return r;
+    });
+  }
 
   return (
     <div className="mb-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -95,6 +109,30 @@ export default function MesRecorrente({ titulo, ciclo, podeEditar, aoMudar, fech
           ))}
         </div>
       )}
+
+      <div className="mb-3 rounded-lg bg-gray-50 p-3 text-sm">
+        <div className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Ordem de compra</div>
+        {msgOc && <p className="mb-2 whitespace-pre-line text-xs text-gray-700">{msgOc}</p>}
+        {ciclo.ocErro && <p className="mb-2 whitespace-pre-line text-xs text-red-700">{ciclo.ocErro}</p>}
+        {ciclo.status === "OC_CRIADA" ? (
+          <div>
+            <span className="text-emerald-700">✓</span> OC <strong>{ciclo.ocNumero}</strong>{ciclo.ocValor != null ? ` · ${moeda(ciclo.ocValor)}` : ""}{ciclo.ocVencimento ? ` · vence ${data(ciclo.ocVencimento)}` : ""}
+            <span className="ml-2 text-xs text-gray-400">criada por {ciclo.ocCriadaPor}{ciclo.ocCriadaEm ? ` em ${new Date(ciclo.ocCriadaEm).toLocaleString("pt-BR")}` : ""} · em aprovação no fluxo normal</span>
+            {ciclo.ocAvisos && <p className="mt-1 whitespace-pre-line text-xs text-amber-700">{ciclo.ocAvisos}</p>}
+          </div>
+        ) : ciclo.status === "OC_GERANDO" ? (
+          podeEditar && <button disabled={ocupado} onClick={() => oc({ acao: "conferir" })} className="rounded-lg border border-gray-200 px-2 py-0.5 text-xs hover:bg-white disabled:opacity-50">Conferir no Senior</button>
+        ) : ciclo.status !== "DOC_RECEBIDO" ? (
+          <span className="text-gray-500">A OC é criada depois que o documento do mês chega.</span>
+        ) : podeEditar ? (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-col text-[11px] text-gray-500">Valor da OC<input className={`${inp} w-28`} value={ocValor} onChange={(e) => setOcValor(e.target.value)} /></label>
+            <label className="flex flex-col text-[11px] text-gray-500">Vencimento<input type="date" className={inp} value={ocVenc} onChange={(e) => setOcVenc(e.target.value)} /></label>
+            <button disabled={ocupado} onClick={() => oc({ acao: "criar", valor: ocValor, vencimento: ocVenc })} className="rounded-lg bg-brand px-3 py-1.5 text-sm text-white disabled:opacity-50">Criar OC para aprovação</button>
+            <span className="text-[11px] text-gray-400">Os arquivos do mês vão para o dossiê da OC.</span>
+          </div>
+        ) : <span className="text-gray-500">Documento recebido; OC ainda não criada.</span>}
+      </div>
 
       <div className="mb-3">
         <div className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Arquivos (vão para a OC na próxima etapa)</div>
