@@ -18,9 +18,9 @@ export async function GET() {
   const mes = hoje.slice(0, 7);
   const despesas = await prisma.despesaRecorrente.findMany({
     orderBy: [{ ativa: "desc" }, { descricao: "asc" }],
-    include: { ciclos: { where: { competencia: { gte: somaMeses(mes, -3), lte: somaMeses(mes, 11) } }, orderBy: { competencia: "asc" } } },
+    include: { ciclos: { where: { competencia: { gte: somaMeses(mes, -3), lte: somaMeses(mes, 11) } }, orderBy: { competencia: "asc" }, include: { anexos: { select: { id: true, nome: true, bytes: true, criadoPorNome: true, criadoEm: true }, orderBy: { criadoEm: "asc" } } } } },
   });
-  return NextResponse.json({ hoje, podeEditar: await podeEditarModulo(session!.user as any, "despesas_recorrentes"), despesas: despesas.map((d) => ({ ...d, rateio: JSON.parse(d.rateio) })) });
+  return NextResponse.json({ hoje, podeEditar: await podeEditarModulo(session!.user as any, "despesas_recorrentes"), despesas: despesas.map((d) => ({ ...d, rateio: JSON.parse(d.rateio), ciclos: d.ciclos.map((c) => ({ ...c, candidatos: c.candidatos ? JSON.parse(c.candidatos) : [] })) })) });
 }
 
 export async function POST(req: Request) {

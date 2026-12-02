@@ -5,7 +5,8 @@
 // Liga os agendadores -- so' em producao, e nunca em homologacao/desenvolvimento:
 //   - Custo por Contrato e Medicao (CUSTOS_AUTO=0 desliga);
 //   - dossies de OC (DOSSIE_AUTO=0 desliga);
-//   - busca de titulos e OCs na Senior, no lugar do n8n + VPS (SENIOR_SYNC_AUTO=0 desliga).
+//   - busca de titulos e OCs na Senior, no lugar do n8n + VPS (SENIOR_SYNC_AUTO=0 desliga);
+//   - documentos e avisos das despesas recorrentes (DESPESAS_AUTO=0 desliga).
 export async function iniciarAgendadores() {
   if (process.env.NODE_ENV !== "production") return;
   if (process.env.APP_ENV === "homologacao") return;
@@ -20,5 +21,9 @@ export async function iniciarAgendadores() {
   if (process.env.DOSSIE_AUTO !== "0") {
     const { iniciarAgendadorDossies } = await import("./lib/dossie/agendador");
     iniciarAgendadorDossies();
+  }
+  if (process.env.DESPESAS_AUTO !== "0") {
+    const { iniciarAgendadorRecorrentes } = await import("./lib/financeiro/agendadorRecorrentes");
+    iniciarAgendadorRecorrentes();
   }
 }

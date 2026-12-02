@@ -1,12 +1,13 @@
 "use client";
 
 // Aba "Controle" de Despesas recorrentes: cadastro (a partir das sugestoes do Senior ou do zero) e os meses de cada
-// despesa com a PRV do fluxo de caixa. Gerar previsoes ESCREVE no Senior (rota [id]/previsoes).
+// despesa com a PRV do fluxo de caixa e o documento do mes (clique no mes). Gerar previsoes ESCREVE no Senior (rota [id]/previsoes).
 
 import { useCallback, useEffect, useState } from "react";
+import MesRecorrente, { type CicloMes } from "./MesRecorrente";
 
 type Rateio = { codCcu: string; ctaFin: string; numPrj: string; codFpj: string; perc: number };
-type Ciclo = { id: string; competencia: string; status: string; prvNumTit: string | null; prvVencimento: string | null; prvValor: number | null; prvOrigem: string | null; observacao: string | null };
+type Ciclo = CicloMes;
 type Despesa = {
   id: string; descricao: string; codFil: string; codFor: string; fornecedorNome: string | null; cnpj: string | null; serie: string; serieSenior: string | null;
   valorEstimado: number; regraTipo: "DIA" | "UTIL"; regraNum: number; periodicidade: number; mesInicio: string; diasAvisoNf: number;
@@ -46,6 +47,7 @@ export default function ControleRecorrentes() {
   const [sugestoes, setSugestoes] = useState<Sugestao[] | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<{ despesaId: string; cicloId: string } | null>(null);
 
   const carregar = useCallback(() => {
     setCarregando(true);
@@ -97,6 +99,20 @@ export default function ControleRecorrentes() {
     finally { setOcupado(null); }
   }
 
+  async function buscarDocumentos() {
+    setOcupado("documentos"); setErro(null); setAviso(null);
+    try {
+      const r = await chamar("/api/financeiro/despesas-recorrentes/controle/documentos", { method: "POST" });
+      setAviso([
+        `Busca de documentos: ${r.verificados} mês(es) conferido(s), ${r.vinculados} vinculado(s) automaticamente, ${r.aEscolher} com documento para escolher, ${r.avisados} aviso(s) enviado(s).`,
+        ...(r.semAviso.length ? [`Sem responsável para avisar: ${r.semAviso.join(", ")}.`] : []),
+        ...r.avisos,
+      ].join("\n"));
+      carregar();
+    } catch (e) { setErro((e as Error).message); }
+    finally { setOcupado(null); }
+  }
+
   const campo = (rotulo: string, el: React.ReactNode, largura = "w-40") => (
     <label className={`flex flex-col gap-0.5 text-[11px] text-gray-500 ${largura}`}>{rotulo}{el}</label>
   );
@@ -109,10 +125,13 @@ export default function ControleRecorrentes() {
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-white p-3.5 shadow-sm">
         <p className="mr-auto max-w-3xl text-sm text-gray-500">
           Cadastro das despesas recorrentes. A previsão de cada mês vai para o Senior como título <strong>PRV</strong> e alimenta o fluxo de caixa.
-          Próximas etapas: aviso de NF não recebida e OC por NF.
+          Clique no mês para o documento (NF, fatura, boleto). Próxima etapa: OC por NF.
         </p>
         {podeEditar && (
           <>
+            <button onClick={buscarDocumentos} disabled={ocupado !== null} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">
+              {ocupado === "documentos" ? "Buscando…" : "Buscar documentos agora"}
+            </button>
             <button onClick={verSugestoes} disabled={ocupado !== null} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">
               {ocupado === "sugestoes" ? "Lendo o Senior…" : "Sugestões do Senior"}
             </button>
@@ -205,6 +224,12 @@ export default function ControleRecorrentes() {
         </div>
       )}
 
+      {(() => {
+        const d = aberto && despesas.find((x) => x.id === aberto.despesaId);
+        const c = d && d.ciclos.find((x) => x.id === aberto!.cicloId);
+        return d && c ? <MesRecorrente key={c.id} titulo={d.descricao} ciclo={c} podeEditar={podeEditar} aoMudar={carregar} fechar={() => setAberto(null)} /> : null;
+      })()}
+
       {carregando && <p className="py-8 text-center text-sm text-gray-400">Carregando…</p>}
       {!carregando && (
         <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
@@ -229,13 +254,17 @@ export default function ControleRecorrentes() {
                     <td className="px-3 py-1.5 text-gray-600">{regraTxt(d)} · {PERIODOS[d.periodicidade]}</td>
                     {meses.map((m) => {
                       const c = porMes.get(m);
+                      const atrasado = !!c && !c.docFonte && !!c.prvVencimento && hoje >= new Date(Date.parse(c.prvVencimento) - d.diasAvisoNf * 86_400_000).toISOString().slice(0, 10);
                       return (
                         <td key={m} className={`px-2 py-1.5 text-right text-[11px] tabular-nums ${m === mes ? "bg-brand/5" : ""}`}
                           title={c ? `${c.prvNumTit} · ${c.prvOrigem === "ADOTADA" ? "PRV que já existia no Senior" : "PRV criada pelo APPCNS"}${c.prvVencimento ? ` · vence ${data(c.prvVencimento)}` : ""}${c.observacao ? `\n${c.observacao}` : ""}` : undefined}>
                           {c ? (
-                            <span className={c.status === "GERANDO" ? "text-amber-700" : c.prvOrigem === "ADOTADA" ? "text-gray-500" : "text-gray-800"}>
-                              {c.prvValor != null ? moeda(c.prvValor) : "—"}{c.status === "GERANDO" && " ?"}
-                            </span>
+                            <button onClick={() => setAberto({ despesaId: d.id, cicloId: c.id })}
+                              className={`rounded px-1 hover:bg-gray-100 ${c.status === "GERANDO" ? "text-amber-700" : c.docFonte ? "text-emerald-700" : c.candidatos.length ? "text-amber-700" : atrasado ? "text-red-700" : c.prvOrigem === "ADOTADA" ? "text-gray-500" : "text-gray-800"}`}>
+                              {c.docFonte ? "✓ " : ""}{c.docValor != null ? moeda(c.docValor) : c.prvValor != null ? moeda(c.prvValor) : "—"}{c.status === "GERANDO" && " ?"}
+                              {!c.docFonte && c.candidatos.length > 0 && <span className="block text-[10px]">escolher NF</span>}
+                              {!c.docFonte && !c.candidatos.length && atrasado && <span className="block text-[10px]">sem documento</span>}
+                            </button>
                           ) : <span className="text-gray-300">—</span>}
                         </td>
                       );
@@ -256,7 +285,8 @@ export default function ControleRecorrentes() {
         </div>
       )}
       <p className="mt-3 text-[11px] text-gray-400">
-        Cinza = PRV que já existia no Senior e foi aproveitada; preto = PRV criada aqui; “?” = gravação sem confirmação (confira no Senior).
+        Cinza = PRV que já existia no Senior e foi aproveitada; preto = PRV criada aqui; “?” = gravação sem confirmação (confira no Senior);
+        verde ✓ = documento do mês recebido (mostra o valor dele); laranja = há NF para escolher; vermelho = sem documento perto do vencimento. Clique no mês para ver, escolher ou enviar o documento.
         Dia útil considera sábado e domingo, não feriados.
       </p>
     </div>

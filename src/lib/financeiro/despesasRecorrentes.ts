@@ -142,9 +142,16 @@ async function lerFornecedores(codigos: string[], consultar = consultarSenior): 
   const validos = [...new Set(codigos)].filter((c) => /^\d+$/.test(c));
   for (let i = 0; i < validos.length; i += 40) {
     const l: LinhaSenior[] = await consultar(`SELECT CODFOR, NOMFOR, CGCCPF FROM E095FOR WHERE CODFOR IN (${validos.slice(i, i + 40).join(", ")})`);
-    for (const r of l) mapa.set(r.CODFOR, { nome: (r.NOMFOR ?? "").trim(), cnpj: (r.CGCCPF ?? "").replace(/\D/g, "") });
+    for (const r of l) mapa.set(r.CODFOR, { nome: (r.NOMFOR ?? "").trim(), cnpj: docNormalizado(r.CGCCPF) });
   }
   return mapa;
+}
+
+/** CGCCPF vem como numero no Senior (perde zero a esquerda): mais de 11 digitos e' CNPJ (14), senao CPF (11). */
+export function docNormalizado(v: unknown): string {
+  const d = String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  if (!d) return "";
+  return d.length > 11 ? d.padStart(14, "0") : d.padStart(11, "0");
 }
 
 // ---------- sugestoes ----------

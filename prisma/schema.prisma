@@ -2331,14 +2331,44 @@ model DespesaRecorrenteCiclo {
   despesaId     String
   despesa       DespesaRecorrente @relation(fields: [despesaId], references: [id], onDelete: Cascade)
   competencia   String    // yyyy-mm
-  status        String    // GERANDO (reserva antes de gravar no Senior) | PREVISTA
+  status        String    // GERANDO (reserva antes de gravar no Senior) | PREVISTA | DOC_RECEBIDO
   prvNumTit     String?
   prvVencimento DateTime?
   prvValor      Float?
   prvOrigem     String?   // ADOTADA (ja existia no Senior) | GERADA (criada pelo APPCNS)
   observacao    String?   @db.Text
+  // Documento do mes (Fase 2): NF lancada no Senior (E440NFC, qualquer modelo), NF-e do eDocs ou arquivo enviado aqui.
+  docFonte        String?   // SENIOR | EDOCS | UPLOAD
+  docNumero       String?
+  docChave        String?   // eDocs: chave de 44 digitos; Senior: CODFOR|NUMNFC|CODSNF; upload: vazio
+  docValor        Float?
+  docEmissao      DateTime?
+  docVinculadoPor String?   // nome de quem escolheu/enviou; "automatico" quando havia um so' candidato
+  docVinculadoEm  DateTime?
+  candidatos      String?   @db.Text // JSON: documentos possiveis quando ha mais de um (a pessoa escolhe)
+  verificadoEm    DateTime? // ultima busca de documento
+  alertaEnviadoEm DateTime? // e-mail de "documento nao chegou" (um por mes)
+  alertaErro      String?
   criadoEm      DateTime  @default(now())
   atualizadoEm  DateTime  @updatedAt
 
+  anexos DespesaRecorrenteAnexo[]
+
   @@unique([despesaId, competencia])
+}
+
+// Arquivos do documento do mes (NF, fatura, boleto, guia). Na Fase 3 vao para o dossie da OC.
+model DespesaRecorrenteAnexo {
+  id            String   @id @default(cuid())
+  cicloId       String
+  ciclo         DespesaRecorrenteCiclo @relation(fields: [cicloId], references: [id], onDelete: Cascade)
+  nome          String
+  tipo          String   // application/pdf | image/jpeg | image/png (conferido pelo conteudo)
+  caminho       String   // relativo a UPLOAD_DIR
+  bytes         Int
+  criadoPorId   String?
+  criadoPorNome String?
+  criadoEm      DateTime @default(now())
+
+  @@index([cicloId])
 }
