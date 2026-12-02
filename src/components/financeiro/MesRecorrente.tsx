@@ -135,7 +135,7 @@ export default function MesRecorrente({ titulo, ciclo, podeEditar, aoMudar, fech
       </div>
 
       <div className="mb-3">
-        <div className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Arquivos (vão para a OC na próxima etapa)</div>
+        <div className="mb-1 text-[11px] uppercase tracking-wide text-gray-400">Arquivos (vão para o dossiê da OC)</div>
         {ciclo.anexos.map((a) => (
           <div key={a.id} className="flex items-center gap-2 py-0.5 text-sm">
             <a href={`${BASE}/${ciclo.id}/arquivos/${a.id}`} target="_blank" rel="noreferrer" className="text-brand underline">{a.nome}</a>

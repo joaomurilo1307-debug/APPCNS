@@ -138,7 +138,7 @@ export default function ControleRecorrentes() {
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-white p-3.5 shadow-sm">
         <p className="mr-auto max-w-3xl text-sm text-gray-500">
           Cadastro das despesas recorrentes. A previsão de cada mês vai para o Senior como título <strong>PRV</strong> e alimenta o fluxo de caixa.
-          Clique no mês para o documento (NF, fatura, boleto). Próxima etapa: OC por NF.
+          Clique no mês para ver o documento (NF, fatura, boleto) e criar a OC para aprovação.
         </p>
         {podeEditar && (
           <>
