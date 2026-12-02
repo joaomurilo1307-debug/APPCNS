@@ -18,7 +18,7 @@ import { listarNotasRecebidas } from "@/lib/edocs/notasRecebidas";
 import { conferirAnexo } from "@/lib/dossie/anexos";
 import { UPLOAD_DIR, saveUploadedFile } from "@/lib/uploadValidation";
 import { sendAvisoEmail } from "@/lib/mailer";
-import { docNormalizado } from "./despesasRecorrentes";
+import { docNormalizado, emailsDe } from "./despesasRecorrentes";
 
 export type Documento = { fonte: "SENIOR" | "EDOCS"; chave: string; numero: string; valor: number; emissao: string; descricao: string };
 export const DIAS_ANTES_DO_VENCIMENTO = 45; // emissao aceita a partir de 45 dias antes do vencimento previsto...
@@ -28,6 +28,9 @@ const DIA_MS = 86_400_000;
 const somaDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 const semZeros = (v: string) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
 const MODELO: Record<string, string> = { "55": "NF-e", "57": "CT-e", "62": "NFCom", "66": "NF3e" };
+
+/** "FORNECEDORES DIVERSOS" junta folha, beneficios e guias de varios: nao da' para ligar NF por fornecedor. */
+export const ehGenerico = (d: { fornecedorNome: string | null }) => /DIVERSOS/i.test(d.fornecedorNome ?? "");
 
 /** Documentos do periodo do vencimento, sem os que ja estao em outro mes. Mais recente primeiro. */
 export function candidatosDoMes(vencimento: string, docs: Documento[], usados: Set<string>): Documento[] {
@@ -105,7 +108,8 @@ export type Fontes = {
 export const fontesReais: Fontes = {
   senior: (c, d) => nfsDoSenior(c, d),
   edocs: (d) => nfesDoEdocs(d),
-  avisar: (para, subject, text) => sendAvisoEmail({ to: [{ email: para, name: para }], subject, text }),
+  // `para` pode ter varios e-mails (cadastro: "a@x; b@x"): vao todos no mesmo aviso
+  avisar: (para, subject, text) => sendAvisoEmail({ to: (emailsDe(para) ?? []).map((email) => ({ email, name: email })), subject, text }),
 };
 
 export type ResultadoVerificacao = { verificados: number; vinculados: number; aEscolher: number; avisados: number; semAviso: string[]; avisos: string[] };
@@ -128,7 +132,7 @@ export async function verificarDocumentos(hoje: string, fontes: Fontes = fontesR
   if (!ciclos.length) return r;
 
   const desde = somaDias(hoje, -30 - DIAS_ANTES_DO_VENCIMENTO);
-  const senior = await fontes.senior(ciclos.map((c) => c.despesa.codFor), desde);
+  const senior = await fontes.senior(ciclos.filter((c) => !ehGenerico(c.despesa)).map((c) => c.despesa.codFor), desde);
   const precisaEdocs = ciclos.some((c) => c.despesa.cnpj);
   const edocs = precisaEdocs ? await fontes.edocs(desde) : { porCnpj: null, erro: null };
   if (precisaEdocs && edocs.erro) r.avisos.push(`eDocs não consultado (${edocs.erro}); a busca usou só o Senior.`);
@@ -137,7 +141,8 @@ export async function verificarDocumentos(hoje: string, fontes: Fontes = fontesR
   const candidatos = new Map<string, Documento[]>();
   const vezes = new Map<string, number>(); // em quantos meses/despesas o documento aparece
   for (const c of ciclos) {
-    const docs = juntarFontes(senior.get(c.despesa.codFor) ?? [], (c.despesa.cnpj && edocs.porCnpj?.get(docNormalizado(c.despesa.cnpj))) || []);
+    // fornecedor generico: as NFs dele sao avulsas, nao desta despesa; o documento vem so' pelo envio do arquivo
+    const docs = ehGenerico(c.despesa) ? [] : juntarFontes(senior.get(c.despesa.codFor) ?? [], (c.despesa.cnpj && edocs.porCnpj?.get(docNormalizado(c.despesa.cnpj))) || []);
     const l = candidatosDoMes(c.prvVencimento!.toISOString().slice(0, 10), docs, usados);
     candidatos.set(c.id, l);
     for (const d of l) vezes.set(d.chave, (vezes.get(d.chave) ?? 0) + 1);

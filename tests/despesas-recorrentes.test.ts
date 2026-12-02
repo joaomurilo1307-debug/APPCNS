@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prisma } from "../src/lib/prisma";
 import {
-  competenciasDevidas, gerarPrevisoes, montarSugestoes, numTitPrv, prvsDaDespesa, rateioDoTitulo, regraDe, validarCadastro, vencimentoDe,
+  competenciasDevidas, emailsDe, gerarPrevisoes, montarSugestoes, numTitPrv, prvsDaDespesa, rateioDoTitulo, regraDe, validarCadastro, vencimentoDe,
   type Dependencias, type PrvSenior,
 } from "../src/lib/financeiro/despesasRecorrentes";
 
@@ -53,6 +53,17 @@ test("cadastro: aceita o valido e recusa serie, rateio e e-mail errados", () => 
   assert.equal(validarCadastro({ ...valido, responsavelEmail: "sem-arroba" }).ok, false);
   assert.equal(validarCadastro({ ...valido, regraTipo: "UTIL", regraNum: 25 }).ok, false);
   assert.equal(validarCadastro(null).ok, false);
+});
+
+test("responsaveis: varios e-mails separados por ; ou , viram uma lista limpa; invalido ou excesso recusa", () => {
+  const v = validarCadastro({ ...valido, responsavelEmail: "Ana@x.com; bia@x.com, ana@x.com  cris@x.com" });
+  assert.ok(v.ok && v.dados.responsavelEmail === "ana@x.com; bia@x.com; cris@x.com");
+  assert.deepEqual(emailsDe(""), []);
+  assert.equal(emailsDe("ana@x.com; sem-arroba"), null);
+  assert.equal(emailsDe("a@x.com;b@x.com;c@x.com;d@x.com;e@x.com;f@x.com"), null);
+  assert.equal(validarCadastro({ ...valido, responsavelEmail: "a@x.com; ruim" }).ok, false);
+  const sem = validarCadastro({ ...valido });
+  assert.ok(sem.ok && sem.dados.responsavelEmail === null);
 });
 
 test("rateio do titulo soma o valor exato", () => {
