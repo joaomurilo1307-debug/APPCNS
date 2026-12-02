@@ -36,11 +36,16 @@ export function somaMeses(mes: string, n: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Nome-base da serie de previsoes: CEMIG_07 -> CEMIG, ALUGUEL SEDE 07 -> ALUGUEL SEDE. */
+export function baseDaSerie(numTit: string): string {
+  return numTit.toUpperCase().replace(/[\s_]*\d+([\s_/]\d+)*$/, "").trim() || numTit.toUpperCase();
+}
+
 // "FORNECEDORES DIVERSOS" junta folha, impostos etc.; ali a serie (FOPAG, FGTS...) e' que identifica a despesa.
 function chaveGrupo(t: TituloRec): { chave: string; nome: string } {
   const nome = t.fornecedorNome ?? `código ${t.codFor}`;
   if (/DIVERSOS/i.test(nome)) {
-    const base = t.numTit.toUpperCase().replace(/[\s_]*\d+([\s_/]\d+)*$/, "").trim() || t.numTit.toUpperCase();
+    const base = baseDaSerie(t.numTit);
     return { chave: `${t.codFor}|${base}`, nome: `${base} (${nome})` };
   }
   return { chave: t.codFor, nome };
