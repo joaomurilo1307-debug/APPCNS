@@ -71,7 +71,7 @@ function passa(c: ContaDoContrato, f: Filtro, busca: string): boolean {
   return !termo || c.contaFinanceira.toLowerCase().includes(termo);
 }
 
-function statusDe(previsto: number, realizado: number): StatusComparacao {
+export function statusDe(previsto: number, realizado: number): StatusComparacao {
   const p = Math.abs(previsto) >= TOLERANCIA;
   const r = Math.abs(realizado) >= TOLERANCIA;
   if (!p && r) return "sem_previsao";

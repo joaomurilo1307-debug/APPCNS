@@ -16,6 +16,89 @@ body {
   background-attachment: fixed;
 }
 
+/* Padrao das tabelas de numeros (componente TabelaFixa, src/components/custos/tabelaFixa.tsx): colunas de largura fixa, numeros sem quebra de
+   linha e linhas de mesma altura. Os seletores de base usam :where(), com especificidade zero, para que qualquer classe utilitaria da tela
+   (bg-*, px-*, text-*, border-*) valha sem precisar de !important. */
+@layer components {
+  .tm-rolagem {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .tm-rolagem:focus-visible {
+    outline: 2px solid #00a99d;
+    outline-offset: 2px;
+  }
+  :where(.tm) {
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.tm) :where(th, td) {
+    height: 36px;
+    padding: 0 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+    border-bottom: 1px solid #f1f2f4;
+  }
+  :where(.tm) :where(thead th) {
+    background: #f9fafb;
+    border-bottom-color: #e5e7eb;
+    color: #6b7280;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  /* celula numerica: alinhada a direita */
+  .tm-n {
+    text-align: right;
+  }
+  .tm thead .tm-fixa {
+    background-color: #f9fafb;
+  }
+  /* primeira coluna: fica parada quando a tabela rola para o lado (precisa de fundo proprio) */
+  .tm-fixa {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    background-color: #ffffff;
+    box-shadow: 1px 0 0 #eceef1;
+    text-align: left;
+  }
+  /* celula de valor com mapa de calor: o botao/span interno ocupa a celula inteira */
+  .tm-cel {
+    padding: 2px 3px;
+  }
+  .tm-valor {
+    display: block;
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    line-height: 30px;
+    text-align: right;
+  }
+  .tm-vazio {
+    color: #d1d5db;
+  }
+  /* linha de grupo (subtotal) e linha de total: valem para todas as celulas da linha, inclusive a primeira, que fica parada */
+  .tm-grupo > * {
+    background-color: #f9fafb;
+    font-weight: 600;
+  }
+  .tm-total > * {
+    background-color: #f3f4f6;
+    border-top: 2px solid #e5e7eb;
+    font-weight: 600;
+  }
+}
+
 @layer utilities {
   .shadow-soft {
     box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 2px 8px rgba(16, 24, 40, 0.05);

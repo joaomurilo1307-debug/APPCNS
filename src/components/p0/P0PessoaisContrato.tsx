@@ -9,6 +9,7 @@ import { mesCurto, moeda, moedaCompacta, percentual } from "@/lib/custos/formato
 import { mesesEntre, type P0Custos } from "@/lib/p0/montar";
 import { Cartao, Kpi } from "@/components/custos/ui";
 import { Sparkline, estiloCelulaCalor } from "@/components/custos/graficos";
+import TabelaFixa, { LARGURA_TABELA, largurasMeses } from "@/components/custos/tabelaFixa";
 import GraficoPrevistoRealizado, { LegendaPrevistoRealizado } from "./GraficoPrevistoRealizado";
 import PeriodoP0 from "./PeriodoP0";
 import { useP0Custos } from "./useP0Custos";
@@ -83,39 +84,37 @@ function VisaoPessoal({ p0 }: { p0: P0Custos }) {
       </Cartao>
 
       <Cartao titulo="Contas × mês (P0 de pessoal)" subtitulo="O previsto de cada conta em cada mês do período">
-        <div className="overflow-x-auto rounded-xl border border-gray-100">
-          <table className="w-full min-w-[640px] text-[13px] tabular-nums">
-            <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
-              <tr>
-                <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left">Conta</th>
-                <th className="px-3 py-2 text-right">Total</th>
-                {mesesJ.map((m) => (
-                  <th key={m} className="whitespace-nowrap px-2 py-2 text-right">{mesCurto(m)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {linhas.map((l) => (
-                <tr key={`${l.conta.codigo ?? "x"}|${l.conta.contaFinanceira}`} className="border-t border-gray-100">
-                  <td className="sticky left-0 z-10 bg-white px-3 py-1.5 font-medium text-gray-800">{l.conta.contaFinanceira}</td>
-                  <td className="px-3 py-1.5 text-right font-semibold text-gray-900" title={moeda(l.total)}>{moedaCompacta(l.total)}</td>
-                  {l.serie.map((v, i) => (
-                    <td key={mesesJ[i]} className="px-1 py-1" title={`${l.conta.contaFinanceira} · ${mesCurto(mesesJ[i])}: ${moeda(v)} previsto`}>
-                      {v ? <span className="block rounded-md px-1.5 py-1 text-right text-[12.5px]" style={estiloCelulaCalor(v, maxCelula)}>{moedaCompacta(v).replace("R$ ", "")}</span> : <span className="block px-1.5 py-1 text-right text-gray-300">–</span>}
-                    </td>
-                  ))}
-                </tr>
+        <TabelaFixa larguras={largurasMeses(mesesJ.length, { primeira: 300, antes: [LARGURA_TABELA.total] })} rotulo="Contas de pessoal por mês, previsto no P0" className="rounded-xl border border-gray-100">
+          <thead>
+            <tr>
+              <th className="tm-fixa">Conta</th>
+              <th className="tm-n">Total</th>
+              {mesesJ.map((m) => (
+                <th key={m} className="tm-n">{mesCurto(m)}</th>
               ))}
-              <tr className="border-t-2 border-gray-200 bg-gray-50/70 font-semibold text-gray-900">
-                <td className="sticky left-0 z-10 bg-gray-50 px-3 py-2">Total</td>
-                <td className="px-3 py-2 text-right" title={moeda(totalJ)}>{moedaCompacta(totalJ)}</td>
-                {previstoJ.map((v, i) => (
-                  <td key={mesesJ[i]} className="px-2 py-2 text-right text-[12.5px]" title={moeda(v)}>{moedaCompacta(v).replace("R$ ", "")}</td>
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map((l) => (
+              <tr key={`${l.conta.codigo ?? "x"}|${l.conta.contaFinanceira}`} className="hover:bg-gray-50/70">
+                <td className="tm-fixa font-medium text-gray-800" title={l.conta.contaFinanceira}>{l.conta.contaFinanceira}</td>
+                <td className="tm-n font-semibold text-gray-900" title={moeda(l.total)}>{moedaCompacta(l.total)}</td>
+                {l.serie.map((v, i) => (
+                  <td key={mesesJ[i]} className="tm-cel" title={`${l.conta.contaFinanceira} · ${mesCurto(mesesJ[i])}: ${moeda(v)} previsto`}>
+                    {v ? <span className="tm-valor" style={estiloCelulaCalor(v, maxCelula)}>{moedaCompacta(v).replace("R$ ", "")}</span> : <span className="tm-valor tm-vazio">–</span>}
+                  </td>
                 ))}
               </tr>
-            </tbody>
-          </table>
-        </div>
+            ))}
+            <tr className="tm-total text-gray-900">
+              <td className="tm-fixa">Total</td>
+              <td className="tm-n" title={moeda(totalJ)}>{moedaCompacta(totalJ)}</td>
+              {previstoJ.map((v, i) => (
+                <td key={mesesJ[i]} className="tm-n" title={moeda(v)}>{moedaCompacta(v).replace("R$ ", "")}</td>
+              ))}
+            </tr>
+          </tbody>
+        </TabelaFixa>
       </Cartao>
     </div>
   );

@@ -30,7 +30,7 @@ por decisão do João. Se o Senior lançar algo na conta 77 de um contrato, o re
 |---|---|---|---:|---:|
 | 210 | MRN CT 3686/2023 + MRN CT 3687/2023 (3686 e 3687 analisados juntos no mesmo centro de custo; **v2**) | P0 3686 + P0 3687 | 10.045.548,84 | 9.394.443,61 |
 | 230 | MRN CT 3687 LT (**v2**: só o LT) | P0 3687 LT | 8.049.034,43 | 1.259.968,54 |
-| 102335 | MRN CT 4337/2026 | controle de custos de 16/10/2026, aba “DADOS PREVISTO - P0” | 11.771.791,33 | 18.182.642,58 |
+| 102335 | MRN CT 4337/2026 (**v2**: Geotécnicos na conta 84) | controle de custos de 16/10/2026, aba “DADOS PREVISTO - P0” | 11.771.791,33 | 18.182.642,58 |
 | 102345 | MRN CT 4343/2026 | P0 4343 PMRE | 12.844.088,67 | 1.555.784,43 |
 | 102385 | MRN CT 4362/2026 | P0 4362 PLT02 | 5.616.316,25 | 783.306,16 |
 | 102395 | MRN CT 4353/2026 - BIOTA | P0 4353 BAQ | 4.180.890,24 | 1.128.155,56 |
@@ -40,6 +40,16 @@ A v1 do 210 (só o 3686) e a do 230 (3687 + LT juntos, de 27/10) continuam no ba
 **Nome que aparece no sistema:** o CCU 210 aparece como “MRN CT 3686 + 3687” e o CCU 230 como “MRN CT 3687 LT” (no Senior eles se chamam “MRN CT 3686/2023” e “MRN CT 3687/2023”; o Senior não é alterado). A troca está em `src/lib/contratos/nomesDeExibicao.ts` (usada por Medição, Previsão, Ao vivo e contestações via `nomesDosCentros`, e pela lista de centros por área) e, no banco, em `prisma/seed-nomes-contratos.ts` (roda no boot; só troca o que ainda está com o nome antigo do Senior, então um nome editado na ficha fica). Aprovação de OC e Programação de Pagamento continuam mostrando o nome do Senior, porque mostram o que está lá.
 
 O 4337 é diferente dos demais: o previsto vem em **parcelas lineares** (1/36 por mês, 36 meses) e 32 contas sem previsão foram completadas com a **média realizada do CT 3581** (R$ 409.221,97, 1,4% do total; o histórico de cada linha diz “COMPLEMENTO MARCO 0”). A conta “Serviços Geotécnicos / Laboratório” (complemento) não existe no plano do Senior: entra com `codConta` nulo e grupo `semplano` (“Sem correspondência no plano do Senior”), casa pelo nome e nunca terá realizado por código. “Depreciação - Veículos” é negativa (−R$ 1.465.661,88) e, pela regra do sistema, fica no custo de contrato. Os valores têm frações de centavo e são guardados com a precisão da planilha; a tela arredonda por conta e mês, então o total na tela fica R$ 0,59 acima do da planilha.
+
+**4337, v2 (02/12/2026, pedido da Denise).** A conta “Serviços Geotécnicos / Laboratório” (36 parcelas de R$ 5.685,63 = R$ 204.682,68) passou para a conta **84 – Serviços Terceiros PJ**, a que o Senior usa para esse serviço. O arquivo `prisma/data/p0/102335_v2.json` é a v1 com essas 36 linhas trocadas (conta, código 84 e grupo Pessoal; o histórico de cada linha registra a troca) e mais nada mudou: o total do custo de contrato continua R$ 11.771.791,33 e a conta 84 passa a somar as parcelas lineares de sempre mais essa (R$ 45.560,20 por mês). O grupo “Sem correspondência no plano do Senior” deixa de existir neste P0. A v1 continua no banco como histórico e o sistema lê a v2 (a ativa mais nova). **Rollback:** `UPDATE "P0Versao" SET ativa = false WHERE codccu = '102335' AND versao = 2;` (volta a v1). Teste: `tests/p0-102335-v2.test.ts`.
+
+## Observações da Denise (02/12/2026)
+
+1. **P0 na Receita e Medição.** O cartão “P0 × realizado, mês a mês” (`src/components/medicao/ReceitaContrato.tsx`) mostra, mês a mês, o P0 previsto, a receita bruta realizada e o desvio em R$ e em %. O mês em andamento aparece, mas só entra no desvio quando fechar; a linha de rodapé soma só os meses fechados. A comparação é pelo **total do mês**: a medição do Senior é por pedido e a planilha do P0 é por atividade, e os nomes não casam. Comparar item a item exige um vínculo explícito entre cada item do P0 e a linha do Senior, que ainda não existe.
+2. **% de desvio.** Na aba P0 > Receita, abaixo de “Total previsto” e “Realizado (Senior)”, entram “Desvio (R$)” e “Desvio (%)” (`compararReceitaMensal`, em `src/lib/p0/horizonte.ts`). Verde = faturou mais do que o P0 previa, vermelho = faturou menos (o sinal é o contrário do custo). Mês em andamento mostra “em curso”; a coluna Total soma só os meses fechados.
+3. **Custo em 3 meses.** O comparativo com o P0 (aba Custos e aba P0) ganhou a chave “1 mês / 3 meses”. Em 3 meses mostra, conta a conta, o total da janela (P0, realizado, diferença e %) logo depois do nome da conta, para a diferença aparecer sem rolar a tabela, e, à direita, o P0 e o realizado de cada um dos 3 meses que terminam no mês escolhido, com exportação para Excel (`compararHorizonte` e `src/components/p0/HorizonteP0.tsx`). Cada mês usa o mesmo critério do comparativo mensal, inclusive a regra dos reembolsáveis; mês fora do P0 aparece sem previsão e mês em andamento é avisado.
+4. **CCU 102335, Geotécnicos na conta 84:** ver “4337, v2” acima.
+5. **Tabelas mês a mês.** Padrão único `TabelaFixa` (`src/components/custos/tabelaFixa.tsx`, com as classes `.tm-*` em `src/app/globals.css`): colunas de largura fixa (`<colgroup>`), números sem quebra de linha, linhas de mesma altura (nome longo de conta ou de item usa até 2 linhas dentro da mesma altura, o resto vai no balão ao passar o mouse), primeira coluna parada na rolagem e elástica na largura, mapa de calor com texto sempre escuro. Aplicado ao plano de contas × mês, à receita item a item, aos custos pessoais e aos novos quadros. Conferido renderizando as telas no Edge com os dados reais do P0 dos contratos 102335 e 102345 (nenhum número cortado, linhas de 36 px em todas as tabelas; a rolagem para o lado fica dentro do quadro da tabela e a página não rola, conferido com janela de 1024 px). Antes cada tela usava `w-full` sem largura nas colunas e o navegador repartia o espaço pelo conteúdo.
 
 ## Telas
 
@@ -77,3 +87,7 @@ Um aviso explica isso nas telas de centro de custo: página do CCU (`/contratos/
 ## Testes
 
 `tests/p0-comparacao.test.ts` (entra no `npm run test:financeiro`): soma de linhas, período, os dois modos de reembolsável, situações, casamento por código, mês fora do P0 e pausa, filtros e séries.
+
+`tests/p0-horizonte.test.ts` (também no `test:financeiro`): janela de meses, comparativo de 3 meses (soma por conta, totais iguais aos de `compararMes`, mês fora do P0, reembolsável mudando de critério entre os meses, filtros) e a receita realizada × P0 com o desvio só nos meses fechados.
+
+`tests/p0-102335-v2.test.ts` (também no `test:financeiro`): a v2 do 102335 tem as mesmas linhas e os mesmos totais da v1, só com Geotécnicos na conta 84 (36 × R$ 5.685,63) e o histórico da troca; e cada arquivo de P0 é uma versão diferente (o banco não aceita duas versões iguais do mesmo CCU).

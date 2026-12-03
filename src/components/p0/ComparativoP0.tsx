@@ -7,22 +7,20 @@
 
 import { Fragment, useMemo, useState } from "react";
 import type { ContaDoContrato, Filtros } from "@/lib/custos/agregacao";
-import { mesCurto, mesLongo, moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
+import { mesCurto, mesLongo, moeda, moedaCompacta } from "@/lib/custos/formato";
 import { compararMes, type LinhaComparacao, type StatusComparacao } from "@/lib/p0/comparar";
+import { compararHorizonte, mesesAteMes, type ComparacaoDoHorizonte } from "@/lib/p0/horizonte";
 import type { P0Custos } from "@/lib/p0/montar";
 import BotaoExcel from "@/components/BotaoExcel";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { Cartao, SeloReembolsavel } from "@/components/custos/ui";
+import HorizonteP0 from "./HorizonteP0";
+import { SELO, corDelta, dinheiroComSinal, pctTexto } from "./comparativoComum";
 
 type Filtro = "todas" | Exclude<StatusComparacao, "igual">;
 
-const SELO: Record<StatusComparacao, { t: string; c: string }> = {
-  acima: { t: "Acima do P0", c: "bg-red-100 text-red-700" },
-  abaixo: { t: "Abaixo do P0", c: "bg-emerald-100 text-emerald-800" },
-  igual: { t: "Igual ao P0", c: "bg-gray-100 text-gray-600" },
-  sem_previsao: { t: "Sem previsão", c: "bg-violet-100 text-violet-800" },
-  nao_realizado: { t: "Não realizado", c: "bg-slate-200 text-slate-700" },
-};
+/** Meses da janela do comparativo de varios meses (o escolhido e os anteriores). */
+const MESES_DA_JANELA = 3;
 
 /** Barra "previsto x realizado": o preenchimento e' o realizado; a marca preta e' o previsto no P0. Vermelho = passou do previsto. */
 function BarraPrevistoRealizado({ previsto, realizado }: { previsto: number; realizado: number }) {
@@ -36,9 +34,15 @@ function BarraPrevistoRealizado({ previsto, realizado }: { previsto: number; rea
   );
 }
 
-const pctTexto = (p: number | null) => (p === null ? "" : `(${p > 0 ? "+" : "−"}${percentual(Math.abs(p), Math.abs(p) < 0.1 ? 1 : 0)})`);
-const corDelta = (d: number) => (d > 0.005 ? "text-red-600" : d < -0.005 ? "text-emerald-700" : "text-gray-500");
-const dinheiroComSinal = (d: number) => `${d > 0.005 ? "+" : d < -0.005 ? "−" : ""}${moeda(Math.abs(d))}`;
+/** Linhas do Excel do comparativo de varios meses: P0 e realizado de cada mes e o total da janela. */
+function linhasExcelHorizonte(h: ComparacaoDoHorizonte): (string | number)[][] {
+  const porMes = h.meses.flatMap((m) => [`P0 ${mesCurto(m)}`, `Real ${mesCurto(m)}`]);
+  const cab = ["Tipo de custo", "Conta", "Situação", ...porMes, `P0 (${h.meses.length} meses)`, `Real (${h.meses.length} meses)`, "Diferença", "Diferença %"];
+  const corpo: (string | number)[][] = [];
+  for (const g of h.grupos) for (const l of g.linhas) corpo.push([g.grupoNome, l.nome, SELO[l.status].t, ...l.previstoMes.flatMap((p, i) => [p, l.realizadoMes[i]]), l.previsto, l.realizado, l.delta, l.pct ?? ""]);
+  corpo.push(["", "TOTAL", "", ...h.previstoMes.flatMap((p, i) => [p, h.realizadoMes[i]]), h.previsto, h.realizado, h.delta, h.pct ?? ""]);
+  return [cab, ...corpo];
+}
 
 export default function ComparativoP0({
   p0,
@@ -67,8 +71,14 @@ export default function ComparativoP0({
 }) {
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [fechados, setFechados] = useState<Set<string>>(new Set());
+  const [visao, setVisao] = useState<"mes" | "janela">("mes");
 
   const c = useMemo(() => compararMes({ p0: p0.contas, realizado, mes, periodo: { mesIni: p0.mesIni, mesFim: p0.mesFim }, filtros, busca }), [p0, realizado, mes, filtros, busca]);
+  // varios meses: o mes escolhido e os anteriores, cada um pelo mesmo criterio do comparativo mensal
+  const h = useMemo(
+    () => (visao === "janela" ? compararHorizonte({ p0: p0.contas, realizado, meses: mesesAteMes(mes, MESES_DA_JANELA), periodo: { mesIni: p0.mesIni, mesFim: p0.mesFim }, filtros, busca }) : null),
+    [visao, p0, realizado, mes, filtros, busca]
+  );
   const parcial = mes === mesCorrente;
   const semPrevisaoValor = c.grupos.flatMap((g) => g.linhas).filter((l) => l.status === "sem_previsao").reduce((s, l) => s + l.realizado, 0);
   const todasLinhas = c.grupos.flatMap((g) => g.linhas);
@@ -101,13 +111,24 @@ export default function ComparativoP0({
 
   return (
     <Cartao
-      titulo={`Comparativo com o P0: ${mesCurto(mes)}`}
-      subtitulo={`O realizado do Senior (por ${baseRotulo}) contra o previsto no P0, conta a conta · vermelho = gastou mais que o P0, verde = gastou menos${parcial ? " · mês em andamento: só o já pago" : ""}`}
+      titulo={h ? `Comparativo com o P0: ${mesCurto(h.meses[0])} a ${mesCurto(mes)}` : `Comparativo com o P0: ${mesCurto(mes)}`}
+      subtitulo={
+        h
+          ? `O realizado do Senior (por ${baseRotulo}) contra o previsto no P0, conta a conta, nos ${MESES_DA_JANELA} meses que terminam em ${mesLongo(mes)} · vermelho = gastou mais que o P0, verde = gastou menos${parcial ? " · mês em andamento: só o já pago" : ""}`
+          : `O realizado do Senior (por ${baseRotulo}) contra o previsto no P0, conta a conta · vermelho = gastou mais que o P0, verde = gastou menos${parcial ? " · mês em andamento: só o já pago" : ""}`
+      }
       acao={
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex overflow-hidden rounded-lg border border-gray-200" role="group" aria-label="Janela do comparativo">
+            {(["mes", "janela"] as const).map((k) => (
+              <button key={k} type="button" onClick={() => setVisao(k)} aria-pressed={visao === k} className={`px-3 py-1.5 text-[13px] font-medium ${visao === k ? "bg-brand text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+                {k === "mes" ? "1 mês" : `${MESES_DA_JANELA} meses`}
+              </button>
+            ))}
+          </div>
           <label className="flex items-center gap-1.5 text-[13px] text-gray-600">
-            Mês
-            <select value={mes} onChange={(e) => onMes(e.target.value)} className="rounded-lg border border-gray-200 px-2 py-1.5 text-[13px] focus:border-brand focus:outline-none" aria-label="Mês do comparativo com o P0">
+            {h ? "Até" : "Mês"}
+            <select value={mes} onChange={(e) => onMes(e.target.value)} className="rounded-lg border border-gray-200 px-2 py-1.5 text-[13px] focus:border-brand focus:outline-none" aria-label={h ? `Último mês da janela de ${MESES_DA_JANELA} meses` : "Mês do comparativo com o P0"}>
               {mesesEscolha.map((m) => (
                 <option key={m} value={m}>
                   {mesLongo(m).replace(" de ", " ")}
@@ -116,18 +137,29 @@ export default function ComparativoP0({
               ))}
             </select>
           </label>
-          {c.temP0 && (
-            <BotaoExcel
-              arquivo={`comparativo_p0_${nomeArquivo}_${mes}`}
-              rotulo="Exportar Excel"
-              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[13px] font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
-              gerar={() => [abaDeLinhas(`P0 x realizado ${mes}`, linhasExcel(), `Comparativo com o P0 · ${mesLongo(mes)} · realizado por ${baseRotulo}${parcial ? " · mês em andamento (só o já pago)" : ""}`, true)]}
-            />
-          )}
+          {h
+            ? h.temP0.some(Boolean) && (
+                <BotaoExcel
+                  arquivo={`comparativo_p0_${nomeArquivo}_${h.meses[0]}_a_${mes}`}
+                  rotulo="Exportar Excel"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[13px] font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+                  gerar={() => [abaDeLinhas(`P0 x realizado ${h.meses.length} meses`, linhasExcelHorizonte(h), `Comparativo com o P0 · ${mesLongo(h.meses[0])} a ${mesLongo(mes)} · realizado por ${baseRotulo}${parcial ? " · mês em andamento (só o já pago)" : ""}`, true, { "Diferença %": "percentual" })]}
+                />
+              )
+            : c.temP0 && (
+                <BotaoExcel
+                  arquivo={`comparativo_p0_${nomeArquivo}_${mes}`}
+                  rotulo="Exportar Excel"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[13px] font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+                  gerar={() => [abaDeLinhas(`P0 x realizado ${mes}`, linhasExcel(), `Comparativo com o P0 · ${mesLongo(mes)} · realizado por ${baseRotulo}${parcial ? " · mês em andamento (só o já pago)" : ""}`, true)]}
+                />
+              )}
         </div>
       }
     >
-      {!c.temP0 ? (
+      {h ? (
+        <HorizonteP0 h={h} mesCorrente={mesCorrente} periodo={{ mesIni: p0.mesIni, mesFim: p0.mesFim }} />
+      ) : !c.temP0 ? (
         <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-600">
           O P0 deste contrato cobre de <b>{mesLongo(p0.mesIni)}</b> a <b>{mesLongo(p0.mesFim)}</b>. Em {mesLongo(mes)} não há previsão para comparar; o realizado do Senior neste mês foi de <b>{moeda(c.realizado)}</b>.
         </p>
