@@ -74,6 +74,15 @@ export function criarIndiceDossies(dossies: DossieParaIndice[]) {
 
     const fornecedores = chavesFornecedor(titulo.codFor);
     const referencias = variantesReferencia(titulo.numTit);
+    // Fix 03/12/2026: as camadas sem fornecedor pegavam dossiê de OUTRO fornecedor com o mesmo
+    // número de título (título sem OC -> dossiê "aleatório"). Só aceita se o dossiê não tem
+    // fornecedor registrado ou se é o mesmo do título.
+    const compativel = (d: DossieParaIndice | undefined) => {
+      if (!d) return undefined;
+      const doDossie = chavesFornecedor(d.codFor);
+      if (!fornecedores.length || !doDossie.length) return d;
+      return doDossie.some((c) => fornecedores.includes(c)) ? d : undefined;
+    };
 
     for (const ref of referencias) {
       for (const fornecedor of fornecedores) {
@@ -82,7 +91,7 @@ export function criarIndiceDossies(dossies: DossieParaIndice[]) {
       }
     }
     for (const ref of referencias) {
-      const achado = porReferencia.get(ref);
+      const achado = compativel(porReferencia.get(ref));
       if (achado) return achado;
     }
 
@@ -97,7 +106,7 @@ export function criarIndiceDossies(dossies: DossieParaIndice[]) {
         }
       }
       for (const base of bases) {
-        const achado = porReferencia.get(base);
+        const achado = compativel(porReferencia.get(base));
         if (achado) return achado;
       }
     }
@@ -110,7 +119,7 @@ export function criarIndiceDossies(dossies: DossieParaIndice[]) {
       }
     }
     for (const ref of referencias) {
-      const achado = porBase.get(ref);
+      const achado = compativel(porBase.get(ref));
       if (achado) return achado;
     }
 
