@@ -15,6 +15,7 @@ import BotaoExcel from "@/components/BotaoExcel";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { BarrasVariacao } from "@/components/custos/acompanhamento";
 import { Sparkline, estiloCelulaCalor } from "@/components/custos/graficos";
+import TabelaFixa, { LARGURA_TABELA, largurasMeses } from "@/components/custos/tabelaFixa";
 import { Cartao, Kpi, SeloReembolsavel, Variacao } from "@/components/custos/ui";
 import { compararMes, desviosContraP0, totaisPorMes } from "@/lib/p0/comparar";
 import { mesesEntre, type P0Custos } from "@/lib/p0/montar";
@@ -214,14 +215,14 @@ function VisaoP0({ p0, nomeContrato }: { p0: P0Custos; nomeContrato: string }) {
       <button
         type="button"
         onClick={() => abrirCelula(conta, mesIdx, v, reembolsavel)}
-        className="block w-full rounded-md px-1.5 py-1 text-right text-[13px] tabular-nums transition hover:ring-2 hover:ring-brand/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        className="tm-valor transition hover:ring-2 hover:ring-brand/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         style={estiloCelulaCalor(v, max)}
         title={`${conta} · ${mesLongo(mesesJ[mesIdx])}: ${moeda(v)} previsto — clique para ver as linhas do P0`}
       >
         {moedaCompacta(v).replace("R$ ", "")}
       </button>
     ) : (
-      <span className="block px-1.5 py-1 text-right text-[13px] text-gray-300">–</span>
+      <span className="tm-valor tm-vazio">–</span>
     );
 
   return (
@@ -397,19 +398,18 @@ function VisaoP0({ p0, nomeContrato }: { p0: P0Custos; nomeContrato: string }) {
             </div>
           }
         >
-          <div className="-mx-5 overflow-x-auto px-5">
-            <table className="w-full border-separate border-spacing-0 text-[15px]">
+          <TabelaFixa larguras={largurasMeses(mesesJ.length, { primeira: 300, depois: [LARGURA_TABELA.total, LARGURA_TABELA.pct] })} rotulo="Plano de contas por mês, previsto no P0" className="-mx-5 px-5">
               <thead>
-                <tr className="text-left text-[13px] uppercase tracking-wide text-gray-500">
-                  <th className="sticky left-0 z-10 min-w-[17rem] border-b border-gray-200 bg-white py-2 pr-3 font-semibold">Conta financeira</th>
+                <tr>
+                  <th className="tm-fixa">Conta financeira</th>
                   {mesesJ.map((m) => (
-                    <th key={m} className="border-b border-gray-200 px-1.5 py-2 text-right font-semibold">
+                    <th key={m} className="tm-n">
                       {mesCurto(m)}
                       {m === mesCorrente ? "*" : ""}
                     </th>
                   ))}
-                  <th className="border-b border-gray-200 px-3 py-2 text-right font-semibold">Total</th>
-                  <th className="border-b border-gray-200 px-3 py-2 text-right font-semibold">%</th>
+                  <th className="tm-n">Total</th>
+                  <th className="tm-n">%</th>
                 </tr>
               </thead>
               <tbody>
@@ -419,45 +419,45 @@ function VisaoP0({ p0, nomeContrato }: { p0: P0Custos; nomeContrato: string }) {
                       const cor = cores.get(g.grupoCodigo) ?? COR_DEMAIS;
                       return (
                         <Fragment key={g.grupoCodigo}>
-                          <tr className="cursor-pointer bg-gray-50/80" onClick={() => alternarGrupo(g.grupoCodigo)}>
-                            <td className="sticky left-0 z-10 border-b border-gray-100 bg-gray-50 py-2 pr-3">
-                              <span className="flex items-center gap-2 font-semibold text-gray-800">
-                                <span className="w-3 text-xs text-gray-400">{fechado ? "▶" : "▼"}</span>
+                          <tr className="tm-grupo cursor-pointer" onClick={() => alternarGrupo(g.grupoCodigo)}>
+                            <td className="tm-fixa">
+                              <span className="flex items-center gap-2 text-gray-800">
+                                <span className="w-3 shrink-0 text-xs font-normal text-gray-400">{fechado ? "▶" : "▼"}</span>
                                 <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: cor }} />
-                                {g.grupoNome}
-                                <span className="text-xs font-normal text-gray-400">
+                                <span className="truncate">{g.grupoNome}</span>
+                                <span className="shrink-0 text-xs font-normal text-gray-400">
                                   {g.linhas.length} {g.linhas.length === 1 ? "conta" : "contas"}
                                 </span>
                               </span>
                             </td>
                             {g.serie.map((v, i) => (
-                              <td key={i} className="border-b border-gray-100 px-1.5 py-2 text-right text-[13px] font-semibold tabular-nums text-gray-700">
+                              <td key={i} className="tm-n text-gray-700">
                                 {v ? moedaCompacta(v).replace("R$ ", "") : <span className="font-normal text-gray-300">–</span>}
                               </td>
                             ))}
-                            <td className="border-b border-gray-100 px-3 py-2 text-right font-semibold tabular-nums text-gray-900">{moeda(g.total)}</td>
-                            <td className="border-b border-gray-100 px-3 py-2 text-right text-[13px] tabular-nums text-gray-500">{percentual(totalJ ? g.total / totalJ : 0, 1)}</td>
+                            <td className="tm-n text-gray-900">{moeda(g.total)}</td>
+                            <td className="tm-n font-normal text-gray-500">{percentual(totalJ ? g.total / totalJ : 0, 1)}</td>
                           </tr>
                           {!fechado &&
                             g.linhas.map((l) => {
                               const max = Math.max(...l.serie, 0);
                               return (
                                 <tr key={l.conta.contaFinanceira} className="hover:bg-gray-50/70">
-                                  <td className="sticky left-0 z-10 border-b border-gray-100 bg-white py-1 pl-7 pr-3">
+                                  <td className="tm-fixa pl-7">
                                     <span className="flex items-center gap-1.5 text-gray-700">
-                                      <span className="truncate" title={l.conta.contaFinanceira}>
+                                      <span className="line-clamp-2 whitespace-normal leading-[1.2]" title={l.conta.contaFinanceira}>
                                         {l.conta.contaFinanceira}
                                       </span>
                                       {l.conta.reembolsavel && !g.grupoCodigo.startsWith("reemb") && <SeloReembolsavel />}
                                     </span>
                                   </td>
                                   {l.serie.map((v, i) => (
-                                    <td key={i} className="border-b border-gray-100 p-0.5">
+                                    <td key={i} className="tm-cel">
                                       {celula(v, max, i, l.conta.contaFinanceira, l.conta.reembolsavel)}
                                     </td>
                                   ))}
-                                  <td className="border-b border-gray-100 px-3 py-1 text-right tabular-nums text-gray-800">{moeda(l.total)}</td>
-                                  <td className="border-b border-gray-100 px-3 py-1 text-right text-[13px] tabular-nums text-gray-500">{percentual(totalJ ? l.total / totalJ : 0, 1)}</td>
+                                  <td className="tm-n text-gray-800">{moeda(l.total)}</td>
+                                  <td className="tm-n text-gray-500">{percentual(totalJ ? l.total / totalJ : 0, 1)}</td>
                                 </tr>
                               );
                             })}
@@ -468,39 +468,38 @@ function VisaoP0({ p0, nomeContrato }: { p0: P0Custos; nomeContrato: string }) {
                       const max = Math.max(...l.serieP, 0);
                       return (
                         <tr key={l.conta.contaFinanceira} className="hover:bg-gray-50/70">
-                          <td className="sticky left-0 z-10 border-b border-gray-100 bg-white py-1 pr-3">
+                          <td className="tm-fixa">
                             <span className="flex items-center gap-1.5 text-gray-700">
-                              <span className="truncate" title={l.conta.contaFinanceira}>
+                              <span className="line-clamp-2 whitespace-normal leading-[1.2]" title={l.conta.contaFinanceira}>
                                 {l.conta.contaFinanceira}
                               </span>
                               {l.conta.reembolsavel && <SeloReembolsavel />}
                             </span>
                           </td>
                           {l.serieP.map((v, i) => (
-                            <td key={i} className="border-b border-gray-100 p-0.5">
+                            <td key={i} className="tm-cel">
                               {celula(v, max, i, l.conta.contaFinanceira, l.conta.reembolsavel)}
                             </td>
                           ))}
-                          <td className="border-b border-gray-100 px-3 py-1 text-right tabular-nums text-gray-800">{moeda(l.totalP)}</td>
-                          <td className="border-b border-gray-100 px-3 py-1 text-right text-[13px] tabular-nums text-gray-500">{percentual(totalJ ? l.totalP / totalJ : 0, 1)}</td>
+                          <td className="tm-n text-gray-800">{moeda(l.totalP)}</td>
+                          <td className="tm-n text-gray-500">{percentual(totalJ ? l.totalP / totalJ : 0, 1)}</td>
                         </tr>
                       );
                     })}
               </tbody>
               <tfoot>
-                <tr className="font-semibold">
-                  <td className="sticky left-0 z-10 bg-gray-100 py-2.5 pr-3 text-gray-800">Total previsto</td>
+                <tr className="tm-total">
+                  <td className="tm-fixa text-gray-800">Total previsto</td>
                   {previstoJ.map((v, i) => (
-                    <td key={i} className="bg-gray-100 px-1.5 py-2.5 text-right text-[13px] tabular-nums text-gray-800">
+                    <td key={i} className="tm-n text-gray-800">
                       {v ? moedaCompacta(v).replace("R$ ", "") : "–"}
                     </td>
                   ))}
-                  <td className="bg-gray-100 px-3 py-2.5 text-right tabular-nums text-gray-900">{moeda(totalJ)}</td>
-                  <td className="bg-gray-100 px-3 py-2.5 text-right text-xs text-gray-500">100%</td>
+                  <td className="tm-n text-gray-900">{moeda(totalJ)}</td>
+                  <td className="tm-n text-gray-500">100%</td>
                 </tr>
               </tfoot>
-            </table>
-          </div>
+          </TabelaFixa>
         </Cartao>
       </div>
 

@@ -9,6 +9,10 @@ import type { Conciliacao, MesConc, Vinculo } from "@/lib/medicao/conciliacao";
 import { origemNoSenior } from "@/lib/medicao/origem";
 import { mesCurto, mesLongo, moeda, moedaCompacta } from "@/lib/custos/formato";
 import { useP0Custos } from "@/components/p0/useP0Custos";
+import ReceitaPorLinhaP0 from "@/components/p0/ReceitaPorLinhaP0";
+import { corDeltaReceita, dinheiroComSinal, pctSinal } from "@/components/p0/comparativoComum";
+import { compararReceitaMensal } from "@/lib/p0/horizonte";
+import TabelaFixa from "@/components/custos/tabelaFixa";
 import CurvaFaturamentoContrato from "./CurvaFaturamentoContrato";
 
 type Resposta = {
@@ -115,6 +119,19 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
     {dados.semFaturamento ? "As notas ainda não foram lidas do Senior; a leitura acontece na próxima atualização." : `A última leitura das notas falhou (${dados.faturamentoErro}); o que aparece é a leitura anterior.`}
   </p>;
   const mesAtual = dados.mesAtual ?? new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
+  // P0 x realizado: a receita bruta de cada mes contra o previsto no P0 de receita, com o desvio dos meses FECHADOS. So' quando o contrato tem P0 de
+  // receita e as notas ja' foram lidas (sem a leitura o realizado seria zero por falta de dado e o desvio sairia errado).
+  const comparativoP0 =
+    previstoP0 && previstoP0.size > 0 && p0Receita.estado === "ok" && !dados.semFaturamento
+      ? compararReceitaMensal({
+          meses: c.meses.map((m) => m.mes),
+          previsto: previstoP0,
+          periodo: { mesIni: p0Receita.p0.mesIni, mesFim: p0Receita.p0.mesFim },
+          realizado: new Map(c.meses.map((m) => [m.mes, m.receita] as [string, number])),
+          mesAtual,
+        })
+      : null;
+  const temComparativoP0 = !!comparativoP0 && comparativoP0.meses.some((l) => l.previsto !== null);
   const curva = dados.semFaturamento
     ? <p className="rounded-xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">A curva de faturamento fica disponível quando as notas forem sincronizadas.</p>
     : <CurvaFaturamentoContrato meses={c.meses} de={dados.de ?? de} ate={dados.ate ?? ate} mesAtual={mesAtual} previstoP0={previstoP0} />;
@@ -171,6 +188,72 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
           </div>
         ))}
       </div>
+
+      {comparativoP0 && temComparativoP0 && (
+        <div className="space-y-3 border-t border-gray-100 pt-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-gray-900">P0 × realizado, mês a mês</h3>
+            <p className="mt-0.5 max-w-3xl text-[13px] leading-relaxed text-gray-500">
+              O faturamento previsto no P0 contra a receita bruta realizada em cada mês, com o desvio (realizado − previsto) dos meses fechados. O mês em andamento mostra o realizado até agora e só entra no desvio quando fechar. Este quadro é pelo total do mês; logo abaixo, a mesma comparação linha a linha.
+            </p>
+          </div>
+          <TabelaFixa larguras={[210, 150, 150, 150, 104]} fixa rotulo="Faturamento previsto no P0 contra a receita realizada, por mês" className="w-fit max-w-full rounded-xl border border-gray-100">
+            <thead>
+              <tr>
+                <th className="tm-fixa">Mês</th>
+                <th className="tm-n">P0 (previsto)</th>
+                <th className="tm-n">Realizado</th>
+                <th className="tm-n">Desvio (R$)</th>
+                <th className="tm-n">Desvio (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparativoP0.meses.map((l) => (
+                <tr key={l.mes} className="hover:bg-gray-50/70">
+                  <td className="tm-fixa font-medium text-gray-800">
+                    {mesCurto(l.mes)}
+                    {l.parcial && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800" title="Mês em andamento: só entra no desvio quando fechar">em andamento</span>}
+                  </td>
+                  <td className="tm-n text-gray-700">{l.previsto === null ? <span className="text-gray-300" title="Mês fora do período do P0">—</span> : moeda(l.previsto)}</td>
+                  <td className="tm-n text-gray-900">{l.realizado === null ? <span className="text-gray-300" title="Mês ainda por vir">—</span> : moeda(l.realizado)}</td>
+                  <td className={`tm-n font-medium ${l.delta === null ? "text-gray-300" : corDeltaReceita(l.delta)}`}>{l.delta === null ? "—" : dinheiroComSinal(l.delta)}</td>
+                  <td className={`tm-n font-medium ${l.delta === null ? "text-gray-300" : corDeltaReceita(l.delta)}`}>{l.delta === null ? "—" : pctSinal(l.pct)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="tm-total">
+                <td className="tm-fixa" title={comparativoP0.fechados ? `Soma dos meses fechados que têm previsto e realizado, até ${mesLongo(comparativoP0.fechados.ate)}` : "Nenhum mês fechado com previsto e realizado ainda"}>
+                  {comparativoP0.fechados ? `Meses fechados · até ${mesCurto(comparativoP0.fechados.ate)}` : "Meses fechados"}
+                </td>
+                <td className="tm-n text-gray-700">{comparativoP0.fechados ? moeda(comparativoP0.fechados.previsto) : "—"}</td>
+                <td className="tm-n text-gray-900">{comparativoP0.fechados ? moeda(comparativoP0.fechados.realizado) : "—"}</td>
+                <td className={`tm-n ${comparativoP0.fechados ? corDeltaReceita(comparativoP0.fechados.delta) : "text-gray-300"}`}>{comparativoP0.fechados ? dinheiroComSinal(comparativoP0.fechados.delta) : "—"}</td>
+                <td className={`tm-n ${comparativoP0.fechados ? corDeltaReceita(comparativoP0.fechados.delta) : "text-gray-300"}`}>{comparativoP0.fechados ? pctSinal(comparativoP0.fechados.pct) : "—"}</td>
+              </tr>
+            </tfoot>
+          </TabelaFixa>
+        </div>
+      )}
+
+      {p0Receita.estado === "ok" && p0Receita.p0.contas.length > 0 && (
+        <div className="space-y-3 border-t border-gray-100 pt-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-gray-900">P0 × realizado, linha a linha</h3>
+            <p className="mt-0.5 max-w-3xl text-[13px] leading-relaxed text-gray-500">
+              Cada item do P0 contra a mesma linha do contrato no Senior (o medido nos pedidos), mês a mês: Coordenador com Coordenador, Biólogo com Biólogo. As linhas são pareadas pelo nome; o selo avisa quando o nome não é idêntico e o que não tem par aparece à parte.
+            </p>
+          </div>
+          <ReceitaPorLinhaP0
+            contas={p0Receita.p0.contas}
+            numCtrs={Array.from(new Set([numCtr, ...dados.contratos]))}
+            meses={c.meses.map((m) => m.mes)}
+            periodo={{ mesIni: p0Receita.p0.mesIni, mesFim: p0Receita.p0.mesFim }}
+            mesAtual={mesAtual}
+            receitaBruta={dados.semFaturamento ? null : new Map(c.meses.map((m) => [m.mes, m.receita] as [string, number]))}
+          />
+        </div>
+      )}
 
       <div className="space-y-3 border-t border-gray-100 pt-4"><h3 className="text-[15px] font-semibold text-gray-900">Faturamento mensal</h3>{curva}</div>
 

@@ -297,12 +297,15 @@ export function BarrasRanking({
 
 // ------------------------------------------------------------------------------------------ mapa de calor (celulas da tabela)
 
-/** Fundo/texto de uma celula de valor pela intensidade (0..1), rampa de um tom so' (teal da marca). */
+/**
+ * Fundo/texto de uma celula de valor pela intensidade (0..1), rampa de um tom so' (teal da marca). A escala vai de quase branco a um verde-agua medio e o
+ * texto e' sempre escuro (contraste de 6:1 ou mais): antes a celula mais forte ia a um verde escuro com texto branco e destoava das vizinhas.
+ */
 export function estiloCelulaCalor(valor: number, max: number): { background?: string; color?: string } {
   if (valor <= 0 || max <= 0) return {};
   const t = Math.pow(Math.min(1, valor / max), 0.7);
-  const alpha = 0.07 + t * 0.78;
-  return { background: `rgba(0, 150, 140, ${alpha.toFixed(3)})`, color: alpha > 0.52 ? "#ffffff" : undefined };
+  const alpha = 0.06 + t * 0.46;
+  return { background: `rgba(0, 150, 140, ${alpha.toFixed(3)})`, color: "#123c39" };
 }
 
 export { COR_DEMAIS };
