@@ -419,6 +419,15 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
       .catch((e) => setErroOC(e.message))
       .finally(() => setOcBusy(null));
   }
+  // Título sem OC: cria o dossiê só de anexos (capa + documentos); depois aparece "abrir dossiê" / "Editar dossiê".
+  function criarDossieSemOc(t: Titulo) {
+    setOcBusy(t.id);
+    fetch("/api/dossies/titulo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tituloId: t.id }) })
+      .then(async (res) => { if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Erro ao criar o dossiê") })
+      .then(() => carregar())
+      .catch((e) => setErroOC(e.message))
+      .finally(() => setOcBusy(null));
+  }
   // Botão da barra de seleção: gera o dossiê da OC de cada título selecionado que ainda não tem PDF.
   const [msgDossies, setMsgDossies] = useState<string | null>(null);
   function gerarDossiesSelecionados() {
@@ -1449,6 +1458,11 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
                           </button>
                         )}
                       </>
+                    )}
+                    {!t.ocRelacionada && !t.dossie?.temArquivo && t.dossie?.status !== "GERANDO" && (
+                      <button onClick={() => criarDossieSemOc(t)} disabled={ocBusy === t.id} title="Título sem OC: cria um dossiê só para anexar documentos" className="text-gray-500 underline decoration-dotted underline-offset-2 hover:text-gray-700 disabled:opacity-50">
+                        criar dossiê p/ anexos
+                      </button>
                     )}
                     <button onClick={() => associarOc(t)} disabled={ocBusy === t.id} title="Associa manualmente este título a uma OC (mesmo fornecedor). Vale mais que o vínculo automático." className="text-gray-500 underline decoration-dotted underline-offset-2 hover:text-gray-700 disabled:opacity-50">
                       {t.ocRelacionada ? "trocar OC" : "associar OC"}
