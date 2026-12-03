@@ -9,6 +9,7 @@ import type { Conciliacao, MesConc, Vinculo } from "@/lib/medicao/conciliacao";
 import { origemNoSenior } from "@/lib/medicao/origem";
 import { mesCurto, mesLongo, moeda, moedaCompacta } from "@/lib/custos/formato";
 import { useP0Custos } from "@/components/p0/useP0Custos";
+import ReceitaPorLinhaP0 from "@/components/p0/ReceitaPorLinhaP0";
 import { corDeltaReceita, dinheiroComSinal, pctSinal } from "@/components/p0/comparativoComum";
 import { compararReceitaMensal } from "@/lib/p0/horizonte";
 import TabelaFixa from "@/components/custos/tabelaFixa";
@@ -193,7 +194,7 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
           <div>
             <h3 className="text-[15px] font-semibold text-gray-900">P0 × realizado, mês a mês</h3>
             <p className="mt-0.5 max-w-3xl text-[13px] leading-relaxed text-gray-500">
-              O faturamento previsto no P0 contra a receita bruta realizada em cada mês, com o desvio (realizado − previsto) dos meses fechados. O mês em andamento mostra o realizado até agora e só entra no desvio quando fechar. A comparação é pelo total do mês: a medição do Senior é por pedido e a planilha do P0 é por atividade, então ainda não casa item a item.
+              O faturamento previsto no P0 contra a receita bruta realizada em cada mês, com o desvio (realizado − previsto) dos meses fechados. O mês em andamento mostra o realizado até agora e só entra no desvio quando fechar. Este quadro é pelo total do mês; logo abaixo, a mesma comparação linha a linha.
             </p>
           </div>
           <TabelaFixa larguras={[210, 150, 150, 150, 104]} fixa rotulo="Faturamento previsto no P0 contra a receita realizada, por mês" className="w-fit max-w-full rounded-xl border border-gray-100">
@@ -232,6 +233,25 @@ export default function ReceitaContrato({ numCtr, de, ate, somenteCurva = false,
               </tr>
             </tfoot>
           </TabelaFixa>
+        </div>
+      )}
+
+      {p0Receita.estado === "ok" && p0Receita.p0.contas.length > 0 && (
+        <div className="space-y-3 border-t border-gray-100 pt-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-gray-900">P0 × realizado, linha a linha</h3>
+            <p className="mt-0.5 max-w-3xl text-[13px] leading-relaxed text-gray-500">
+              Cada item do P0 contra a mesma linha do contrato no Senior (o medido nos pedidos), mês a mês: Coordenador com Coordenador, Biólogo com Biólogo. As linhas são pareadas pelo nome; o selo avisa quando o nome não é idêntico e o que não tem par aparece à parte.
+            </p>
+          </div>
+          <ReceitaPorLinhaP0
+            contas={p0Receita.p0.contas}
+            numCtrs={Array.from(new Set([numCtr, ...dados.contratos]))}
+            meses={c.meses.map((m) => m.mes)}
+            periodo={{ mesIni: p0Receita.p0.mesIni, mesFim: p0Receita.p0.mesFim }}
+            mesAtual={mesAtual}
+            receitaBruta={dados.semFaturamento ? null : new Map(c.meses.map((m) => [m.mes, m.receita] as [string, number]))}
+          />
         </div>
       )}
 

@@ -1,9 +1,9 @@
 "use client";
 
 // Aba P0 > Receita: o previsto de faturamento do contrato, item a item (cada linha da planilha de medicoes), mes a mes, comparado com o
-// realizado da aba Receita e Medicao (NF + ND + medido ainda sem nota). O realizado aqui e' so' o TOTAL do mes: a medicao do Senior e' organizada
-// por pedido/boletim, nao pelas mesmas atividades da planilha, entao nao da' pra casar item a item com seguranca -- pra ver a medicao linha a
-// linha de verdade, o link abaixo leva pra la. Clicar numa celula do previsto abre as linhas do P0 por tras daquele valor; clicar no grafico
+// realizado da aba Receita e Medicao (NF + ND + medido ainda sem nota) no TOTAL do mes e, mais abaixo, LINHA A LINHA: cada item do P0
+// (Coordenador, Biologo, ...) contra a mesma linha do contrato no Senior (o medido nos pedidos, por linha E160CVS), pareadas pelo nome
+// (ReceitaPorLinhaP0 / src/lib/p0/casarReceita.ts). Clicar numa celula do previsto abre as linhas do P0 por tras daquele valor; clicar no grafico
 // destaca o mes na tabela. Dois graficos, mesma logica do P0 de custos: "Previsto x realizado" (mensal/acumulado) e "Acompanhamento mensal"
 // (linha/acumulado, so' aparece quando ja' ha' realizado no periodo). Abaixo do total previsto e do realizado, a tabela mostra o DESVIO de cada
 // mes fechado (realizado - previsto, em R$ e em % do previsto); o mes em andamento mostra o realizado mas so' entra no desvio quando fechar.
@@ -19,6 +19,7 @@ import TabelaFixa, { LARGURA_TABELA, largurasMeses } from "@/components/custos/t
 import GraficoPrevistoRealizado, { LegendaPrevistoRealizado } from "./GraficoPrevistoRealizado";
 import PeriodoP0 from "./PeriodoP0";
 import DetalheP0, { type AlvoP0 } from "./DetalheP0";
+import ReceitaPorLinhaP0 from "./ReceitaPorLinhaP0";
 import { useP0Custos } from "./useP0Custos";
 import { useRealizadoReceitaDoContrato } from "./useRealizadoReceitaDoContrato";
 import { corDeltaReceita, pctSinal } from "./comparativoComum";
@@ -107,9 +108,8 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
       <Cartao titulo="P0 de receita" subtitulo={`Faturamento previsto no P0 · ${mesCurto(p0.mesIni)} a ${mesCurto(p0.mesFim)} · ${mesesP.length} meses`}>
         <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13.5px] text-amber-900">
           Aqui aparece o <b className="font-semibold">previsto</b>, item a item, direto da planilha de medições da área, comparado com o{" "}
-          <b className="font-semibold">realizado</b> (NF + ND + medido ainda sem nota) do Senior, mês a mês. O realizado do Senior é organizado por
-          pedido, não pelas mesmas atividades da planilha — por isso a comparação linha a linha fica só do lado do previsto; para ver a medição
-          realizada linha a linha, use o link abaixo.
+          <b className="font-semibold">realizado</b> do Senior, mês a mês: no total (NF + ND + medido ainda sem nota) e, mais abaixo, linha a linha —
+          cada item do P0 contra a mesma linha do contrato no Senior (Coordenador com Coordenador, Biólogo com Biólogo…), pareadas pelo nome.
         </p>
         {p0.origem && <p className="mt-3 text-[12px] leading-snug text-gray-400">Fonte: {p0.origem}</p>}
         {realizado.numCtr && (
@@ -269,6 +269,19 @@ function VisaoReceita({ codccu, p0 }: { codccu: string; p0: P0Custos }) {
           </p>
         )}
       </Cartao>
+
+      {!realizado.carregando && realizado.contratos.length > 0 && (
+        <Cartao titulo="Previsto × realizado, linha a linha" subtitulo="Cada item do P0 contra a mesma linha do contrato no Senior (o medido nos pedidos), mês a mês · pareadas pelo nome">
+          <ReceitaPorLinhaP0
+            contas={p0.contas}
+            numCtrs={realizado.contratos}
+            meses={mesesJ}
+            periodo={{ mesIni: p0.mesIni, mesFim: p0.mesFim }}
+            mesAtual={limiteRealizado}
+            receitaBruta={realizado.porMes.size > 0 ? realizado.porMes : null}
+          />
+        </Cartao>
+      )}
 
       <DetalheP0 alvo={alvo} onFechar={() => setAlvo(null)} />
     </div>

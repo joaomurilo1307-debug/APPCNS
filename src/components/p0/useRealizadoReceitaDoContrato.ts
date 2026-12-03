@@ -9,11 +9,14 @@ export type RealizadoReceita = {
   carregando: boolean;
   erro: string | null;
   numCtr: string | null;
+  /** todos os contratos de medicao do centro de custo (numCtr e' o primeiro); a receita lida soma o centro de custo inteiro */
+  contratos: string[];
   porMes: Map<string, number>;
   mesAtual: string;
 };
 
-const VAZIO: RealizadoReceita = { carregando: true, erro: null, numCtr: null, porMes: new Map(), mesAtual: "" };
+const SEM_CONTRATOS: string[] = [];
+const VAZIO: RealizadoReceita = { carregando: true, erro: null, numCtr: null, contratos: SEM_CONTRATOS, porMes: new Map(), mesAtual: "" };
 
 export function useRealizadoReceitaDoContrato(codccu: string, de: string, ate: string): RealizadoReceita {
   const [estado, setEstado] = useState<RealizadoReceita>(VAZIO);
@@ -29,13 +32,14 @@ export function useRealizadoReceitaDoContrato(codccu: string, de: string, ate: s
         const vinculo = await rVinculo.json().catch(() => ({}));
         if (controller.signal.aborted) return;
         if (!rVinculo.ok) {
-          setEstado({ carregando: false, erro: typeof vinculo.error === "string" ? vinculo.error : "Não foi possível carregar a medição.", numCtr: null, porMes: new Map(), mesAtual: "" });
+          setEstado({ carregando: false, erro: typeof vinculo.error === "string" ? vinculo.error : "Não foi possível carregar a medição.", numCtr: null, contratos: SEM_CONTRATOS, porMes: new Map(), mesAtual: "" });
           return;
         }
+        const contratos: string[] = ((vinculo.contratos ?? []) as Array<{ numCtr?: unknown }>).flatMap((c) => (typeof c.numCtr === "string" && c.numCtr ? [c.numCtr] : []));
         const numCtr: string | null = vinculo.contratos?.[0]?.numCtr ?? null;
         const mesAtual: string = vinculo.mesAtual ?? "";
         if (!numCtr) {
-          setEstado({ carregando: false, erro: null, numCtr: null, porMes: new Map(), mesAtual });
+          setEstado({ carregando: false, erro: null, numCtr: null, contratos, porMes: new Map(), mesAtual });
           return;
         }
 
@@ -45,15 +49,15 @@ export function useRealizadoReceitaDoContrato(codccu: string, de: string, ate: s
         const fat = await rFat.json().catch(() => ({}));
         if (controller.signal.aborted) return;
         if (!rFat.ok || !fat.conciliacao) {
-          setEstado({ carregando: false, erro: typeof fat.error === "string" ? fat.error : null, numCtr, porMes: new Map(), mesAtual: fat.mesAtual ?? mesAtual });
+          setEstado({ carregando: false, erro: typeof fat.error === "string" ? fat.error : null, numCtr, contratos, porMes: new Map(), mesAtual: fat.mesAtual ?? mesAtual });
           return;
         }
 
         const porMes = new Map<string, number>();
         for (const m of fat.conciliacao.meses as { mes: string; receita: number }[]) porMes.set(m.mes, m.receita);
-        setEstado({ carregando: false, erro: null, numCtr, porMes, mesAtual: fat.mesAtual ?? mesAtual });
+        setEstado({ carregando: false, erro: null, numCtr, contratos, porMes, mesAtual: fat.mesAtual ?? mesAtual });
       } catch {
-        if (!controller.signal.aborted) setEstado({ carregando: false, erro: "Não foi possível carregar o realizado de receita.", numCtr: null, porMes: new Map(), mesAtual: "" });
+        if (!controller.signal.aborted) setEstado({ carregando: false, erro: "Não foi possível carregar o realizado de receita.", numCtr: null, contratos: SEM_CONTRATOS, porMes: new Map(), mesAtual: "" });
       }
     })();
 
