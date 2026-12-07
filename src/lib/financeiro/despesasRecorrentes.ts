@@ -115,7 +115,7 @@ export function validarCadastro(b: any): { ok: true; dados: DadosCadastro } | { 
   const uniMed = txt(b?.uniMed).toUpperCase() || null;
   const codCpg = txt(b?.codCpg).toUpperCase() || null;
   const codFpg = dig(b?.codFpg) || null;
-  if (codSer && !/^[A-Z0-9.\-]{1,14}$/.test(codSer)) return { ok: false, erro: "Código do serviço inválido." };
+  if (codSer && !/^[A-Z0-9.,\-]{1,14}$/.test(codSer)) return { ok: false, erro: "Código do serviço inválido." };
   if (tnsSer && tnsSer.length > 5) return { ok: false, erro: "Transação do serviço inválida." };
   if (uniMed && !/^[A-Z0-9]{1,3}$/.test(uniMed)) return { ok: false, erro: "Unidade inválida (até 3 letras)." };
   if (codCpg && !/^[A-Z0-9]{1,6}$/.test(codCpg)) return { ok: false, erro: "Condição de pagamento inválida." };
