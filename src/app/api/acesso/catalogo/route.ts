@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { GRUPOS, MODULOS, PAPEIS_DO_SISTEMA, PERFIS_PRONTOS, acessosEfetivos } from "@/lib/acesso/catalogo";
+import { nomesDosCentros } from "@/lib/acesso/contratosDisponiveis";
 
 // Mesma estrutura de GET /api/users/[id]/acesso, para quem ainda nao existe: alimenta a tela "Novo usuario", que cria a pessoa e
 // define o acesso (telas de Projetos e do Financeiro, projetos, contratos, nucleos e Senior) tudo de uma vez. So' leitura; so' ADMIN.
@@ -11,14 +12,15 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   if ((session.user as any).role !== "ADMIN") return NextResponse.json({ error: "Só administradores gerenciam acessos" }, { status: 403 });
 
-  const [projetos, centros, nucleos] = await Promise.all([
+  const [projetos, centros, fichas, nucleos] = await Promise.all([
     prisma.project.findMany({ select: { id: true, name: true, status: true, team: { select: { name: true } } }, orderBy: { name: "asc" } }),
     prisma.custoContaFinanceira.groupBy({ by: ["codccu", "contrato"], _sum: { valor: true } }),
+    prisma.contrato.findMany({ select: { codccu: true, nome: true } }),
     prisma.nucleo.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
 
-  const nomesCentro = new Map<string, string>();
-  for (const c of centros) if (!nomesCentro.has(c.codccu)) nomesCentro.set(c.codccu, c.contrato.replace(new RegExp(`^${c.codccu}\\s*-\\s*`), "").trim() || c.contrato);
+  // custo lido do Senior + fichas de contrato + lista oficial por area: contrato novo, ainda sem custo, tambem aparece para marcar
+  const nomesCentro = nomesDosCentros(centros, fichas);
 
   const papelInicial = "COLABORADOR";
   return NextResponse.json({

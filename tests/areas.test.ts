@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AREAS, AREA_POR_CCU, CENTROS, areaDoCentro, ccusDaArea, filtrarTitulosPorSelecao, gravarSelecao, lerArea, lerSelecao } from "../src/lib/areas";
 import { aplicarSelecaoAoEscopo, escopoDeCustos, escopoDeVisao, limparCacheDeAcompanhamento, montarEscopo, podeVerCcu } from "../src/lib/custos/acesso";
+import { nomesDosCentros } from "../src/lib/acesso/contratosDisponiveis";
 
 const todos = (codigos: string[], area: string) => codigos.forEach((c) => assert.equal(areaDoCentro(c), area, `CC ${c} deveria ser ${area}`));
 
@@ -19,15 +20,18 @@ test("areas: as regras do Joao (20/10/2026) estao no mapa", () => {
   todos(["102325", "11", "12", "13", "14", "15", "102265", "102315"], "ADMINISTRATIVO");
   todos(["102295"], "ENGENHARIA"); // ADM Engenharia
   todos(["102285"], "AMBIENTAL"); // ADM Meio Ambiente
+  // contratos novos do Senior (09/12/2026), pelas mesmas regras: Jaguar = Engenharia; MRN 4430 (monitoramento ambiental), ALCOA 3263855 e AMG 709 = Ambiental
+  todos(["102475", "102485", "102495"], "ENGENHARIA");
+  todos(["102455", "102465", "102505"], "AMBIENTAL");
 });
 
-test("areas: 101 centros de custo com nome, cada um em uma area so'; centro desconhecido = sem area", () => {
-  assert.equal(CENTROS.length, 101);
-  assert.equal(new Set(CENTROS.map((c) => c.ccu)).size, 101);
+test("areas: 107 centros de custo com nome, cada um em uma area so'; centro desconhecido = sem area", () => {
+  assert.equal(CENTROS.length, 107);
+  assert.equal(new Set(CENTROS.map((c) => c.ccu)).size, 107);
   assert.ok(CENTROS.every((c) => c.nome.length > 2 && !c.nome.includes("\ufffd")), "todo centro tem nome legivel");
-  assert.equal(Object.keys(AREA_POR_CCU).length, 101);
+  assert.equal(Object.keys(AREA_POR_CCU).length, 107);
   for (const a of AREAS) assert.ok(ccusDaArea(a.valor).length > 0, a.valor);
-  assert.equal(AREAS.reduce((s, a) => s + ccusDaArea(a.valor).length, 0), 101);
+  assert.equal(AREAS.reduce((s, a) => s + ccusDaArea(a.valor).length, 0), 107);
   assert.equal(CENTROS.filter((c) => c.area === "ADMINISTRATIVO").length, 21); // os ADM aparecem na lista para marcar
   assert.equal(areaDoCentro("999999"), null);
   assert.equal(areaDoCentro(null), null);
@@ -52,7 +56,7 @@ test("filtro de contratos no escopo: quem ve tudo passa a ver so' os escolhidos;
   assert.equal(podeVerCcu(so, "170"), false);
   assert.equal(so.quantidade, 2);
   const eng = aplicarSelecaoAoEscopo(admin, ccusDaArea("ENGENHARIA")); // "so' Engenharia" = marcar todos os centros da area
-  assert.equal(eng.quantidade, 48);
+  assert.equal(eng.quantidade, 51);
   const lista = montarEscopo(false, ["190", "102185", "999999"]);
   assert.deepEqual([...aplicarSelecaoAoEscopo(lista, ["190", "170"]).ccus], ["190"]);
   assert.equal(aplicarSelecaoAoEscopo(lista, ["170"]).tipo, "nenhum"); // nenhum dos escolhidos esta na lista da pessoa
@@ -101,4 +105,18 @@ test("programacao de pagamento: filtra os titulos pelos centros escolhidos e ref
   const dois = filtrarTitulosPorSelecao(lista, ["102185", "190"]);
   assert.deepEqual([dois.totalAberto, dois.qtdAberto, dois.qtdPagos, dois.totalPago], [150, 2, 2, 50]);
   assert.equal(filtrarTitulosPorSelecao(lista, ["102325"]).titulos.length, 0);
+});
+
+test("tela de acesso: contratos oferecidos = custo lido + ficha + lista oficial, sem repetir; o nome do que ja aparecia nao muda; contrato novo sem custo tambem aparece", () => {
+  const nomes = nomesDosCentros(
+    [{ codccu: "190", contrato: "190 - NOME VINDO DO CUSTO" }, { codccu: "777777", contrato: "777777 - SO COM CUSTO" }],
+    [{ codccu: "190", nome: "NOME DA FICHA" }, { codccu: "888888", nome: "888888 - SO COM FICHA" }],
+  );
+  assert.equal(nomes.get("190"), "NOME VINDO DO CUSTO", "o custo lido do Senior vence a ficha e a lista oficial (o nome nao muda)");
+  assert.equal(nomes.get("777777"), "SO COM CUSTO", "tira o codigo do comeco do nome");
+  assert.equal(nomes.get("888888"), "SO COM FICHA", "contrato so' com ficha tambem aparece");
+  for (const c of CENTROS) assert.ok(nomes.has(c.ccu), `centro da lista oficial sem custo e sem ficha (${c.ccu}) tambem aparece`);
+  assert.equal(nomes.get("102475"), "JAGUAR CT 13962026 MTL", "contrato novo, ainda sem custo, aparece com o nome da lista oficial");
+  assert.equal(nomes.size, CENTROS.length + 2, "so' soma: os oficiais mais 777777 e 888888, sem repetir");
+  assert.equal(nomesDosCentros([], []).size, CENTROS.length, "banco sem custo nem ficha: a lista oficial sozinha ja' oferece todos");
 });

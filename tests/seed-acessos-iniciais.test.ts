@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { MODULOS, PERFIS_PRONTOS } from "../src/lib/acesso/catalogo";
+import { CENTROS } from "../src/lib/areas";
 import { chaveNome, escolherPorPalavra, escolherUsuario } from "../prisma/achar-usuario";
 
 const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "acessos_iniciais.json"), "utf-8"));
@@ -140,4 +141,37 @@ test("achar usuario: primeiro nome abreviado no cadastro (Cris x Cristina) vale,
   assert.equal(escolherUsuario([{ id: "1", name: "Cris Gomes" }, { id: "2", name: "Cristi Gomes" }], "CRISTINA AZEVEDO GOMES"), null, "dois candidatos: nao chuta");
   assert.equal(escolherUsuario([{ id: "1", name: "Cris Gomes" }, { id: "2", name: "Cristiane Gomes" }], "CRISTINA AZEVEDO GOMES")?.id, "1", "Cristiane nao e' abreviacao de Cristina");
   assert.equal(escolherUsuario([{ id: "1", name: "Ca Gomes" }], "CRISTINA AZEVEDO GOMES"), null, "abreviacao com menos de 3 letras nao vale");
+});
+
+test("seed de acessos (09/12/2026): Geiziane so' Engenharia e sem financeiro nem custo de pessoal; Mariana Projetos + custos de AGA e MRN 4337; Juan e Luigi so' Projetos", () => {
+  const pessoa = (chapa: string) => dados.pessoas.find((p: any) => p.chapa === chapa);
+  const financeiros = MODULOS.filter((m) => m.grupo === "financeiro").map((m) => m.id as string);
+  const pagamento = ["programacao_pagamento", "pagamentos_itau", "conferencia_oc"];
+
+  const geizi = pessoa("GMATIAS");
+  const perfilG = dados.perfis[geizi.perfil] as string[];
+  assert.equal(geizi.emailPrefixo, "gmatias@");
+  assert.equal(geizi.verTodosContratos, false, "nao ve todos os custos: so' os contratos da lista");
+  for (const m of [...financeiros, "custo_pessoal", "aprovacoes_oc"]) assert.ok(!perfilG.includes(m), `o perfil da Geiziane nao libera ${m}`);
+  for (const m of [...financeiros, "custo_pessoal"]) assert.ok(geizi.bloquear.includes(m), `${m} fica bloqueado de forma explicita para a Geiziane`);
+  for (const m of ["projetos", "tarefas", "sprint", "gantt", "equipes", "nucleos", "relatorios", "contratos", "custos", "medicao", "previsao", "p0"]) assert.ok(perfilG.includes(m), `a Geiziane ve ${m}`);
+  const engenharia = CENTROS.filter((c) => c.area === "ENGENHARIA").map((c) => c.ccu).sort();
+  assert.deepEqual([...geizi.contratos].sort(), engenharia, "so' os centros da area Engenharia: nem um a mais, nem um a menos");
+  assert.equal(geizi.contratosMesmoSemFicha, true, "centros novos ou antigos sem custo lido tambem entram");
+
+  const mariana = pessoa("MARIANA.SILVA");
+  const perfilM = dados.perfis[mariana.perfil] as string[];
+  assert.deepEqual([...mariana.contratos].sort(), ["102185", "102195", "102205", "102335", "140", "150", "160", "170"], "AGA (7 centros) e MRN 4337 (102335)");
+  assert.deepEqual([...perfilM].sort(), [...dados.perfis.membro_projetos, "contratos", "custos"].sort(), "Projetos mais contratos e custos, nada alem");
+  assert.equal(mariana.bloquearOutros, true);
+  for (const m of ["medicao", "previsao", "p0", "custo_pessoal", ...pagamento]) assert.ok(dados.todosOsModulos.includes(m) && !perfilM.includes(m), `${m} fica bloqueado para a Mariana`);
+
+  for (const chapa of ["ADMINISTRATIVOAGA", "JUAN.QUEIROZ", "LUIGI.CAMPOS"]) {
+    const p = pessoa(chapa);
+    assert.equal(p.perfil, "membro_projetos");
+    assert.equal(p.bloquearOutros, true);
+    assert.equal(p.contratos, undefined);
+    assert.match(p.emailPrefixo, /^[a-z.]+@$/, "prefixo com o @: so' esse e-mail, nao um parecido");
+  }
+  for (const centro of [...geizi.contratos, ...mariana.contratos]) assert.ok(CENTROS.some((c) => c.ccu === centro), `centro ${centro} existe na lista oficial`);
 });

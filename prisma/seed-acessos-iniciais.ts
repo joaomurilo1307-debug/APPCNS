@@ -4,7 +4,9 @@
 //   financeiro        -> libera as telas de pagamento (SISPAG, programacao, conferencia de OC, recorrentes, alertas, notas, todas as OCs)
 //   visao_total       -> tudo, menos o financeiro de pagamento; ve todos os projetos e todos os contratos
 //   membro_projetos   -> so' Projetos (e o basico de rotina); bloqueia as demais telas
-//   contratos: [...]  -> libera estes centros de custo (CCU) para a pessoa, somando aos que ela ja tem (so' os que existem como contrato)
+//   contratos: [...]  -> libera estes centros de custo (CCU) para a pessoa, somando aos que ela ja tem (so' os que existem como contrato;
+//                        com "contratosMesmoSemFicha": true libera tambem os que ainda nao tem ficha de contrato -- centro novo ou antigo sem custo
+//                        lido do Senior --, e os codigos precisam ter sido conferidos no Senior antes)
 //   senior: ["58"]    -> vincula o login do Senior (CODUSU) a pessoa, para ela ver as OCs dela em Aprovacoes de OC; so' quando o codigo ja' foi
 //                        sincronizado de la' (senao tenta de novo no proximo boot)
 // Nao altera papel, senha nem nada alem das linhas de acesso (e da visao de projetos / contratos da Denise).
@@ -14,7 +16,7 @@ import path from "path";
 import { acharPorEmail, acharUsuario, escolherPorPalavra } from "./achar-usuario";
 
 const prisma = new PrismaClient();
-type Pessoa = { chapa: string; nome: string; perfil: string; escopoProjetos?: string; verTodosContratos?: boolean; bloquearOutros?: boolean; marca?: string; palavraNoNome?: string; emailPrefixo?: string; bloquear?: string[]; senior?: string[]; contratos?: string[] };
+type Pessoa = { chapa: string; nome: string; perfil: string; escopoProjetos?: string; verTodosContratos?: boolean; bloquearOutros?: boolean; marca?: string; palavraNoNome?: string; emailPrefixo?: string; bloquear?: string[]; senior?: string[]; contratos?: string[]; contratosMesmoSemFicha?: boolean };
 const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "acessos_iniciais.json"), "utf-8")) as {
   perfis: Record<string, string[]>;
   todosOsModulos: string[];
@@ -74,7 +76,7 @@ async function main() {
         });
       }
       for (const codccu of p.contratos ?? []) {
-        if (!(await tx.contrato.findUnique({ where: { codccu }, select: { id: true } }))) { contratosFora.push(codccu); continue; }
+        if (!p.contratosMesmoSemFicha && !(await tx.contrato.findUnique({ where: { codccu }, select: { id: true } }))) { contratosFora.push(codccu); continue; }
         await tx.acessoCentroCusto.upsert({
           where: { userId_codccu: { userId: achado.id, codccu } },
           create: { userId: achado.id, codccu, area: "AMBOS", concedidoPor: QUEM },
