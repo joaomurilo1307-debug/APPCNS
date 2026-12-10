@@ -15,7 +15,7 @@ import { acharPorEmail } from "./achar-usuario";
 
 const prisma = new PrismaClient();
 
-type Pessoa = { chapa: string; nome: string; emailPrefixo?: string; nucleo?: string; nucleoDiretor?: string };
+type Pessoa = { chapa: string; nome: string; emailPrefixo?: string; nucleo?: string; nucleoDiretor?: string; nucleoDiretorContratos?: boolean };
 const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "acessos_iniciais.json"), "utf-8")) as { pessoas: Pessoa[] };
 
 async function main() {
@@ -69,6 +69,33 @@ async function main() {
     ]);
     diretoras.push(`${p.chapa} -> diretor(a) de ${p.nucleoDiretor}`);
   }
+  // diretor(a) de TODOS os nucleos de contrato (campo "nucleoDiretorContratos": true) = "diretora de todos os CCs da engenharia" (Joao, 10/12/2026).
+  // Nucleos de contrato = os de tipo CONTRATO (MRN, AGA, SVPM...) mais os nomes da listagem prisma/data/nucleos_contratos_listagem.json.
+  // So' ACRESCENTA (connect), uma vez por pessoa (marca "seed.nucleo-diretor-contratos.<chapa>"): nucleo de contrato criado depois nao entra sozinho
+  // e quem o Joao tirar de um nucleo depois nao volta. Para desfazer: tela de Nucleos (diretores) ou Usuarios > acesso.
+  const nomesContratos = (JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "nucleos_contratos_listagem.json"), "utf-8")) as { name: string }[]).map((n) => n.name);
+  const diretorasContratos: string[] = [];
+  for (const p of dados.pessoas) {
+    if (!p.nucleoDiretorContratos || !p.emailPrefixo) continue;
+    const marca = `seed.nucleo-diretor-contratos.${p.chapa}`;
+    if (await prisma.auditLog.findFirst({ where: { action: marca }, select: { id: true } })) continue;
+    const alvos = await prisma.nucleo.findMany({ where: { OR: [{ tipo: "CONTRATO" }, { name: { in: nomesContratos } }] }, select: { id: true, name: true } });
+    if (alvos.length === 0) {
+      pendentes.push(`${p.chapa} (nenhum nucleo de contrato existe ainda)`);
+      continue;
+    }
+    const achado = await acharPorEmail(prisma, p.emailPrefixo);
+    if (!achado) {
+      pendentes.push(`${p.chapa} (${p.emailPrefixo} nao encontrado, ou mais de uma conta)`);
+      continue;
+    }
+    await prisma.$transaction(async (tx) => {
+      for (const n of alvos) await tx.nucleo.update({ where: { id: n.id }, data: { diretores: { connect: { id: achado.id } } } });
+      await tx.auditLog.create({ data: { action: marca, entityType: "Nucleo", metadata: JSON.stringify({ diretor: achado.id, via: achado.via, nucleos: alvos.map((n) => n.name) }) } });
+    });
+    diretorasContratos.push(`${p.chapa} -> diretor(a) de ${alvos.length} nucleos de contrato`);
+  }
+  console.log(`Direcao dos nucleos de contrato: ${diretorasContratos.length} acrescentadas (${diretorasContratos.join(", ") || "-"}).`);
   console.log(`Direcao do nucleo: ${diretoras.length} acrescentadas (${diretoras.join(", ") || "-"}).`);
   console.log(`Time da engenharia no nucleo: ${colocadas.length} colocadas (${colocadas.join(", ") || "-"}); pendentes: ${pendentes.length ? pendentes.join(" | ") : "nenhuma"}.`);
 }
