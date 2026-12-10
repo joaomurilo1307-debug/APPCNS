@@ -9,14 +9,20 @@
 //                        lido do Senior --, e os codigos precisam ter sido conferidos no Senior antes)
 //   senior: ["58"]    -> vincula o login do Senior (CODUSU) a pessoa, para ela ver as OCs dela em Aprovacoes de OC; so' quando o codigo ja' foi
 //                        sincronizado de la' (senao tenta de novo no proximo boot)
+//   criar: {...}      -> so' quando a pessoa ainda nao tem conta (ex.: admitida depois da importacao do Senior): cria a conta como a importacao faz
+//                        (primeiro acesso pendente, origem SENIOR), mas SEM senha utilizavel -- a temporaria o Joao define em Usuarios > Redefinir, e no
+//                        primeiro login a pessoa confirma o e-mail e troca a senha. Se ja existir conta com a mesma matricula, usa essa (nao cria outra).
 // Nao altera papel, senha nem nada alem das linhas de acesso (e da visao de projetos / contratos da Denise).
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { randomBytes } from "crypto";
 import fs from "fs";
 import path from "path";
+import { vincularSeniorPorEmail } from "./achar-senior";
 import { acharPorEmail, acharUsuario, escolherPorPalavra } from "./achar-usuario";
 
 const prisma = new PrismaClient();
-type Pessoa = { chapa: string; nome: string; perfil: string; escopoProjetos?: string; verTodosContratos?: boolean; bloquearOutros?: boolean; marca?: string; palavraNoNome?: string; emailPrefixo?: string; bloquear?: string[]; senior?: string[]; contratos?: string[]; contratosMesmoSemFicha?: boolean };
+type Pessoa = { chapa: string; nome: string; perfil: string; escopoProjetos?: string; verTodosContratos?: boolean; bloquearOutros?: boolean; marca?: string; palavraNoNome?: string; emailPrefixo?: string; bloquear?: string[]; senior?: string[]; contratos?: string[]; contratosMesmoSemFicha?: boolean; criar?: { nome: string; email: string; matriculaSenior?: string } };
 const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "acessos_iniciais.json"), "utf-8")) as {
   perfis: Record<string, string[]>;
   todosOsModulos: string[];
@@ -24,6 +30,33 @@ const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "dat
   configuracoes?: Record<string, string>;
 };
 const QUEM = "seed 22/10/2026";
+
+/** Conta nova para quem ainda nao tem (admitida depois da importacao do Senior). Devolve a conta, ou o motivo de nao ter conseguido (nunca derruba o seed). */
+async function criarConta(criar: NonNullable<Pessoa["criar"]>): Promise<{ id: string; via: "matricula" | "criada" } | { erro: string }> {
+  try {
+    const matricula = criar.matriculaSenior;
+    const mesmaMatricula = matricula ? await prisma.user.findUnique({ where: { matriculaSenior: matricula }, select: { id: true } }) : null;
+    if (mesmaMatricula) return { id: mesmaMatricula.id, via: "matricula" };
+    const nova = await prisma.user.create({
+      data: {
+        name: criar.nome,
+        email: criar.email.trim().toLowerCase(),
+        passwordHash: await bcrypt.hash(randomBytes(32).toString("hex"), 10), // ninguem sabe: a senha de verdade vem do Redefinir
+        role: "COLABORADOR",
+        active: true,
+        primeiroAcesso: true,
+        origemCadastro: "SENIOR",
+        ...(matricula ? { matriculaSenior: matricula } : {}),
+      },
+      select: { id: true, email: true },
+    });
+    // o login do Senior e' a parte do e-mail antes do @: ja vincula, como a tela de Novo usuario faz (nao impede a criacao se falhar)
+    await vincularSeniorPorEmail(prisma, nova.id, nova.email, "vinculo automatico por e-mail (seed, conta nova)").catch(() => null);
+    return { id: nova.id, via: "criada" };
+  } catch (e) {
+    return { erro: String(e).slice(0, 160) };
+  }
+}
 
 async function main() {
   const usuarios = await prisma.user.findMany({ select: { id: true, name: true } });
@@ -33,9 +66,15 @@ async function main() {
   for (const p of dados.pessoas) {
     const marca = `seed.acessos-iniciais.${p.chapa}${p.marca ? "." + p.marca : ""}`; // "marca" distingue uma segunda aplicacao na mesma pessoa
     if (await prisma.auditLog.findFirst({ where: { action: marca }, select: { id: true } })) continue;
-    const achado = p.emailPrefixo
+    const achadoNaBusca = p.emailPrefixo
       ? await acharPorEmail(prisma, p.emailPrefixo)
       : p.palavraNoNome ? escolherPorPalavra(usuarios, p.palavraNoNome) : await acharUsuario(prisma, p.chapa, p.nome, usuarios);
+    const criada = !achadoNaBusca && p.criar ? await criarConta(p.criar) : null;
+    if (criada && "erro" in criada) {
+      naoAchados.push(`${p.chapa} ${p.nome} (nao consegui criar a conta: ${criada.erro})`);
+      continue;
+    }
+    const achado = achadoNaBusca ?? criada;
     if (!achado) {
       naoAchados.push(`${p.chapa} ${p.nome} (${p.perfil})`);
       continue;
