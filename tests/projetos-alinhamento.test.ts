@@ -29,6 +29,18 @@ test("excluir demanda tambem apaga os avisos que apontavam para ela, antes de ap
   assert.ok(del.indexOf("notification.deleteMany") < del.indexOf("demanda.delete"));
 });
 
+test("a Geiziane tambem e' diretora de todos os nucleos de contrato (CCs da engenharia): so' ela, uma vez, so' acrescentando", () => {
+  const dados = JSON.parse(ler("prisma/data/acessos_iniciais.json")) as { pessoas: { chapa: string; nucleoDiretorContratos?: boolean }[] };
+  assert.deepEqual(dados.pessoas.filter((p) => p.nucleoDiretorContratos).map((p) => p.chapa), ["GMATIAS"]);
+  const lista = JSON.parse(ler("prisma/data/nucleos_contratos_listagem.json")) as { name: string }[];
+  assert.ok(lista.length >= 15 && lista.every((n) => typeof n.name === "string" && n.name.length > 0));
+  const seed = ler("prisma/seed-nucleo-time.ts");
+  assert.ok(seed.includes("nucleoDiretorContratos"));
+  assert.ok(seed.includes("seed.nucleo-diretor-contratos."));
+  assert.ok(seed.includes('tipo: "CONTRATO"'));
+  assert.ok(seed.includes("nucleos_contratos_listagem.json"));
+});
+
 test("a Geiziane (diretora geral da engenharia) fica como diretora do nucleo ADM ENGENHARIA, so' ela, e o seed so' acrescenta", () => {
   const dados = JSON.parse(ler("prisma/data/acessos_iniciais.json")) as { pessoas: { chapa: string; nucleoDiretor?: string }[] };
   const diretoras = dados.pessoas.filter((p) => p.nucleoDiretor);
