@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AREAS, AREA_POR_CCU, CENTROS, areaDoCentro, ccusDaArea, filtrarTitulosPorSelecao, gravarSelecao, lerArea, lerSelecao } from "../src/lib/areas";
 import { aplicarSelecaoAoEscopo, escopoDeCustos, escopoDeVisao, limparCacheDeAcompanhamento, montarEscopo, podeVerCcu } from "../src/lib/custos/acesso";
-import { nomesDosCentros } from "../src/lib/acesso/contratosDisponiveis";
+import { lerCentrosDoSenior, nomesDosCentros } from "../src/lib/acesso/contratosDisponiveis";
+import { MODULOS_POR_CENTRO_DE_CUSTO, modulosVisiveisNoMenu, type ModuloId } from "../src/lib/acesso/catalogo";
 
 const todos = (codigos: string[], area: string) => codigos.forEach((c) => assert.equal(areaDoCentro(c), area, `CC ${c} deveria ser ${area}`));
 
@@ -119,4 +120,33 @@ test("tela de acesso: contratos oferecidos = custo lido + ficha + lista oficial,
   assert.equal(nomes.get("102475"), "JAGUAR CT 13962026 MTL", "contrato novo, ainda sem custo, aparece com o nome da lista oficial");
   assert.equal(nomes.size, CENTROS.length + 2, "so' soma: os oficiais mais 777777 e 888888, sem repetir");
   assert.equal(nomesDosCentros([], []).size, CENTROS.length, "banco sem custo nem ficha: a lista oficial sozinha ja' oferece todos");
+});
+
+test("centros novos do Senior (E044CCU lido na hora): so' analitico, numerico e com nome; entram na lista de acesso sem mudar o nome de quem ja aparecia", () => {
+  const lidos = lerCentrosDoSenior([
+    { CODCCU: " 102515 ", DESCCU: " CONTRATO NOVO CT 1/2026 ", ANASIN: "A" },
+    { CODCCU: "102515", DESCCU: "REPETIDO", ANASIN: "A" }, // repetido: vale o primeiro
+    { CODCCU: "9000", DESCCU: "GRUPO SINTETICO", ANASIN: "S" }, // sintetico e' so' agrupador
+    { CODCCU: "ABC", DESCCU: "CODIGO NAO NUMERICO", ANASIN: "A" },
+    { CODCCU: "102525", DESCCU: "   ", ANASIN: "A" }, // sem nome
+    { CODCCU: "102535", DESCCU: "SEM TIPO INFORMADO" },
+    { CODCCU: "190", DESCCU: "NOME DO SENIOR PARA O 190", ANASIN: "A" },
+  ]);
+  assert.deepEqual(lidos.map((c) => c.codccu), ["102515", "102535", "190"]);
+  assert.equal(lidos[0].nome, "CONTRATO NOVO CT 1/2026");
+  const nomes = nomesDosCentros([], [], lidos);
+  assert.equal(nomes.get("102515"), "CONTRATO NOVO CT 1/2026", "centro criado hoje no Senior aparece para marcar, sem custo e sem estar em areas.ts");
+  assert.equal(nomes.get("190"), "MRN CT 3748/2023", "o nome da lista oficial vence o do Senior: nao muda o que ja aparecia");
+  assert.equal(nomes.size, CENTROS.length + 2, "so' soma os que ainda nao estavam (102515 e 102535)");
+  assert.equal(nomesDosCentros([], [], []).size, CENTROS.length, "Senior fora do ar: segue com a lista da casa");
+  assert.deepEqual(lerCentrosDoSenior([]), []);
+});
+
+test("menu: contratos, custos, medicao, previsao e P0 somem para quem nao tem nenhum centro de custo liberado; o resto fica", () => {
+  const modulos: ModuloId[] = ["painel", "projetos", "contratos", "custos", "medicao", "previsao", "p0", "aprovacoes_oc", "chat"];
+  assert.deepEqual(modulosVisiveisNoMenu(modulos, false), ["painel", "projetos", "aprovacoes_oc", "chat"]);
+  assert.deepEqual(modulosVisiveisNoMenu(modulos, true), modulos, "com centro liberado, nada muda");
+  assert.notEqual(modulosVisiveisNoMenu(modulos, true), modulos, "devolve copia");
+  assert.deepEqual(modulosVisiveisNoMenu(["custos", "p0"], false), [], "Mariana sem centro nenhum: nenhum modulo, a tela inicial avisa");
+  assert.deepEqual([...MODULOS_POR_CENTRO_DE_CUSTO].sort(), ["contratos", "custos", "medicao", "p0", "previsao"]);
 });

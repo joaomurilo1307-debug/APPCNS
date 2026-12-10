@@ -9,6 +9,7 @@ import { GRUPOS, MODULOS, PAPEIS_DO_SISTEMA, PERFIS_PRONTOS, acessosEfetivos, le
 import { limparCacheDeAcesso } from "@/lib/acesso/servidor";
 import { limparCacheDeOcs } from "@/lib/acesso/aprovacoesOc";
 import { nomesDosCentros } from "@/lib/acesso/contratosDisponiveis";
+import { centrosDoSenior } from "@/lib/acesso/centrosDoSenior";
 
 // Tela Usuarios > Acesso (so' ADMIN): tudo o que uma pessoa pode ver e fazer, num lugar so' -- papel, telas (ver ou editar), visao dos projetos,
 // projetos liberados, contratos (nos projetos e no financeiro), nucleos e vinculo com o usuario do Senior.
@@ -40,17 +41,18 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   });
   if (!alvo) return NextResponse.json({ error: "Usuário não encontrado" }, { status: 404 });
 
-  const [projetos, centros, fichas, nucleos, usuariosSenior, vinculosDeTodos] = await Promise.all([
+  const [projetos, centros, fichas, nucleos, usuariosSenior, vinculosDeTodos, doSenior] = await Promise.all([
     prisma.project.findMany({ select: { id: true, name: true, status: true, team: { select: { name: true } } }, orderBy: { name: "asc" } }),
     prisma.custoContaFinanceira.groupBy({ by: ["codccu", "contrato"], _sum: { valor: true } }),
     prisma.contrato.findMany({ select: { codccu: true, nome: true } }),
     prisma.nucleo.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.usuarioSenior.findMany({ select: { codigo: true, nome: true, userId: true, email: true } }),
     prisma.vinculoSenior.findMany({ select: { codigo: true, user: { select: { id: true, name: true } } } }),
+    centrosDoSenior(),
   ]);
 
-  // custo lido do Senior + fichas de contrato + lista oficial por area: contrato novo, ainda sem custo, tambem aparece para marcar
-  const nomesCentro = nomesDosCentros(centros, fichas);
+  // custo lido do Senior + fichas de contrato + lista oficial por area + centros lidos do Senior agora: contrato novo, ainda sem custo, tambem aparece para marcar
+  const nomesCentro = nomesDosCentros(centros, fichas, doSenior);
 
   const porCodigo = new Map(usuariosSenior.map((u) => [u.codigo, u]));
   const outrosPorCodigo = new Map<string, string[]>();

@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { POR_ID, acessosEfetivos, lerNiveis, lerSobreposicoes, moduloPermitido, modulosEfetivos, nivelDoModulo, type ModuloId, type Niveis, type Sobreposicoes } from "./catalogo";
+import { MODULOS_POR_CENTRO_DE_CUSTO, POR_ID, acessosEfetivos, lerNiveis, lerSobreposicoes, moduloPermitido, modulosEfetivos, modulosVisiveisNoMenu, nivelDoModulo, type ModuloId, type Niveis, type Sobreposicoes } from "./catalogo";
+import { escopoDeCustos } from "@/lib/custos/acesso";
 
 const VALIDADE_MS = 20_000;
 const guardado = new Map<string, { ate: number; mapa: Sobreposicoes; niveis: Niveis }>();
@@ -58,6 +59,18 @@ export async function acessosDoUsuario(usuario: UsuarioDaSessao) {
 /** Ids dos modulos que a pessoa enxerga (menu e tela de acesso). */
 export async function modulosDoUsuario(usuario: UsuarioDaSessao): Promise<ModuloId[]> {
   return modulosEfetivos(usuario.role, await sobreposicoesDe(usuario.id));
+}
+
+/**
+ * Modulos para o MENU e a tela inicial: os que a pessoa entra E que tem o que mostrar. Contratos, custos, medicao, previsao e P0 so' mostram os
+ * centros de custo liberados para ela (escopoDeCustos); sem nenhum, esses modulos somem do menu em vez de abrir vazios. So' esconde: as rotas e
+ * as paginas continuam usando podeAcessarModulo, entao isto nao concede nem retira acesso.
+ */
+export async function modulosParaMenu(usuario: UsuarioDaSessao): Promise<ModuloId[]> {
+  const liberados = await modulosDoUsuario(usuario);
+  if (!liberados.some((m) => MODULOS_POR_CENTRO_DE_CUSTO.includes(m))) return liberados;
+  const escopo = await escopoDeCustos(prisma, usuario);
+  return modulosVisiveisNoMenu(liberados, escopo.tipo !== "nenhum");
 }
 
 /**

@@ -166,18 +166,9 @@
       "previsao",
       "p0"
     ],
-    "projetos_e_custos": [
-      "painel",
-      "projetos",
-      "tarefas",
-      "sprint",
-      "calendario",
-      "chat",
-      "metas",
-      "pdi",
-      "timesheet_auto",
-      "contratos",
-      "custos"
+    "coordenacao_custos": [
+      "custos",
+      "p0"
     ]
   },
   "todosOsModulos": [
@@ -195,6 +186,7 @@
     "pdi",
     "timesheet_auto",
     "aprovacoes_projetos",
+    "minhas_ocs",
     "programacao_pagamento",
     "pagamentos_itau",
     "conferencia_oc",
@@ -494,34 +486,45 @@
     },
     {
       "chapa": "MARIANA.SILVA",
-      "nome": "MARIANA SILVA (Projetos + custos dos contratos AGA e MRN 4337)",
+      "nome": "MARIANA SILVA (coordenadora: so' Custo por Centro de Custo e o P0 de custo, dos contratos da engenharia dela)",
       "emailPrefixo": "mariana.silva@",
-      "perfil": "projetos_e_custos",
+      "perfil": "coordenacao_custos",
       "bloquearOutros": true,
       "verTodosContratos": false,
       "contratosMesmoSemFicha": true,
-      "contratos": ["140", "150", "160", "170", "102185", "102195", "102205", "102335"]
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
     },
     {
       "chapa": "ADMINISTRATIVOAGA",
       "nome": "JUAN QUEIROZ (conta administrativoaga: so' Projetos)",
       "emailPrefixo": "administrativoaga@",
       "perfil": "membro_projetos",
-      "bloquearOutros": true
-    },
-    {
-      "chapa": "JUAN.QUEIROZ",
-      "nome": "JUAN QUEIROZ (so' Projetos)",
-      "emailPrefixo": "juan.queiroz@",
-      "perfil": "membro_projetos",
-      "bloquearOutros": true
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
     },
     {
       "chapa": "LUIGI.CAMPOS",
       "nome": "LUIGI (so' Projetos)",
       "emailPrefixo": "luigi.campos@",
       "perfil": "membro_projetos",
-      "bloquearOutros": true
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
     }
   ],
   "configuracoes": {

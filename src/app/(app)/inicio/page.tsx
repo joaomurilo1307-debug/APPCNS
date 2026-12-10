@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { IconFolders, IconBarChart, IconCheckCircle } from "@/components/NavIcons";
 import { MODULOS } from "@/lib/acesso/catalogo";
-import { modulosDoUsuario } from "@/lib/acesso/servidor";
+import { modulosParaMenu } from "@/lib/acesso/servidor";
 
 // Tela inicial: escolhe o modulo. Cada cartao aparece se a pessoa entra em ao menos um modulo do grupo (catalogo de acesso) e
 // abre o primeiro modulo liberado dela.
@@ -43,7 +43,8 @@ const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string
 export default async function InicioPage() {
   const session = await getServerSession(authOptions);
   const user = session?.user as any;
-  const liberados = new Set(user?.id ? await modulosDoUsuario(user) : []);
+  // so' os modulos que a pessoa entra E tem o que ver (contratos/custos/P0 sem nenhum centro de custo liberado nao aparecem)
+  const liberados = new Set(user?.id ? await modulosParaMenu(user) : []);
   const modulos = CARTOES.flatMap((c) => {
     // as aprovacoes de OC e Minhas OCs tem cartao proprio: nao contam para abrir o cartao do Financeiro
     const primeiro = c.ids
@@ -55,7 +56,7 @@ export default async function InicioPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <h1 className="mb-1 text-2xl font-semibold text-gray-800">Olá, {user?.name?.split(" ")[0]}</h1>
-      <p className="mb-8 text-sm text-gray-500">Escolha o módulo que deseja acessar.</p>
+      <p className="mb-8 text-sm text-gray-500">{modulos.length > 0 ? "Escolha o módulo que deseja acessar." : "Nenhum módulo está liberado para você ainda. Fale com o administrador."}</p>
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {modulos.map((m) => {
           const Icon = m.icon;

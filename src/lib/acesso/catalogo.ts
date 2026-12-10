@@ -137,6 +137,17 @@ export function modulosEfetivos(papel: string, sobre: Sobreposicoes): ModuloId[]
   return MODULOS.filter((m) => moduloPermitido(m, papel, sobre)).map((m) => m.id);
 }
 
+/** Modulos que so' mostram os centros de custo (contratos) liberados para a pessoa: sem nenhum liberado, abrem vazios. */
+export const MODULOS_POR_CENTRO_DE_CUSTO: ReadonlyArray<ModuloId> = ["contratos", "custos", "medicao", "previsao", "p0"];
+
+/**
+ * Para o MENU e a tela inicial (10/12/2026: "mostra os modulos, mas quando entra diz que esta bloqueado"): quem nao tem nenhum centro de custo
+ * liberado nao ve esses modulos, em vez de abri-los vazios. So' esconde: nao concede nem retira acesso (as rotas e as paginas seguem as regras de sempre).
+ */
+export function modulosVisiveisNoMenu(modulos: ReadonlyArray<ModuloId>, temCentroDeCusto: boolean): ModuloId[] {
+  return temCentroDeCusto ? [...modulos] : modulos.filter((m) => !MODULOS_POR_CENTRO_DE_CUSTO.includes(m));
+}
+
 export function lerSobreposicoes(linhas: ReadonlyArray<{ modulo: string; permitido: boolean }>): Map<string, boolean> {
   const m = new Map<string, boolean>();
   for (const l of linhas) if (POR_ID.has(l.modulo)) m.set(l.modulo, l.permitido);
