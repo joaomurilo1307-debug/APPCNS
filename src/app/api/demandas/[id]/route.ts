@@ -3,6 +3,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { avisarPessoas, ehAtendente, ehCliente, pessoasValidas, podeGerirDemandas, podeVerDemanda, PRIORIDADES, STATUS_DEMANDA } from "@/lib/demandas";
+import { negarSeSoConsulta } from "@/lib/acesso/servidor";
+import { avaliarExclusaoDemanda } from "@/lib/demandaExcluir";
 import { z } from "zod";
 
 async function carregar(id: string) {
@@ -59,6 +61,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     podeGerir: await podeGerirDemandas(u, d.nucleoId, d.id),
     souSolicitante: d.solicitanteId === u.id,
     souAtendente: await ehAtendente(u, d.id),
+    podeExcluir: avaliarExclusaoDemanda({ id: u.id, role: u.role }, d).ok,
   });
 }
 
@@ -121,4 +124,37 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     select: { id: true, status: true },
   });
   return NextResponse.json(atual);
+}
+
+// Excluir uma demanda (pedido do Joao, 10/12/2026). ADMIN apaga qualquer uma; quem abriu, so' enquanto NOVA ou depois de RECUSADA (regra em lib/demandaExcluir.ts).
+// A lista, as mensagens e quem atende vao junto (cascata); o projeto ou a tarefa criado a partir dela NAO e' apagado. Uma copia vai para a auditoria antes de apagar.
+export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+  const u = session.user as any;
+  { const soConsulta = await negarSeSoConsulta(u, "projetos"); if (soConsulta) return soConsulta; }
+  const d = await prisma.demanda.findUnique({
+    where: { id: params.id },
+    include: {
+      contrato: { select: { codccu: true, nome: true } },
+      atendentes: { select: { userId: true } },
+      itens: { orderBy: { ordem: "asc" }, select: { texto: true, concluido: true, taskId: true } },
+      comentarios: { orderBy: { createdAt: "asc" }, select: { autorId: true, texto: true, interno: true, createdAt: true } },
+    },
+  });
+  if (!d) return NextResponse.json({ error: "Demanda não encontrada" }, { status: 404 });
+  if (!(await podeVerDemanda(u, d))) return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+  const quem = avaliarExclusaoDemanda({ id: u.id, role: u.role }, d);
+  if (!quem.ok) return NextResponse.json({ error: quem.erro ?? "Sem permissão" }, { status: 403 });
+  const copia = {
+    titulo: d.titulo, descricao: d.descricao, status: d.status, prioridade: d.prioridade, motivoRecusa: d.motivoRecusa, prazoDesejado: d.prazoDesejado,
+    contrato: `${d.contrato.codccu} ${d.contrato.nome}`, solicitanteId: d.solicitanteId, nucleoId: d.nucleoId, projectId: d.projectId,
+    anexadaProjectId: d.anexadaProjectId, anexadaTaskId: d.anexadaTaskId, criadaEm: d.createdAt,
+    atendentes: d.atendentes.map((a) => a.userId), itens: d.itens, comentarios: d.comentarios,
+  };
+  await prisma.$transaction([
+    prisma.auditLog.create({ data: { userId: u.id, action: "demanda.excluir", entityType: "Demanda", entityId: d.id, metadata: JSON.stringify(copia) } }),
+    prisma.demanda.delete({ where: { id: d.id } }),
+  ]);
+  return NextResponse.json({ ok: true });
 }

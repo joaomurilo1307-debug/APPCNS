@@ -39,12 +39,15 @@ export default function DemandaDetalhe({ id, base, modo }: { id: string; base: s
   const [quemAtende, setQuemAtende] = useState(false);
   const [abrir, setAbrir] = useState(false);
   const [recusar, setRecusar] = useState(false);
+  const [podeExcluir, setPodeExcluir] = useState(false);
+  const [excluir, setExcluir] = useState(false);
+  const [apagando, setApagando] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/demandas/${id}`, { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return setErro(j.error || "Erro ao carregar");
-    setD(j.demanda); setPodeGerir(j.podeGerir); setSouSolicitante(j.souSolicitante); setSouAtendente(!!j.souAtendente);
+    setD(j.demanda); setPodeGerir(j.podeGerir); setSouSolicitante(j.souSolicitante); setSouAtendente(!!j.souAtendente); setPodeExcluir(!!j.podeExcluir);
   }, [id]);
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => { if (podeGerir) fetch("/api/demandas/opcoes").then(async (r) => { if (!r.ok) return; const o = await r.json(); setEquipes(o.equipes); setNucleos(o.nucleos ?? []); setPessoas(o.pessoas ?? []); setProjetos(o.projetos ?? []); }); }, [podeGerir]);
@@ -56,6 +59,14 @@ export default function DemandaDetalhe({ id, base, modo }: { id: string; base: s
     if (!r.ok) { setMsg(typeof j.error === "string" ? j.error : "Não foi possível concluir."); return null; }
     await carregar();
     return j;
+  }
+
+  async function excluirDemanda() {
+    setApagando(true); setMsg("");
+    const r = await fetch(`/api/demandas/${id}`, { method: "DELETE" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setApagando(false); setExcluir(false); setMsg(typeof j.error === "string" ? j.error : "Não foi possível excluir."); return; }
+    window.location.href = base;
   }
 
   if (erro) return <div className="mx-auto max-w-xl py-16 text-center"><p className="text-base font-medium text-gray-700">{erro}</p><Link href={base} className="mt-3 inline-block text-sm font-medium text-brand">← Voltar às demandas</Link></div>;
@@ -127,6 +138,11 @@ export default function DemandaDetalhe({ id, base, modo }: { id: string; base: s
         </div>
       )}
       {!podeGerir && msg && <p className="mb-3 text-sm text-red-600">{msg}</p>}
+      {podeExcluir && (
+        <div className="mb-5 flex justify-end">
+          <button onClick={() => setExcluir(true)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50">Excluir demanda</button>
+        </div>
+      )}
 
       {d.descricao && <section className="mb-5 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm"><h2 className="mb-1 text-sm font-semibold text-gray-900">Descrição</h2><p className="whitespace-pre-line text-[14px] text-gray-700">{d.descricao}</p></section>}
 
@@ -213,6 +229,15 @@ export default function DemandaDetalhe({ id, base, modo }: { id: string; base: s
       {quemAtende && (
         <Modal onFechar={() => setQuemAtende(false)} titulo="Quem atende esta demanda">
           <QuemAtende pessoas={pessoas} inicial={d.atendentes.map((a) => a.id)} onSalvar={async (ids) => { const j = await chamar(`/api/demandas/${d.id}`, "PATCH", { atendentes: ids }); if (j) setQuemAtende(false); }} />
+        </Modal>
+      )}
+      {excluir && (
+        <Modal onFechar={() => setExcluir(false)} titulo="Excluir demanda">
+          <p className="text-sm text-gray-700">Excluir <b>{d.titulo}</b>? A demanda, a lista e as mensagens somem e <b>não dá para desfazer</b>.{ligada ? " O projeto (ou a tarefa) criado a partir dela continua." : ""}</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button onClick={() => setExcluir(false)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50">Não, voltar</button>
+            <button onClick={excluirDemanda} disabled={apagando} className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">{apagando ? "Excluindo…" : "Sim, excluir"}</button>
+          </div>
         </Modal>
       )}
       {recusar && (
