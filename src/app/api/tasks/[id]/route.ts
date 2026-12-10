@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { canModifyTaskScoped, canDeleteTask, canViewProject } from "@/lib/permissions";
 import { reconcileTaskOutlook, removeTaskFromOutlook } from "@/lib/taskOutlookSync";
 import { rescheduleAndPersist } from "@/lib/reschedule";
+import { avisarPessoas } from "@/lib/demandas";
 import { z } from "zod";
 import { HORAS_OBRIGATORIAS, registrarMudancas, timesheetAtivo } from "@/lib/timesheetAuto/historico";
 import { diaSP } from "@/lib/timesheetAuto/calculo";
@@ -180,6 +181,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
   );
 
+  // responsavel novo (outra pessoa): aviso no sino
+  if (updated.assigneeId && updated.assigneeId !== task.assigneeId && updated.assigneeId !== userId) {
+    await avisarPessoas([updated.assigneeId], { title: "Tarefa para você", body: updated.title, link: updated.projectId ? `/projetos/${updated.projectId}` : "/tarefas" }).catch(() => {});
+  }
   return NextResponse.json(updated);
 }
 

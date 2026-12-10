@@ -99,5 +99,13 @@ export async function POST(req: Request) {
     select: { id: true },
   });
   await avisarPessoas(atendentes.filter((id) => id !== u.id), { title: "Demanda para você", body: `${d.titulo} · ${contrato.nome}`, link: `/projetos/demandas/${demanda.id}` }).catch(() => {});
+  // demanda dirigida a um nucleo: avisa quem gere o nucleo (gerente, coordenador, diretor), alem de quem foi indicado para atender (sem repetir nem avisar quem criou)
+  if (d.nucleoId) {
+    const n = await prisma.nucleo.findUnique({ where: { id: d.nucleoId }, select: { name: true, gerentes: { select: { id: true } }, coordenadores: { select: { id: true } }, diretores: { select: { id: true } } } });
+    if (n) {
+      const gestores = [...n.gerentes, ...n.coordenadores, ...n.diretores].map((g) => g.id).filter((id) => id !== u.id && !atendentes.includes(id));
+      await avisarPessoas(gestores, { title: `Demanda para o núcleo ${n.name}`, body: `${d.titulo} · ${contrato.nome}`, link: `/projetos/demandas/${demanda.id}` }).catch(() => {});
+    }
+  }
   return NextResponse.json({ id: demanda.id }, { status: 201 });
 }

@@ -15,7 +15,7 @@ import { acharPorEmail } from "./achar-usuario";
 
 const prisma = new PrismaClient();
 
-type Pessoa = { chapa: string; nome: string; emailPrefixo?: string; nucleo?: string };
+type Pessoa = { chapa: string; nome: string; emailPrefixo?: string; nucleo?: string; nucleoDiretor?: string };
 const dados = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "acessos_iniciais.json"), "utf-8")) as { pessoas: Pessoa[] };
 
 async function main() {
@@ -46,6 +46,30 @@ async function main() {
     ]);
     colocadas.push(`${p.chapa} -> ${p.nucleo}${antes?.nucleoId && antes.nucleoId !== nucleoId ? " (estava em outro nucleo)" : ""}`);
   }
+  // diretor(a) do nucleo (campo "nucleoDiretor"): so' ACRESCENTA (connect), uma vez por pessoa (marca propria); nunca tira nem troca ninguem.
+  // Quem e' diretor, gerente ou coordenador do nucleo ve e gere as demandas e os projetos dele (src/lib/permissions.ts).
+  const diretoras: string[] = [];
+  for (const p of dados.pessoas) {
+    if (!p.nucleoDiretor || !p.emailPrefixo) continue;
+    const marca = `seed.nucleo-diretor.${p.chapa}`;
+    if (await prisma.auditLog.findFirst({ where: { action: marca }, select: { id: true } })) continue;
+    const nucleoId = nucleos.get(p.nucleoDiretor);
+    if (!nucleoId) {
+      pendentes.push(`${p.chapa} (nucleo "${p.nucleoDiretor}" ainda nao existe)`);
+      continue;
+    }
+    const achado = await acharPorEmail(prisma, p.emailPrefixo);
+    if (!achado) {
+      pendentes.push(`${p.chapa} (${p.emailPrefixo} nao encontrado, ou mais de uma conta)`);
+      continue;
+    }
+    await prisma.$transaction([
+      prisma.nucleo.update({ where: { id: nucleoId }, data: { diretores: { connect: { id: achado.id } } } }),
+      prisma.auditLog.create({ data: { action: marca, entityType: "Nucleo", entityId: nucleoId, metadata: JSON.stringify({ diretor: achado.id, via: achado.via }) } }),
+    ]);
+    diretoras.push(`${p.chapa} -> diretor(a) de ${p.nucleoDiretor}`);
+  }
+  console.log(`Direcao do nucleo: ${diretoras.length} acrescentadas (${diretoras.join(", ") || "-"}).`);
   console.log(`Time da engenharia no nucleo: ${colocadas.length} colocadas (${colocadas.join(", ") || "-"}); pendentes: ${pendentes.length ? pendentes.join(" | ") : "nenhuma"}.`);
 }
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { negarSeSoConsulta } from "@/lib/acesso/servidor";
+import { avisarPessoas } from "@/lib/demandas";
 import { prisma } from "@/lib/prisma";
 import { filtroDeTarefasVisiveis } from "@/lib/projetos/visibilidadeTarefas";
 import { reconcileTaskOutlook } from "@/lib/taskOutlookSync";
@@ -157,5 +158,9 @@ export async function POST(req: Request) {
     { id: task.id, title: task.title, dueDate: task.dueDate, assigneeId: task.assigneeId, status: task.status, outlookEventId: null }
   );
 
+  // responsavel que nao e' quem criou: aviso no sino (igual ao que as demandas ja faziam)
+  if (task.assigneeId && task.assigneeId !== (session.user as any).id) {
+    await avisarPessoas([task.assigneeId], { title: "Tarefa para você", body: task.title, link: task.projectId ? `/projetos/${task.projectId}` : "/tarefas" }).catch(() => {});
+  }
   return NextResponse.json(task, { status: 201 });
 }
