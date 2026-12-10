@@ -3,13 +3,38 @@
 import { prisma } from "@/lib/prisma";
 import { podeAcessarModulo, type UsuarioDaSessao } from "@/lib/acesso/servidor";
 import { sendAvisoEmail, sendNotificationEmail } from "@/lib/mailer";
-import { emailDaContestacao, lerListaDeEmails, notificacaoDecisao, validarDecisao, type DadosDoEmail, type StatusContestacao } from "@/lib/contestacoes";
+import { emailDaContestacao, emailEstaNaLista, lerListaDeEmails, notificacaoDecisao, validarDecisao, type DadosDoEmail, type StatusContestacao } from "@/lib/contestacoes";
 import { logAudit } from "@/lib/auditLog";
 
 /** Revisa quem e' ADMIN ou tem o modulo "Aprovar contestacoes de custo" (liberado na tela Usuarios > Acesso). */
 export async function ehRevisorDeContestacao(usuario: UsuarioDaSessao): Promise<boolean> {
   if (usuario.role === "ADMIN") return true;
   return podeAcessarModulo(usuario, "contestacoes_custo");
+}
+
+// ---------------------------------------------------------------- tela escondida para quem o Joao indicar
+/** Configuracao com quem NAO ve a tela Contestacoes (menu e pagina): e-mails completos ou prefixos com "@" no fim, separados por virgula ou espaco. */
+export const CHAVE_SEM_TELA = "menu.ocultar.contestacoes";
+const VALIDADE_SEM_TELA_MS = 20_000;
+let semTelaGuardado: { ate: number; valor: string } | null = null;
+
+async function listaSemTela(): Promise<string> {
+  const agora = Date.now();
+  if (semTelaGuardado && semTelaGuardado.ate > agora) return semTelaGuardado.valor;
+  const c = await prisma.configuracao.findUnique({ where: { chave: CHAVE_SEM_TELA }, select: { valor: true } }).catch(() => null);
+  semTelaGuardado = { ate: agora + VALIDADE_SEM_TELA_MS, valor: c?.valor ?? "" };
+  return semTelaGuardado.valor;
+}
+
+/**
+ * A tela Contestacoes fica escondida (sem item no menu e a pagina volta para o inicio) para quem esta na lista da configuracao, mesmo com
+ * Custo por centro de custo ou Contratos liberados (10/12/2026: a coordenadora de custos so' enxerga Custo por centro de custo e o P0).
+ * So' esconde a tela: contestar dentro da tela de custo segue valendo. Nunca esconde de quem revisa contestacoes nem do administrador.
+ */
+export async function ocultaTelaContestacoes(usuario: UsuarioDaSessao, email: string | null | undefined): Promise<boolean> {
+  if (!email) return false;
+  if (await ehRevisorDeContestacao(usuario)) return false;
+  return emailEstaNaLista(email, await listaSemTela());
 }
 
 /**

@@ -198,6 +198,9 @@ test("seed de acessos (10/12/2026): Geiziane so' Engenharia e sem financeiro nem
   assert.match(thalita.criar.email, /^[a-z.]+@consominas\.com\.br$/);
   assert.match(thalita.criar.matriculaSenior, /^\d+$/, "matricula da folha: so' numeros");
   assert.ok(thalita.criar.nome.trim().split(/\s+/).length >= 2, "nome completo");
+  // a tela Contestacoes (menu e pagina) some so' para a Mariana (pedido do Joao, 10/12/2026); a Geiziane e os demais continuam vendo
+  assert.equal(dados.configuracoes["menu.ocultar.contestacoes"], "mariana.silva@");
+  assert.ok(!dados.configuracoes["menu.ocultar.contestacoes"].includes("gmatias"));
   for (const centro of [...geizi.contratos, ...doTime]) assert.ok(CENTROS.some((c) => c.ccu === centro), `centro ${centro} existe na lista oficial`);
   for (const centro of doTime) assert.ok(geizi.contratos.includes(centro), `a Geiziane (diretora) tem todos os contratos do time: ${centro}`);
 });

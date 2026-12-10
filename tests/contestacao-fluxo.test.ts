@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROTULO_NO_LANCAMENTO, ROTULO_STATUS, STATUS_CONTESTACAO, emailDaContestacao, notificacaoDecisao, validarDecisao } from "../src/lib/contestacoes";
+import { ROTULO_NO_LANCAMENTO, ROTULO_STATUS, STATUS_CONTESTACAO, emailDaContestacao, emailEstaNaLista, notificacaoDecisao, validarDecisao } from "../src/lib/contestacoes";
 import { ACOES_POR_EMAIL, linkDaAcao, verificarLink, VALIDADE_DO_LINK_MS } from "../src/lib/contestacoesToken";
 
 const lanc = { fornecedor: "Posto Alfa", numTit: "008034", numOcp: "15994", valor: 1234.5, ccuNome: "MRN CT 3748/2023", codccu: "190", linhaCusto: "Combustível" };
@@ -54,4 +54,21 @@ test("e-mail: traz OC, titulo, valor, motivo e os tres links de resposta; sem li
   const antigo = emailDaContestacao(lanc, { autor: "Ana", justificativa: "Este custo é do contrato 3687.", dominio: "gestao.exemplo.com.br" });
   assert.ok(!antigo.text.includes("RESPONDA POR AQUI"));
   assert.ok(antigo.text.includes("/contestacoes"));
+});
+
+test("tela escondida: so' quem esta na lista (e-mail completo ou prefixo com @), sem diferenciar maiusculas, e nunca por parecido", () => {
+  const lista = "mariana.silva@,  Fulano@Empresa.com.br ;\nciclano.souza@outra.com";
+  assert.equal(emailEstaNaLista("mariana.silva@consominas.com.br", lista), true, "prefixo com @ vale para qualquer dominio");
+  assert.equal(emailEstaNaLista("MARIANA.SILVA@Consominas.com.br", lista), true, "maiusculas nao importam");
+  assert.equal(emailEstaNaLista("fulano@empresa.com.br", lista), true, "e-mail completo");
+  assert.equal(emailEstaNaLista("ciclano.souza@outra.com", lista), true, "separado por quebra de linha");
+  assert.equal(emailEstaNaLista("mariana.silva2@consominas.com.br", lista), false, "prefixo parecido nao vale");
+  assert.equal(emailEstaNaLista("silva.mariana@consominas.com.br", lista), false);
+  assert.equal(emailEstaNaLista("gmatias@consominas.com.br", lista), false, "a Geiziane nao esta na lista");
+  assert.equal(emailEstaNaLista("fulano@outra.com", lista), false, "e-mail completo exige o dominio igual");
+  assert.equal(emailEstaNaLista("mariana.silva@consominas.com.br", ""), false, "lista vazia: ninguem");
+  assert.equal(emailEstaNaLista("mariana.silva@consominas.com.br", null), false);
+  assert.equal(emailEstaNaLista("mariana.silva@consominas.com.br", "@"), false, "so' o arroba nao casa com todo mundo");
+  assert.equal(emailEstaNaLista(null, lista), false);
+  assert.equal(emailEstaNaLista("semarroba", lista), false);
 });
