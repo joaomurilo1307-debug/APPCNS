@@ -143,7 +143,33 @@
       "p0",
       "aprovacoes_oc"
     ],
-    "so_visao_projetos": []
+    "so_visao_projetos": [],
+    "diretoria_engenharia": [
+      "painel",
+      "projetos",
+      "tarefas",
+      "sprint",
+      "gantt",
+      "calendario",
+      "chat",
+      "equipes",
+      "nucleos",
+      "metas",
+      "relatorios",
+      "pdi",
+      "timesheet_auto",
+      "aprovacoes_projetos",
+      "minhas_ocs",
+      "contratos",
+      "custos",
+      "medicao",
+      "previsao",
+      "p0"
+    ],
+    "coordenacao_custos": [
+      "custos",
+      "p0"
+    ]
   },
   "todosOsModulos": [
     "painel",
@@ -160,6 +186,7 @@
     "pdi",
     "timesheet_auto",
     "aprovacoes_projetos",
+    "minhas_ocs",
     "programacao_pagamento",
     "pagamentos_itau",
     "conferencia_oc",
@@ -428,6 +455,75 @@
         "102365",
         "102405",
         "102445"
+      ]
+    },
+    {
+      "chapa": "GMATIAS",
+      "nome": "GEIZIANE MATIAS (diretora geral da engenharia: so' os contratos da area Engenharia; sem financeiro, programacao nem custo de pessoal)",
+      "emailPrefixo": "gmatias@",
+      "perfil": "diretoria_engenharia",
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "bloquear": [
+        "programacao_pagamento",
+        "pagamentos_itau",
+        "conferencia_oc",
+        "despesas_recorrentes",
+        "alertas_financeiro",
+        "notas_fiscais",
+        "aprovacoes_oc_todas",
+        "contestacoes_custo",
+        "custo_pessoal"
+      ],
+      "contratos": [
+        "102295", "140", "150", "160", "170", "102185", "102205", "102195",
+        "330", "70", "120", "102055", "80", "340",
+        "102095", "102105", "102115", "102125", "102135", "102145", "102155", "102165", "440", "102035", "102075", "320",
+        "450", "200", "40", "102425", "102415", "102475", "102485", "102495", "50", "102405",
+        "102045", "20", "240", "102335", "102345", "270", "430", "102255", "102355", "102175",
+        "90", "370", "280", "102445", "460"
+      ]
+    },
+    {
+      "chapa": "MARIANA.SILVA",
+      "nome": "MARIANA SILVA (coordenadora: so' Custo por Centro de Custo e o P0 de custo, dos contratos da engenharia dela)",
+      "emailPrefixo": "mariana.silva@",
+      "perfil": "coordenacao_custos",
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
+    },
+    {
+      "chapa": "ADMINISTRATIVOAGA",
+      "nome": "JUAN QUEIROZ (conta administrativoaga: so' Projetos)",
+      "emailPrefixo": "administrativoaga@",
+      "perfil": "membro_projetos",
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
+    },
+    {
+      "chapa": "LUIGI.CAMPOS",
+      "nome": "LUIGI (so' Projetos)",
+      "emailPrefixo": "luigi.campos@",
+      "perfil": "membro_projetos",
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
       ]
     }
   ],

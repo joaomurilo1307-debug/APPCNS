@@ -4,6 +4,7 @@
 // 2) onde ele nao disse nada, a coluna "Area" (CIVIL ou AMBIENTAL) da planilha de faturamento do financeiro (SUDECAP: DJ 029 e 114 Civil, DJ 011 e 050 Ambiental).
 // O Senior NAO guarda gestor nem coordenador por contrato: a area vem desta tabela, nao de pessoas. Centro de custo que nao esta aqui (contrato novo) aparece so' sem filtro
 // ate ser acrescentado. Para mudar: editar a linha do centro de custo e publicar.
+// Acrescentados em 09/12/2026 (contratos novos no Senior, pelas mesmas regras do Joao): Jaguar 102475, 102485 e 102495 = Engenharia; MRN 4430 (102455), ALCOA 3263855 (102465) e AMG 709 (102505) = Ambiental.
 
 export type Area = "ENGENHARIA" | "AMBIENTAL" | "ADMINISTRATIVO";
 export type Centro = { ccu: string; nome: string; area: Area };
@@ -47,6 +48,9 @@ export const CENTROS: ReadonlyArray<Centro> = [
   { ccu: "40", nome: "HYDRO PR 095/2021", area: "ENGENHARIA" },
   { ccu: "102425", nome: "JAGUAR CT 1396/2026 - MTL", area: "ENGENHARIA" },
   { ccu: "102415", nome: "JAGUAR CT 1396/2026 - RG", area: "ENGENHARIA" },
+  { ccu: "102475", nome: "JAGUAR CT 13962026 MTL", area: "ENGENHARIA" },
+  { ccu: "102485", nome: "JAGUAR CT 4600001396 MTL", area: "ENGENHARIA" },
+  { ccu: "102495", nome: "JAGUAR CT 4600001396 RG", area: "ENGENHARIA" },
   { ccu: "50", nome: "MINERACAO PARAGOMINAS PR 032/2023", area: "ENGENHARIA" },
   { ccu: "102405", nome: "MONTTEC CT PR 044/2026", area: "ENGENHARIA" },
   { ccu: "102045", nome: "MRN CT 215703/2025", area: "ENGENHARIA" },
@@ -70,6 +74,7 @@ export const CENTROS: ReadonlyArray<Centro> = [
   { ccu: "30", nome: "AGENCIA PEIXE VIVO CT 056/2022", area: "AMBIENTAL" },
   { ccu: "110", nome: "ALCOA CT 036/2023", area: "AMBIENTAL" },
   { ccu: "102435", nome: "ALCOA CT 2158816/2026", area: "AMBIENTAL" },
+  { ccu: "102465", nome: "ALCOA CT 3263855 2026", area: "AMBIENTAL" },
   { ccu: "102215", nome: "ALCOA CT PR 052/2025", area: "AMBIENTAL" },
   { ccu: "102085", nome: "AMG 200222020 OS 01/2025", area: "AMBIENTAL" },
   { ccu: "102365", nome: "AMG 200222020 OS 01/2026", area: "AMBIENTAL" },
@@ -78,6 +83,7 @@ export const CENTROS: ReadonlyArray<Centro> = [
   { ccu: "410", nome: "AMG CT 20022/2020 - OS 002/2024", area: "AMBIENTAL" },
   { ccu: "100", nome: "AMG CT 20022/2020 - OS 005/2023", area: "AMBIENTAL" },
   { ccu: "102375", nome: "AMG CT 26063/2026", area: "AMBIENTAL" },
+  { ccu: "102505", nome: "AMG CT 709 2026", area: "AMBIENTAL" },
   { ccu: "420", nome: "CENTENA CT 205 2024", area: "AMBIENTAL" },
   { ccu: "60", nome: "IRANI PAPEL PR 049/2021", area: "AMBIENTAL" },
   { ccu: "290", nome: "IRANI PR 049/2023", area: "AMBIENTAL" },
@@ -93,6 +99,7 @@ export const CENTROS: ReadonlyArray<Centro> = [
   { ccu: "190", nome: "MRN CT 3748/2023", area: "AMBIENTAL" },
   { ccu: "102395", nome: "MRN CT 4353/2026 - BIOTA", area: "AMBIENTAL" },
   { ccu: "102385", nome: "MRN CT 4362/2026", area: "AMBIENTAL" },
+  { ccu: "102455", nome: "MRN CT 4430/2026 MONITORAMENTO AMBIENTAL", area: "AMBIENTAL" },
   { ccu: "300", nome: "SAFM MINERACAO CT 558/2024", area: "AMBIENTAL" },
   { ccu: "180", nome: "SUDECAP DJ 011/2023", area: "AMBIENTAL" },
   { ccu: "130", nome: "SUDECAP DJ 050/2022", area: "AMBIENTAL" },
