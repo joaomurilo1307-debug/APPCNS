@@ -173,7 +173,7 @@ test("seed de acessos (10/12/2026): Geiziane so' Engenharia e sem financeiro nem
   for (const m of ["projetos", "contratos", "medicao", "previsao", "minhas_ocs", "custo_pessoal", ...pagamento]) assert.ok(dados.todosOsModulos.includes(m) && !perfilM.includes(m), `${m} fica bloqueado para a Mariana`);
 
   assert.equal(pessoa("JUAN.QUEIROZ"), undefined, "Juan fica so' com a conta administrativoaga");
-  for (const chapa of ["ADMINISTRATIVOAGA", "LUIGI.CAMPOS"]) {
+  for (const chapa of ["ADMINISTRATIVOAGA", "LUIGI.CAMPOS", "THALITA.COSTA"]) {
     const p = pessoa(chapa);
     assert.equal(p.perfil, "membro_projetos");
     assert.equal(p.bloquearOutros, true);
@@ -185,12 +185,19 @@ test("seed de acessos (10/12/2026): Geiziane so' Engenharia e sem financeiro nem
   }
   // o time entra no nucleo ADM ENGENHARIA (pedido do Joao, 10/12/2026): o nome tem que existir na lista dos nucleos ADM e a conta e' achada pelo e-mail
   const nucleosAdm = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "nucleos_adm_listagem.json"), "utf-8")) as { name: string }[];
-  for (const chapa of ["MARIANA.SILVA", "ADMINISTRATIVOAGA", "LUIGI.CAMPOS"]) {
+  for (const chapa of ["MARIANA.SILVA", "ADMINISTRATIVOAGA", "LUIGI.CAMPOS", "THALITA.COSTA"]) {
     const p = pessoa(chapa);
     assert.equal(p.nucleo, "ADM ENGENHARIA", `${chapa} entra no nucleo ADM ENGENHARIA`);
     assert.ok(nucleosAdm.some((n) => n.name === p.nucleo), "o nucleo existe na lista dos nucleos ADM");
     assert.ok(p.emailPrefixo.endsWith("@"), "a conta do nucleo e' achada por e-mail exato");
   }
+  // Thalita (admitida em 03/11/2026, depois da importacao do Senior): ainda nao tem conta, entao o seed cria; so' ela tem "criar"
+  assert.deepEqual(dados.pessoas.filter((p: any) => p.criar).map((p: any) => p.chapa), ["THALITA.COSTA"]);
+  const thalita = pessoa("THALITA.COSTA");
+  assert.ok(thalita.criar.email.startsWith(thalita.emailPrefixo), "a conta criada e' achada pelo mesmo prefixo de e-mail");
+  assert.match(thalita.criar.email, /^[a-z.]+@consominas\.com\.br$/);
+  assert.match(thalita.criar.matriculaSenior, /^\d+$/, "matricula da folha: so' numeros");
+  assert.ok(thalita.criar.nome.trim().split(/\s+/).length >= 2, "nome completo");
   for (const centro of [...geizi.contratos, ...doTime]) assert.ok(CENTROS.some((c) => c.ccu === centro), `centro ${centro} existe na lista oficial`);
   for (const centro of doTime) assert.ok(geizi.contratos.includes(centro), `a Geiziane (diretora) tem todos os contratos do time: ${centro}`);
 });

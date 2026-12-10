@@ -528,6 +528,22 @@
         "102425", "102415", "102475", "102485", "102495",
         "102335", "102345"
       ]
+    },
+    {
+      "chapa": "THALITA.COSTA",
+      "nome": "THALITA SUELLEN DA SILVA COSTA (so' Projetos; admitida em 03/11/2026, matricula 2266 na folha do Senior; e-mail confirmado no E099USU)",
+      "emailPrefixo": "thalita.costa@",
+      "criar": { "nome": "Thalita Suellen da Silva Costa", "email": "thalita.costa@consominas.com.br", "matriculaSenior": "2266" },
+      "nucleo": "ADM ENGENHARIA",
+      "perfil": "membro_projetos",
+      "bloquearOutros": true,
+      "verTodosContratos": false,
+      "contratosMesmoSemFicha": true,
+      "contratos": [
+        "140", "150", "160", "170", "102185", "102205", "102195",
+        "102425", "102415", "102475", "102485", "102495",
+        "102335", "102345"
+      ]
     }
   ],
   "configuracoes": {
