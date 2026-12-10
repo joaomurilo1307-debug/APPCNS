@@ -127,6 +127,19 @@ export function lerListaDeEmails(texto: string | null | undefined): { validos: s
   return { validos, invalidos };
 }
 
+/**
+ * PURA: este e-mail esta na lista? A lista tem e-mails completos (fulano@empresa.com.br) ou prefixos com "@" no fim (fulano@, qualquer dominio),
+ * separados por virgula, ponto e virgula, espaco ou quebra de linha; nao diferencia maiusculas. Lista ou e-mail vazios: nunca esta.
+ */
+export function emailEstaNaLista(email: string | null | undefined, lista: string | null | undefined): boolean {
+  const e = (email ?? "").trim().toLowerCase();
+  if (!e.includes("@")) return false;
+  return (lista ?? "")
+    .split(/[\s,;]+/)
+    .map((x) => x.trim().toLowerCase())
+    .some((x) => x.length > 1 && x.includes("@") && (x.endsWith("@") ? e.startsWith(x) : e === x));
+}
+
 export function notificacaoNova(c: ResumoLancamento, autor: string) {
   return { title: "Contestação de custo para analisar", body: `${autor} contestou: ${descricaoDoLancamento(c)}.` };
 }

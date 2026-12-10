@@ -93,19 +93,24 @@ export default function Sidebar() {
   // Modulos liberados para ESTA pessoa (papel + liberacoes/bloqueios da tela Usuarios > Acesso). Enquanto a lista do servidor nao
   // chega, usa o padrao do papel (que ja esconde o financeiro restrito), para o menu nao piscar com itens que ela nao pode abrir.
   const [liberados, setLiberados] = useState<ModuloId[] | null>(null);
+  // telas que o servidor esconde para esta pessoa mesmo com o modulo liberado (ex.: Contestacoes, pela configuracao do admin)
+  const [ocultas, setOcultas] = useState<string[]>([]);
   useEffect(() => {
     if (!session) return;
     let vivo = true;
     fetch("/api/users/me/acesso")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vivo && d?.modulos) setLiberados(d.modulos); })
+      .then((d) => {
+        if (vivo && d?.modulos) setLiberados(d.modulos);
+        if (vivo && Array.isArray(d?.ocultar)) setOcultas(d.ocultar);
+      })
       .catch(() => {});
     return () => { vivo = false; };
   }, [session]);
   const ativos = new Set<ModuloId>(liberados ?? (role ? modulosEfetivos(role, new Map()) : []));
 
   const links = baseLinks.filter(
-    (l) => l.modulos.some((m) => ativos.has(m)) && (l.module === "comum" || l.module === modulo)
+    (l) => l.modulos.some((m) => ativos.has(m)) && !ocultas.includes(l.href) && (l.module === "comum" || l.module === modulo)
   );
 
   const [unreadTotal, setUnreadTotal] = useState(0);

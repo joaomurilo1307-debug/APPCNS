@@ -547,6 +547,7 @@
     }
   ],
   "configuracoes": {
-    "contestacoes.emails": "monica.oliveira@consominas.com.br"
+    "contestacoes.emails": "monica.oliveira@consominas.com.br",
+    "menu.ocultar.contestacoes": "mariana.silva@"
   }
 }
