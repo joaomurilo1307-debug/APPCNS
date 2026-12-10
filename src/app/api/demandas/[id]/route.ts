@@ -154,6 +154,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   };
   await prisma.$transaction([
     prisma.auditLog.create({ data: { userId: u.id, action: "demanda.excluir", entityType: "Demanda", entityId: d.id, metadata: JSON.stringify(copia) } }),
+    prisma.notification.deleteMany({ where: { link: { endsWith: `/demandas/${d.id}` } } }),
     prisma.demanda.delete({ where: { id: d.id } }),
   ]);
   return NextResponse.json({ ok: true });
