@@ -64,6 +64,9 @@ npx tsx prisma/seed-nucleos-pessoas.ts || true
 # Acessos iniciais do novo controle de acesso (financeiro por pessoa; Denise; Allan e Vitor): uma vez por pessoa, sem variavel de ambiente.
 echo "Aplicando acessos iniciais (uma vez por pessoa)..."
 npx tsx prisma/seed-acessos-iniciais.ts || true
+# Time da engenharia (Mariana, Juan, Luigi) dentro do nucleo ADM ENGENHARIA, pela lista de acessos acima: uma vez por pessoa (pedido de 10/12/2026).
+echo "Colocando o time da engenharia no nucleo ADM ENGENHARIA (uma vez por pessoa)..."
+npx tsx prisma/seed-nucleo-time.ts || true
 echo "Liberando o acesso ao custo de pessoal (DP e direcao)..."
 npx tsx prisma/seed-acesso-custo-pessoal.ts || true
 echo "Conferindo o envio de e-mail das contestacoes de custo..."

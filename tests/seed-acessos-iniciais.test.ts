@@ -183,6 +183,14 @@ test("seed de acessos (10/12/2026): Geiziane so' Engenharia e sem financeiro nem
     assert.match(p.emailPrefixo, /^[a-z.]+@$/, "prefixo com o @: so' esse e-mail, nao um parecido");
     for (const m of ["minhas_ocs", "contratos", "custos", "medicao", "previsao", "p0", "custo_pessoal", ...pagamento]) assert.ok(dados.todosOsModulos.includes(m) && !dados.perfis.membro_projetos.includes(m), `${m} fica bloqueado para ${chapa}`);
   }
+  // o time entra no nucleo ADM ENGENHARIA (pedido do Joao, 10/12/2026): o nome tem que existir na lista dos nucleos ADM e a conta e' achada pelo e-mail
+  const nucleosAdm = JSON.parse(fs.readFileSync(path.join(process.cwd(), "prisma", "data", "nucleos_adm_listagem.json"), "utf-8")) as { name: string }[];
+  for (const chapa of ["MARIANA.SILVA", "ADMINISTRATIVOAGA", "LUIGI.CAMPOS"]) {
+    const p = pessoa(chapa);
+    assert.equal(p.nucleo, "ADM ENGENHARIA", `${chapa} entra no nucleo ADM ENGENHARIA`);
+    assert.ok(nucleosAdm.some((n) => n.name === p.nucleo), "o nucleo existe na lista dos nucleos ADM");
+    assert.ok(p.emailPrefixo.endsWith("@"), "a conta do nucleo e' achada por e-mail exato");
+  }
   for (const centro of [...geizi.contratos, ...doTime]) assert.ok(CENTROS.some((c) => c.ccu === centro), `centro ${centro} existe na lista oficial`);
   for (const centro of doTime) assert.ok(geizi.contratos.includes(centro), `a Geiziane (diretora) tem todos os contratos do time: ${centro}`);
 });
