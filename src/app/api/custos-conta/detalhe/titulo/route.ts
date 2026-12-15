@@ -107,6 +107,7 @@ export async function GET(req: Request) {
   const nomePorCcu = new Map(contratos.map((c) => [c.codccu, c.contrato]));
 
   const valorOriginalSenior = tituloReal?.valorOriginal ?? null;
+  const competenciaApurada = linhas.find((l) => l.competenciaNota)?.competenciaNota ?? null;
 
   return NextResponse.json({
     numTit,
@@ -116,6 +117,10 @@ export async function GET(req: Request) {
     situacao: tituloReal?.situacao ?? null,
     pago: tituloReal?.pago ?? null,
     dataPagamento: tituloReal?.dataPagamento ?? null,
+    // vencimento e competencia da nota (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702) lado a lado; sem a competencia no titulo, usa a ja apurada no custo (so' o mes)
+    vencimento: tituloReal ? tituloReal.vencimentoProgramado ?? tituloReal.vencimentoOriginal : null,
+    competencia: tituloReal?.competenciaFiscal ?? competenciaApurada,
+    competenciaOrigem: tituloReal?.competenciaFiscal ? "senior" : competenciaApurada ? "detalhe" : null,
     valorOriginalSenior,
     somaRateio,
     bateComSenior: valorOriginalSenior !== null ? Math.abs(valorOriginalSenior - somaRateio) < 0.02 : null,

@@ -560,6 +560,7 @@ model TituloContasAPagar {
   descricao           String? // E501TCP.OBSTCP, texto livre digitado por quem lançou o título
   lancadoPorCod       String? // E501TCP.USUGER, usuário Senior que lançou o título (resolvido pra nome via UsuarioSenior nas rotas de leitura)
   dataLancamento      DateTime? // E501TCP.DATGER, quando o título foi de fato digitado no Senior -- pode ser muito depois da emissão/vencimento (lançamento retroativo)
+  competenciaFiscal   DateTime? // E501TCP.USU_COMFIS ("Comp.Operac" do Rel702): a que mes a compra pertence, igual em todas as parcelas; null = o Senior nao informa
   // Codigo de barras do boleto (44 digitos) deste titulo especifico, quando o
   // pagamento for por boleto -- diferente do dado bancario do fornecedor
   // (agencia/conta, mais abaixo); cada NF/boleto tem seu proprio codigo. O

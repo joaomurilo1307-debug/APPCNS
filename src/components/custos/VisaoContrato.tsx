@@ -1,9 +1,10 @@
 "use client";
 
 // Visao de UM centro de custo: KPIs, evolucao mensal por grupo, composicao do periodo por conta e a tabela plano de contas x mes
-// (mapa de calor, agrupada por tipo, com subtotais). Clicar numa celula abre os lancamentos (titulo a titulo, com OC).
+// (mapa de calor, agrupada por tipo, com subtotais). Clicar numa celula abre, logo abaixo do quadro, a composicao dela por
+// fornecedor (cada fornecedor abre os seus titulos, com a OC); a janela lateral de antes continua disponivel por um botao.
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   COR_DEMAIS,
   PALETA_GRUPOS,
@@ -24,7 +25,7 @@ import { mesCurto, mesLongo, moeda, moedaCompacta, percentual } from "@/lib/cust
 import { baixarCsv } from "@/lib/custos/csv";
 import BotaoExcel from "@/components/BotaoExcel";
 import { abaDeLinhas } from "@/lib/exportarExcel";
-import type { AlvoDetalhe } from "./DetalheConta";
+import DetalheConta, { type AlvoDetalhe } from "./DetalheConta";
 import { BarrasRanking, ColunasEmpilhadas, LegendaGrupos, estiloCelulaCalor, type SerieEmpilhada } from "./graficos";
 import { BarrasVariacao, Cascata, LegendaLinha, LinhaAcompanhamento } from "./acompanhamento";
 import { Cartao, Kpi, SeloInativa, SeloReembolsavel, Variacao, VazioPeriodo } from "./ui";
@@ -83,6 +84,17 @@ export default function VisaoContrato({
   const p0 = unico && p0estado.estado === "ok" ? p0estado.p0 : null;
   const [mostrarP0, setMostrarP0] = useState(true);
   const [mesP0, setMesP0] = useState<string | null>(null);
+  // celula do quadro aberta embaixo (composicao por fornecedor); fecha quando muda a base, o periodo, o filtro ou os contratos
+  const [celulaAberta, setCelulaAberta] = useState<AlvoDetalhe | null>(null);
+  const painelRef = useRef<HTMLDivElement>(null);
+  const contextoDoQuadro = `${base}|${codccus.join(",")}|${filtros.de}|${filtros.ate}|${filtros.tipo}|${filtros.grupo}`;
+  useEffect(() => {
+    setCelulaAberta(null);
+  }, [contextoDoQuadro]);
+  // ao abrir (ou trocar de celula) leva a tela ate a composicao, que fica abaixo do quadro
+  useEffect(() => {
+    if (celulaAberta) painelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [celulaAberta]);
 
   // meta mensal do coordenador: fica guardada neste navegador, por centro de custo -- so' faz sentido com 1 contrato aberto
   useEffect(() => {
@@ -266,7 +278,7 @@ export default function VisaoContrato({
 
   function abrir(conta: string, mesIdx: number, valor: number, reembolsavel: boolean) {
     const nomeContrato = unico ? unico.nome : `${contratos.length} centros de custo`;
-    onAbrirDetalhe({ codccu: unico ? unico.codccu : codccus, contrato: nomeContrato, conta, competencia: `${mesesP[mesIdx]}-01T00:00:00.000Z`, valor, reembolsavel, base });
+    setCelulaAberta({ codccu: unico ? unico.codccu : codccus, contrato: nomeContrato, conta, competencia: `${mesesP[mesIdx]}-01T00:00:00.000Z`, valor, reembolsavel, base });
   }
 
   const alternarGrupo = (g: string) =>
@@ -282,9 +294,10 @@ export default function VisaoContrato({
       <button
         type="button"
         onClick={() => abrir(conta, mesIdx, v, reembolsavel)}
-        className={`block w-full rounded-md px-1.5 py-1 text-right tabular-nums ${tamanho} transition hover:ring-2 hover:ring-brand/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+        aria-pressed={!!celulaAberta && celulaAberta.conta === conta && celulaAberta.competencia.startsWith(mesesP[mesIdx])}
+        className={`block w-full rounded-md px-1.5 py-1 text-right tabular-nums ${tamanho} transition hover:ring-2 hover:ring-brand/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${celulaAberta && celulaAberta.conta === conta && celulaAberta.competencia.startsWith(mesesP[mesIdx]) ? "ring-2 ring-brand" : ""}`}
         style={estiloCelulaCalor(v, max)}
-        title={`${conta} · ${mesLongo(mesesP[mesIdx])}: ${moeda(v)} — clique para ver os lançamentos`}
+        title={`${conta} · ${mesLongo(mesesP[mesIdx])}: ${moeda(v)} — clique para ver a composição por fornecedor`}
       >
         {moedaCompacta(v).replace("R$ ", "")}
       </button>
@@ -522,7 +535,7 @@ export default function VisaoContrato({
 
           <Cartao
             titulo="Plano de contas × mês"
-            subtitulo="Cada célula é clicável: abre os lançamentos (título a título, com a OC). A cor mostra os meses mais pesados de cada conta."
+            subtitulo="Cada célula é clicável: abre logo abaixo a composição por fornecedor (a seta de cada um mostra os títulos, com a OC). A cor mostra os meses mais pesados de cada conta."
             acao={
               <div className="flex items-center gap-2">
                 <label className="flex cursor-pointer items-center gap-1.5 text-xs text-gray-600">
@@ -657,6 +670,17 @@ export default function VisaoContrato({
                   </tr>
                 </tfoot>
               </table>
+            </div>
+            <div ref={painelRef} className="scroll-mt-4">
+              <DetalheConta
+                alvo={celulaAberta}
+                modo="embutido"
+                onFechar={() => setCelulaAberta(null)}
+                onAbrirNaLateral={() => {
+                  if (celulaAberta) onAbrirDetalhe(celulaAberta);
+                  setCelulaAberta(null);
+                }}
+              />
             </div>
           </Cartao>
         </>

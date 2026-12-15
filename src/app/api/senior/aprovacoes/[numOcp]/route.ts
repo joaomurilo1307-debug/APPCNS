@@ -78,10 +78,21 @@ export async function GET(req: Request, { params }: { params: { numOcp: string }
   const grupos = await carregarGruposFornecedores();
   const motor = criarMotorVinculo(todasOcs, await carregarVinculosOc(prisma), grupos);
   const ocPorNumero = new Map(todasOcs.map((o) => [o.numOcp, o]));
-  const titulosVinculados = titulos
-    .filter((t) => aplicarCorrecaoManual(t, (n) => ocPorNumero.get(n), motor.ocRelacionadaDe(t)).ocRelacionada?.numOcp === params.numOcp)
+  const titulosDaOc = titulos.filter((t) => aplicarCorrecaoManual(t, (n) => ocPorNumero.get(n), motor.ocRelacionadaDe(t)).ocRelacionada?.numOcp === params.numOcp);
+  // competencia da nota (E501TCP.USU_COMFIS): a do proprio titulo; na falta, a ja apurada no custo (so' o mes)
+  const semCompetencia = titulosDaOc.filter((t) => !t.competenciaFiscal);
+  const apuradas = semCompetencia.length
+    ? await prisma.custoFinanceiroDetalhe.findMany({
+        where: { numTit: { in: semCompetencia.map((t) => t.numTit) }, competenciaNota: { not: null } },
+        select: { numTit: true, codFor: true, competenciaNota: true },
+      })
+    : [];
+  const apuradaDe = new Map(apuradas.map((a) => [`${a.numTit}|${a.codFor}`, a.competenciaNota] as const));
+  const titulosVinculados = titulosDaOc
     .map((t) => ({
       id: t.id,
+      competencia: t.competenciaFiscal ?? apuradaDe.get(`${t.numTit}|${t.codFor}`) ?? null,
+      competenciaOrigem: t.competenciaFiscal ? "senior" : apuradaDe.has(`${t.numTit}|${t.codFor}`) ? "detalhe" : null,
       numTit: t.numTit,
       tipo: t.tipo,
       pago: t.pago,

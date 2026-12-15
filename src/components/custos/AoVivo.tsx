@@ -11,11 +11,14 @@ import SeletorPeriodo from "@/components/contratos/SeletorPeriodo";
 import { useAbrirOC } from "./AbrirOC";
 import ContestarCusto, { type LancamentoContestavel } from "./ContestarCusto";
 import { mesCurto, mesLongo, moeda, moedaCompacta } from "@/lib/custos/formato";
+import { rotuloCompetencia, type OrigemCompetencia } from "@/lib/custos/competenciaRotulo";
 
+type BaseAoVivo = "pagamento" | "competencia";
 type Item = {
   chave: string; origem: "TITULO" | "OC"; ccu: string; ccuNome: string | null; ctaFin: string | null; linhaCusto: string | null; data: string;
   numTit: string | null; tipoTitulo: string | null; fornecedor: string; descricao: string | null; numOcp: string | null; ocSituacao: string | null; ocRotulo: string;
   pagamento: "pago" | "a_pagar" | "vencido" | "previsao" | "sem_titulo"; dataPagamento: string | null; vencimento: string | null; valor: number; origemCcu: string | null;
+  competencia?: string | null; competenciaOrigem?: OrigemCompetencia | null;
 };
 type Resposta = {
   total: number; pagina: number; paginas: number; itens: Item[];
@@ -45,10 +48,12 @@ const PAGAMENTO: Record<Item["pagamento"], { rotulo: string; cor: string }> = {
 };
 const OC_COR: Record<string, string> = { ANA: "bg-amber-100 text-amber-800", PRE: "bg-amber-100 text-amber-800", APR: "bg-emerald-100 text-emerald-800", REP: "bg-red-100 text-red-700", CAN: "bg-gray-200 text-gray-700" };
 
-export default function AoVivo({ codccu }: { codccu?: string }) {
+export default function AoVivo({ codccu, baseInicial = "pagamento" }: { codccu?: string; baseInicial?: BaseAoVivo }) {
   const mesAtual = mesDeHoje();
   const [dados, setDados] = useState<Resposta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // base do mes: data de pagamento (o de sempre) ou competencia da nota no Senior -- muda o que entra em cada mes
+  const [base, setBase] = useState<BaseAoVivo>(baseInicial);
   const [periodo, setPeriodo] = useState({ de: menosMeses(mesAtual, 2), ate: mesAtual });
   const [mes, setMes] = useState<string | null>(null);
   const [situacao, setSituacao] = useState("todas");
@@ -74,9 +79,10 @@ export default function AoVivo({ codccu }: { codccu?: string }) {
     if (conta) p.set("conta", conta);
     if (situacao !== "todas") p.set("situacao", situacao);
     if (buscaAplicada) p.set("q", buscaAplicada);
+    if (base === "competencia") p.set("base", "competencia");
     if (pagina > 1) p.set("pagina", String(pagina));
     return p.toString();
-  }, [periodo, mes, ccu, conta, situacao, buscaAplicada, pagina]);
+  }, [periodo, mes, ccu, conta, situacao, buscaAplicada, base, pagina]);
 
   const carregar = useCallback(async () => {
     const qs = consulta();
@@ -130,6 +136,23 @@ export default function AoVivo({ codccu }: { codccu?: string }) {
         <SeletorPeriodo de={periodo.de} ate={periodo.ate} mesAtual={mesAtual} modo="passado" onMudar={(de, ate) => mudar(() => { setPeriodo({ de, ate }); setMes(null); })} />
       </div>
 
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="inline-flex overflow-hidden rounded-lg border border-gray-200" role="group" aria-label="Como separar por mês">
+          {([["pagamento", "Data de pagamento"], ["competencia", "Competência"]] as const).map(([valor, rotulo]) => (
+            <button key={valor} type="button" aria-pressed={base === valor} onClick={() => mudar(() => { setBase(valor); setMes(null); })}
+              className={`px-3.5 py-1.5 text-[13px] font-medium transition ${base === valor ? "bg-brand text-white" : "bg-white text-gray-600 hover:bg-gray-50"}`}>
+              {rotulo}
+            </button>
+          ))}
+        </div>
+        <p className="min-w-[260px] flex-1 text-xs leading-relaxed text-gray-500">
+          {base === "pagamento"
+            ? "Cada lançamento entra no mês em que foi pago (ou lançado, se ainda está em aberto)."
+            : "Cada lançamento entra no mês da competência da nota no Senior: a compra fica no mês dela, mesmo que a parcela seja paga depois. Inclui o que ainda está em aberto."}{" "}
+          Ficam de fora, porque já entram no Custo de Pessoal / Impostos (ou são distribuição de lucro): salários, FGTS, INSS, IRRF de colaboradores, rescisão, GRRF, férias, 13º, PCC, IRRF retido, ISSQN e antecipação de lucros.
+        </p>
+      </div>
+
       {erro && <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{erro}</div>}
       {!dados && !erro && <div className="py-10 text-center text-sm text-gray-500">Lendo os lançamentos do Senior…</div>}
 
@@ -143,7 +166,7 @@ export default function AoVivo({ codccu }: { codccu?: string }) {
 
           {/* ---------------- mes a mes */}
           <div className="mb-4">
-            <p className="mb-1.5 text-[13px] font-medium text-gray-600">Mês a mês <span className="font-normal text-gray-400">(mês do pagamento, do lançamento ou da OC) · clique num mês para ver só ele</span></p>
+            <p className="mb-1.5 text-[13px] font-medium text-gray-600">Mês a mês <span className="font-normal text-gray-400">({base === "competencia" ? "mês da competência da nota; sem competência no Senior, o mês do lançamento ou da OC" : "mês do pagamento, do lançamento ou da OC"}) · clique num mês para ver só ele</span></p>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {dados.meses.map((m, k) => {
                 const ativo = mes === m.mes;
@@ -223,6 +246,13 @@ export default function AoVivo({ codccu }: { codccu?: string }) {
                       <td className="whitespace-nowrap px-3 py-2">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pg.cor}`}>{pg.rotulo}</span>
                         <div className="mt-0.5 text-xs text-gray-400">{i.pagamento === "pago" ? (i.dataPagamento ? `em ${dataBr(i.dataPagamento)}` : "") : i.vencimento ? `vence ${dataBr(i.vencimento)}` : i.pagamento === "a_pagar" ? "sem data de vencimento" : ""}</div>
+                        {i.competencia ? (
+                          <div className="text-xs text-gray-400" title={i.competenciaOrigem === "detalhe" ? "Competência da nota no Senior (só o mês). A “Comp.Operac” do relatório 702." : "Competência da nota no Senior (E501TCP.USU_COMFIS). A “Comp.Operac” do relatório 702."}>
+                            {i.pagamento === "pago" && i.vencimento ? `venc. ${dataBr(i.vencimento)} · ` : ""}competência {rotuloCompetencia(i.competencia, i.competenciaOrigem)}
+                          </div>
+                        ) : i.origem === "TITULO" ? (
+                          <div className="text-xs text-gray-300" title="O Senior ainda não trouxe a competência deste título (aparece depois da próxima atualização).">{i.pagamento === "pago" && i.vencimento ? `venc. ${dataBr(i.vencimento)} · ` : ""}competência —</div>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums text-gray-900">{moeda(i.valor)}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right">

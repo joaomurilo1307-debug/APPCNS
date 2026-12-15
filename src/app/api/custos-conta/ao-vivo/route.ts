@@ -4,7 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { escopoDeCustos, escopoDeVisao, podeVerCcu } from "@/lib/custos/acesso";
 import { hojeBR } from "@/lib/financeiro/alertas";
-import { FILTROS_SITUACAO, montarAoVivo, type FiltroSituacao } from "@/lib/contratos/aoVivo";
+import { FILTROS_SITUACAO, montarAoVivo, type BaseAoVivo, type FiltroSituacao } from "@/lib/contratos/aoVivo";
 import { carregarAoVivo, nomesDosCentros } from "@/lib/contratos/aoVivoServidor";
 
 // "Ao vivo" do Custo por Centro de Custo (SOMENTE LEITURA): titulos e OCs do Senior ligados ao centro de custo, com status de pagamento e de OC.
@@ -29,7 +29,9 @@ export async function GET(req: Request) {
   const mesValido = (v: string | null) => (v && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : null);
   const de = mesValido(sp.get("de"));
   const ate = mesValido(sp.get("ate"));
-  const r = montarAoVivo(visiveis, { ccu, conta: sp.get("conta"), situacao, q: sp.get("q"), de, ate: de && ate && ate < de ? de : ate, mes: mesValido(sp.get("mes")) }, Number(sp.get("pagina")) || 1);
+  // base do mes: "pagamento" (padrao, o de sempre) ou "competencia" (mes da competencia da nota no Senior)
+  const base: BaseAoVivo = sp.get("base") === "competencia" ? "competencia" : "pagamento";
+  const r = montarAoVivo(visiveis, { ccu, conta: sp.get("conta"), situacao, q: sp.get("q"), de, ate: de && ate && ate < de ? de : ate, mes: mesValido(sp.get("mes")), base }, Number(sp.get("pagina")) || 1);
 
   // sem um centro de custo fixo, a tela deixa escolher entre os que a pessoa ve
   let centros: { codccu: string; nome: string; n: number }[] = [];
@@ -46,6 +48,7 @@ export async function GET(req: Request) {
     ...r,
     itens: r.itens.map((i) => ({ ...i, ccuNome: nomesDaPagina.get(i.ccu) ?? null })),
     centros,
+    base,
     periodo: { de, ate },
     filtros: FILTROS_SITUACAO,
     atualizadoEm: dados.atualizadoEm,

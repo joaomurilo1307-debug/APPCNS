@@ -218,7 +218,7 @@ export default function CustoPorContratoView({ ccuFixo }: { ccuFixo?: string }) 
                 embutido={!!ccuFixo}
                 onAbrirDetalhe={setDetalhe}
               />
-              <AoVivo key={contratoAberto?.codccu ?? "todos"} codccu={contratoAberto?.codccu} />
+              <AoVivo key={`${contratoAberto?.codccu ?? "todos"}-${base}`} codccu={contratoAberto?.codccu} baseInicial={base} />
               <PagosPorDia key={`pagos-${contratoAberto?.codccu ?? "todos"}`} codccu={contratoAberto?.codccu} />
             </>
           )}

@@ -6,6 +6,7 @@ import type { DadosSeniorDoTitulo } from "@/lib/senior/dadosPagamentoTitulos";
 import { codigoPeloNome, nomeConta } from "@/lib/custos/planoContas";
 import { sincronizarEAcompanhar } from "@/lib/senior/sincronizacao/cliente";
 import AnexosDaOc from "@/components/AnexosDaOc";
+import { dataCurta, rotuloCompetencia, type OrigemCompetencia } from "@/lib/custos/competenciaRotulo";
 
 // Modal com o descritivo completo de uma Ordem de Compra do Senior
 // (fornecedor, valor, rateio por centro de custo, alçada/níveis de
@@ -75,6 +76,9 @@ export type TituloVinculado = {
   dataEmissao: string;
   vencimentoProgramado: string | null;
   dataPagamento: string | null;
+  /** Competencia da nota (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702), aaaa-mm-dd; vem junto do vencimento */
+  competencia?: string | null;
+  competenciaOrigem?: OrigemCompetencia | null;
   descricao?: string | null;
   dataLancamento?: string | null;
   lancadoPorNome?: string | null;
@@ -562,6 +566,13 @@ export default function MapaOC({
                           : "Não pago"}
                       </span>
                     </div>
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      Vencimento <span className="font-medium text-gray-700">{dataCurta(t.vencimentoProgramado)}</span>
+                      {" · "}
+                      <span title="Competência da nota no Senior (E501TCP.USU_COMFIS): a “Comp.Operac” do relatório 702. A compra pertence a este mês, mesmo que a parcela seja paga depois.">
+                        Competência <span className="font-medium text-gray-700">{rotuloCompetencia(t.competencia, t.competenciaOrigem)}</span>
+                      </span>
+                    </p>
                     <p className="mt-0.5 text-[11px] text-gray-500">
                       Forma de pagamento ({t.formaConferida ? "conferida na Sênior" : "última sincronização local"}):{" "}
                       {t.codFpg ? (

@@ -3,7 +3,11 @@
 // o status vem do Senior (titulo pago/em aberto/vencido/previsao; OC em analise/aprovada/reprovada).
 
 import { situacaoLabel } from "@/lib/vinculoOcTitulo";
+import type { OrigemCompetencia } from "@/lib/custos/competenciaRotulo";
 import type { TituloComCentro } from "./titulosPrevistos";
+
+/** Em que mes cada lancamento cai: "pagamento" (mes do pagamento, do lancamento ou da OC -- o de sempre) ou "competencia" (mes da competencia da nota no Senior). */
+export type BaseAoVivo = "pagamento" | "competencia";
 
 export type SituacaoPagamento = "pago" | "a_pagar" | "vencido" | "previsao" | "sem_titulo";
 export type FiltroSituacao = "todas" | "pagos" | "a_pagar" | "vencidos" | "previsoes" | "oc_analise" | "oc_aprovada" | "oc_reprovada";
@@ -37,6 +41,9 @@ export type ItemAoVivo = {
   vencimento: string | null;
   valor: number;
   origemCcu: string | null;
+  /** Competencia da nota no Senior (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702), aaaa-mm-dd; null = nao ha (ex.: OC ainda sem titulo). */
+  competencia?: string | null;
+  competenciaOrigem?: OrigemCompetencia | null;
 };
 
 // Mesma regra da Programacao de Pagamento: datas-sentinela do Senior nao sao vencimentos reais.
@@ -68,6 +75,8 @@ export function itemDoTitulo(t: TituloComCentro, hoje: string, nomeLinha: (cod: 
     vencimento: venc,
     valor: t.pago ? t.valorOriginal : t.valorAberto,
     origemCcu: t.origemCcu,
+    competencia: t.competencia ?? null,
+    competenciaOrigem: t.competenciaOrigem ?? null,
   };
 }
 
@@ -110,7 +119,7 @@ export function itemDaOc(o: OcDoCentro, nomeLinha: (cod: string) => string | nul
 /** Valor do filtro de linha de custo para os lancamentos em que o Senior nao informa a linha. */
 export const SEM_LINHA = "_sem_linha";
 
-export type FiltrosAoVivo = { ccu?: string | null; conta?: string | null; situacao?: FiltroSituacao; q?: string | null; de?: string | null; ate?: string | null; mes?: string | null };
+export type FiltrosAoVivo = { ccu?: string | null; conta?: string | null; situacao?: FiltroSituacao; q?: string | null; de?: string | null; ate?: string | null; mes?: string | null; base?: BaseAoVivo };
 
 function bateSituacao(i: ItemAoVivo, s: FiltroSituacao): boolean {
   switch (s) {
@@ -145,7 +154,8 @@ export type RespostaAoVivo = {
   linhasDeCusto: { cod: string; nome: string; n: number; valor: number }[]; // com os demais filtros aplicados (menos o da propria linha)
 };
 
-const mesDe = (i: ItemAoVivo) => i.data.slice(0, 7);
+/** Mes (aaaa-mm) em que o lancamento cai. Na base "competencia", sem competencia no Senior (ex.: OC ainda sem titulo) usa o mes de sempre. */
+export const mesDe = (i: ItemAoVivo, base: BaseAoVivo = "pagamento") => (base === "competencia" && i.competencia ? i.competencia : i.data).slice(0, 7);
 function listaDeMeses(de: string, ate: string, maximo = 36): string[] {
   const l: string[] = [];
   let [a, m] = de.split("-").map(Number);
@@ -161,8 +171,10 @@ export function montarAoVivo(todos: ReadonlyArray<ItemAoVivo>, f: FiltrosAoVivo,
   const q = normaliza((f.q ?? "").trim());
   const situacao = f.situacao ?? "todas";
   const bateConta = (i: ItemAoVivo) => !f.conta || (f.conta === SEM_LINHA ? i.ctaFin === null : i.ctaFin === f.conta);
-  const noPeriodo = (i: ItemAoVivo) => (!f.de || mesDe(i) >= f.de) && (!f.ate || mesDe(i) <= f.ate);
-  const bateMes = (i: ItemAoVivo) => !f.mes || mesDe(i) === f.mes;
+  const baseMes: BaseAoVivo = f.base === "competencia" ? "competencia" : "pagamento";
+  const mesDoItem = (i: ItemAoVivo) => mesDe(i, baseMes);
+  const noPeriodo = (i: ItemAoVivo) => (!f.de || mesDoItem(i) >= f.de) && (!f.ate || mesDoItem(i) <= f.ate);
+  const bateMes = (i: ItemAoVivo) => !f.mes || mesDoItem(i) === f.mes;
   const base = todos.filter((i) => (!f.ccu || i.ccu === f.ccu) && noPeriodo(i) && bateBusca(i, q));
 
   // mes a mes: ignora o proprio filtro de mes (mostra todos os meses do periodo), mas respeita linha de custo e situacao
@@ -170,7 +182,7 @@ export function montarAoVivo(todos: ReadonlyArray<ItemAoVivo>, f: FiltrosAoVivo,
   const porMes = new Map<string, MesAoVivo>();
   if (f.de && f.ate) for (const m of listaDeMeses(f.de, f.ate)) porMes.set(m, { mes: m, n: 0, valor: 0, pagos: 0, emAberto: 0 });
   for (const i of nosMeses) {
-    const m = mesDe(i);
+    const m = mesDoItem(i);
     const x = porMes.get(m) ?? { mes: m, n: 0, valor: 0, pagos: 0, emAberto: 0 };
     x.n += 1; x.valor += i.valor;
     if (i.pagamento === "pago") x.pagos += i.valor; else x.emAberto += i.valor;
@@ -196,7 +208,8 @@ export function montarAoVivo(todos: ReadonlyArray<ItemAoVivo>, f: FiltrosAoVivo,
   }
 
   const filtrados = noMes.filter((i) => bateConta(i) && bateSituacao(i, situacao));
-  filtrados.sort((a, b) => b.data.localeCompare(a.data) || a.chave.localeCompare(b.chave));
+  // por competencia a lista vem agrupada por mes de competencia (o mais recente primeiro); dentro do mes, pela data de sempre
+  filtrados.sort((a, b) => (baseMes === "competencia" ? mesDoItem(b).localeCompare(mesDoItem(a)) : 0) || b.data.localeCompare(a.data) || a.chave.localeCompare(b.chave));
   const paginas = Math.max(1, Math.ceil(filtrados.length / tamanho));
   const p = Math.min(Math.max(1, pagina), paginas);
   return {

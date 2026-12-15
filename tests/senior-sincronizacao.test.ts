@@ -56,6 +56,14 @@ test("titulo: pago pelo saldo, OC pelo USU_NUMOCP, conta do cadastro de outra em
   assert.equal(montarItemTitulo({ ...tituloBase, DATEMI: "31/12/1900" }, undefined, undefined, nomes), null);
 });
 
+test("titulo: competencia da nota (USU_COMFIS, a Comp.Operac do Rel702) vai quando preenchida; vazia ou 1900 nao apaga o que existe", () => {
+  const nomes = new Map([["17", "ADM MARKETING"]]);
+  assert.equal(montarItemTitulo({ ...tituloBase, USU_COMFIS: "01/07/2026" }, undefined, undefined, nomes)!.competenciaFiscal, "2026-07-01");
+  assert.ok(!("competenciaFiscal" in montarItemTitulo({ ...tituloBase, USU_COMFIS: "31/12/1900" }, undefined, undefined, nomes)!), "data de 1900 = sem competencia: o campo nao vai");
+  assert.ok(!("competenciaFiscal" in montarItemTitulo({ ...tituloBase, USU_COMFIS: "" }, undefined, undefined, nomes)!));
+  assert.ok(!("competenciaFiscal" in montarItemTitulo({ ...tituloBase }, undefined, undefined, nomes)!), "consulta sem a coluna (ex.: simulada) tambem nao apaga");
+});
+
 function senioFalsa(respostas: (sql: string) => LinhaSenior[] | Error) {
   const consultas: string[] = [];
   const consultar = async (sql: string) => {

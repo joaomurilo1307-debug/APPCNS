@@ -5,6 +5,7 @@ import { linhasDoRateioDosTitulos, chaveDoTitulo } from "../src/lib/contratos/ra
 import { itemDaOc, itemDoTitulo, montarAoVivo, SEM_LINHA, type ItemAoVivo } from "../src/lib/contratos/aoVivo";
 import { linhasDaOc, codigoDaContaDaOc } from "../src/lib/contratos/aoVivoServidor";
 import type { TituloComCentro } from "../src/lib/contratos/titulosPrevistos";
+import { dataCurta, rotuloCompetencia } from "../src/lib/custos/competenciaRotulo";
 
 // ---------------------------------------------------------------- a que centro de custo pertence o titulo
 test("centros: rateio do Senior manda; reparte pela proporcao", () => {
@@ -167,4 +168,58 @@ test("ao vivo: periodo, mes a mes e escolher um mes", () => {
   assert.equal(set.meses.length, 3); // a tira de meses continua mostrando todos os meses do periodo
   assert.equal(montarAoVivo(l, { ccu: "10", de: "2026-08", ate: "2026-10", situacao: "pagos" }).meses.find((m) => m.mes === "2026-09")!.n, 1);
   assert.equal(montarAoVivo(l, { ccu: "10" }).total, 5); // sem periodo: tudo
+});
+
+// ---------------------------------------------------------------- competencia da nota (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702)
+test("item do titulo: a competencia da nota acompanha o item e fica nula quando o Senior nao informa", () => {
+  const com = itemDoTitulo(tit({ competencia: "2026-07-01", competenciaOrigem: "senior" }), hoje, nome);
+  assert.equal(com.competencia, "2026-07-01");
+  assert.equal(com.competenciaOrigem, "senior");
+  assert.equal(itemDoTitulo(tit({ competencia: "2026-07-01", competenciaOrigem: "detalhe" }), hoje, nome).competenciaOrigem, "detalhe");
+  const sem = itemDoTitulo(tit({}), hoje, nome);
+  assert.equal(sem.competencia, null);
+  assert.equal(sem.competenciaOrigem, null);
+  assert.equal(com.data, sem.data, "a competencia nao muda a data que o item sempre teve (pagamento ou lancamento)");
+});
+
+test("ao vivo por competencia: a parcela paga agora cai no mes da compra; sem competencia fica no mes de sempre", () => {
+  const t = (id: string, pago: boolean, pagoEm: string | null, comp: string | null, valor: number) =>
+    itemDoTitulo(tit({ id, pago, dataPagamento: pagoEm, dataLancamento: "2026-10-02", competencia: comp, competenciaOrigem: comp ? "senior" : null, valorOriginal: valor, valorAberto: pago ? 0 : valor }), hoje, nome);
+  const l = [
+    t("a", true, "2026-10-05", "2026-07-01", 100), // parcela paga em outubro de uma compra de julho
+    t("b", true, "2026-10-08", "2026-10-01", 200), // comprada e paga em outubro
+    t("c", false, null, "2026-09-01", 300), // em aberto, compra de setembro
+    t("d", true, "2026-09-20", null, 400), // o Senior nao informou a competencia: fica no mes do pagamento
+  ];
+  const periodo = { ccu: "10", de: "2026-07", ate: "2026-10" };
+  assert.deepEqual(montarAoVivo(l, periodo).meses.map((m) => [m.mes, m.n, m.valor]), [["2026-07", 0, 0], ["2026-08", 0, 0], ["2026-09", 1, 400], ["2026-10", 3, 600]]);
+  const porCompetencia = montarAoVivo(l, { ...periodo, base: "competencia" });
+  assert.deepEqual(porCompetencia.meses.map((m) => [m.mes, m.n, m.valor]), [["2026-07", 1, 100], ["2026-08", 0, 0], ["2026-09", 2, 700], ["2026-10", 1, 200]]);
+  assert.equal(porCompetencia.total, 4);
+  // escolher julho: por competencia traz so' a parcela da compra de julho (paga em outubro); por pagamento julho nao tem nada
+  assert.deepEqual(montarAoVivo(l, { ...periodo, base: "competencia", mes: "2026-07" }).itens.map((i) => i.chave.split("|")[1]), ["a"]);
+  assert.equal(montarAoVivo(l, { ...periodo, mes: "2026-07" }).total, 0);
+  // por competencia a lista vem agrupada: mes mais recente primeiro; dentro do mes, a data de sempre
+  assert.deepEqual(porCompetencia.itens.map((i) => i.chave.split("|")[1]), ["b", "c", "d", "a"]);
+  // o periodo tambem vale pela competencia: so' setembro e outubro tira a compra de julho
+  assert.equal(montarAoVivo(l, { ccu: "10", de: "2026-09", ate: "2026-10", base: "competencia" }).total, 3);
+});
+
+test("ao vivo por competencia: OC ainda sem titulo fica no mes da emissao; base desconhecida na URL age como pagamento", () => {
+  const o = oc({ dataEmissao: "2026-08-20" });
+  assert.equal(o.competencia ?? null, null);
+  assert.equal(montarAoVivo([o], { ccu: "10", de: "2026-08", ate: "2026-08", base: "competencia" }).total, 1);
+  assert.equal(montarAoVivo([o], { ccu: "10", de: "2026-09", ate: "2026-09", base: "competencia" }).total, 0);
+  const pago = itemDoTitulo(tit({ pago: true, dataPagamento: "2026-10-05", valorAberto: 0, competencia: "2026-07-01", competenciaOrigem: "senior" }), hoje, nome);
+  assert.equal(montarAoVivo([pago], { ccu: "10", de: "2026-10", ate: "2026-10", base: "xyz" as never }).total, 1);
+  assert.equal(montarAoVivo([pago], { ccu: "10", de: "2026-10", ate: "2026-10", base: "competencia" }).total, 0);
+});
+
+test("rotulo da competencia: data inteira do Senior, so' o mes quando apurada no custo, traco quando falta", () => {
+  assert.equal(rotuloCompetencia("2026-07-01", "senior"), "01/07/2026");
+  assert.equal(rotuloCompetencia("2026-07-01T00:00:00.000Z", "detalhe"), "07/2026");
+  assert.equal(rotuloCompetencia(null), "—");
+  assert.equal(rotuloCompetencia("lixo"), "—");
+  assert.equal(dataCurta("2026-11-10"), "10/11/2026");
+  assert.equal(dataCurta(undefined), "—");
 });
