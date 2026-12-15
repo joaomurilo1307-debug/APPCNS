@@ -63,8 +63,9 @@ async function calcularLancamentos(db: typeof prismaReal, opcoes: { somenteAbert
     motorDeOcs(db),
     db.tituloOcVinculo.findMany(),
     db.tituloRateioSenior.findMany({ select: { numTit: true, codFil: true, codTpt: true, codFor: true, codccu: true, ctaFin: true, valor: true } }),
-    // competencia da nota ja apurada no custo (pagos): cobre os titulos que a sincronizacao ainda nao releu com a competencia
-    db.custoFinanceiroDetalhe.findMany({ where: { competenciaNota: { not: null } }, select: { numTit: true, codFor: true, competenciaNota: true }, distinct: ["numTit", "codFor"] }),
+    // competencia da nota ja apurada no custo (so' de titulos pagos): cobre os que a sincronizacao ainda nao releu com a competencia.
+    // So' na leitura completa (Ao vivo, Pagos por dia); a previsao (so' abertos) nao precisa e continua igual.
+    opcoes.somenteAbertos ? Promise.resolve([]) : db.custoFinanceiroDetalhe.findMany({ where: { competenciaNota: { not: null } }, select: { numTit: true, codFor: true, competenciaNota: true }, distinct: ["numTit", "codFor"] }),
   ]);
   const competenciaApuradaDe = new Map<string, Date>();
   for (const c of competenciasApuradas) if (c.competenciaNota) competenciaApuradaDe.set(`${c.numTit}|${c.codFor}`, c.competenciaNota);
