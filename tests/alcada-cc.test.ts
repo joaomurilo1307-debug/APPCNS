@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LinhaSenior } from "../src/lib/senior/getDbInfo";
-import { dataHoraSenior, lerDadosAlcada, montarAlcada, type DadosAlcada } from "../src/lib/senior/alcadaCc";
+import { dataHoraSenior, faixaCobreJanela, inicioDaJanela, lerDadosAlcada, montarAlcada, movimentoDosCcs, type DadosAlcada } from "../src/lib/senior/alcadaCc";
 import { EMPRESA_OC, lerOcsDaSenior, montarItensOc, usuariosDoE099 } from "../src/lib/senior/sincronizacao/aprovacoes";
 
 const vinculo = (p: Partial<LinhaSenior>): LinhaSenior => ({
@@ -229,4 +229,66 @@ test("folha: vale o login de acesso ou o do cadastro (a troca de login nao marca
     (login) => naFolha(login) || login === "outra.pessoa"
   );
   assert.equal(oc.aprovadoresPendentes, "renan.batista, outra.pessoa"); // nao some nem vira "(desligado)"
+});
+
+// 15/12/2026: CC ativo = recebeu OC (linha do rateio) emitida nos ultimos 90 dias; a Senior nao tem situacao de CC.
+const AGORA = new Date("2026-12-15T15:00:00Z");
+const oc = (num: string, data: string, sit = "9", emp = "1") => ({ CODEMP: emp, NUMOCP: num, DATEMI: data, SITOCP: sit });
+const rat = (num: string, cc: string, emp = "1") => ({ CODEMP: emp, NUMOCP: num, CODCCU: cc });
+
+test("movimento do CC: OCs distintas na janela de 90 dias, ultima data; cancelada e antiga nao contam", () => {
+  assert.equal(inicioDaJanela(AGORA), "2026-09-16");
+  const m = movimentoDosCcs(
+    [oc("100", "10/09/2026"), oc("200", "16/09/2026"), oc("300", "01/12/2026"), oc("301", "14/12/2026", "5"), oc("302", "31/12/1900")],
+    [rat("100", "190"), rat("200", "18"), rat("300", "18"), rat("300", "18"), rat("300", "230"), rat("301", "500"), rat("302", "600"), rat("999", "700"), rat("300", "0")],
+    AGORA
+  );
+  assert.deepEqual(m.get("1|18"), { ocs: 2, ultima: "2026-12-01" }); // a 200 cai no primeiro dia da janela; linhas repetidas da 300 contam 1
+  assert.deepEqual(m.get("1|230"), { ocs: 1, ultima: "2026-12-01" });
+  assert.equal(m.has("1|190"), false); // emitida um dia antes da janela
+  assert.equal(m.has("1|500"), false); // cancelada (SITOCP 5)
+  assert.equal(m.has("1|600"), false); // sem data
+  assert.equal(m.has("1|700"), false); // rateio de OC fora da faixa lida
+  assert.equal(m.has("1|0"), false);
+});
+
+test("faixa de OCs: so' cobre a janela quando a OC de menor numero e' anterior ao inicio dela", () => {
+  assert.equal(faixaCobreJanela([oc("120", "01/10/2026"), oc("110", "15/09/2026"), oc("130", "01/12/2026")], "2026-09-16"), true);
+  assert.equal(faixaCobreJanela([oc("120", "01/10/2026"), oc("110", "20/09/2026")], "2026-09-16"), false);
+  assert.equal(faixaCobreJanela([], "2026-09-16"), false);
+});
+
+test("leitura das OCs recentes: alarga a faixa ate cobrir a janela; sem a ultima OC, a coluna fica sem dado", async () => {
+  const sqls: string[] = [];
+  const consultar = async (sql: string) => {
+    sqls.push(sql);
+    if (sql.includes("MAX(NUMOCP)")) return [{ MX: "17403" }];
+    const faixa = Number(/NUMOCP > (\d+)/.exec(sql)?.[1]);
+    if (sql.includes("FROM E420OCP")) return faixa >= 14000 ? [oc(String(faixa + 1), "01/10/2026"), oc("17403", "15/12/2026")] : [oc(String(faixa + 1), "01/08/2026"), oc("17403", "15/12/2026")];
+    if (sql.includes("FROM E420RAT")) return [rat("17403", "18")];
+    return [];
+  };
+  const d = await lerDadosAlcada(consultar, AGORA);
+  assert.deepEqual(sqls.filter((s) => s.includes("FROM E420OCP WHERE")).map((s) => /NUMOCP > (\d+)/.exec(s)?.[1]), ["14403", "11403"]);
+  assert.ok(sqls.some((s) => s.includes("FROM E420RAT WHERE NUMOCP > 11403")));
+  assert.equal(d.rateiosRecentes?.length, 1);
+
+  const semMax = await lerDadosAlcada(async (sql) => (sql.includes("FROM E068CNA") ? [vinculo({})] : []), AGORA);
+  assert.equal(semMax.ocsRecentes, null);
+  const [l] = montarAlcada(semMax, { agora: AGORA });
+  assert.deepEqual([l.movimentoCc, l.ocsNoPeriodo, l.ultimaOcEm], [null, null, null]);
+});
+
+test("linhas da alcada: CC ativo ou desativado, tambem no nivel sem aprovador; outra empresa conta a parte", () => {
+  const linhas = montarAlcada(
+    dados({ ocsRecentes: [oc("300", "01/12/2026"), oc("301", "02/12/2026")], rateiosRecentes: [rat("300", "18"), rat("301", "18")] }),
+    { agora: AGORA }
+  );
+  const cc18 = linhas.filter((l) => l.codEmp === "1" && l.codCcu === "18");
+  assert.ok(cc18.length > 1);
+  assert.ok(cc18.every((l) => l.movimentoCc === "ATIVO" && l.ocsNoPeriodo === 2 && l.ultimaOcEm === "2026-12-02"));
+  assert.ok(cc18.some((l) => l.situacao === "VAZIO"));
+  const cc17 = linhas.find((l) => l.codEmp === "1" && l.codCcu === "17")!;
+  assert.deepEqual([cc17.movimentoCc, cc17.ocsNoPeriodo, cc17.ultimaOcEm], ["DESATIVADO", 0, null]);
+  assert.equal(linhas.find((l) => l.codEmp === "2" && l.codCcu === "18")!.movimentoCc, "DESATIVADO");
 });

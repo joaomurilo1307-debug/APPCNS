@@ -13,6 +13,7 @@
 //   R910USU  nome completo (NOMCOM), descricao/setor (DESUSU) e bloqueio do login (CONBLO); R910ENT.NOMENT = login de acesso,
 //            o mesmo que a busca de OCs usa (usuariosDoE099)
 //   E070EMP  sigla das empresas
+//   E420OCP/E420RAT  OCs emitidas nos ultimos 90 dias e os CCs do rateio delas: CC ativo/desativado (15/12/2026, ver abaixo)
 //
 // Nivel sem nenhum aprovador ativo NAO trava a OC: a Senior tira esse nivel da cadeia (NIVEXI). A tela mostra esses buracos
 // como linhas "Sem aprovador ativo" para quem cuida da alcada enxergar.
@@ -22,6 +23,19 @@ import { dataIso } from "./ocsConferencia";
 import { usuariosDoE099 } from "./sincronizacao/aprovacoes";
 
 export const ROTA_OC = 12;
+
+/**
+ * 15/12/2026 (pedido do Gabriel): a Senior nao tem situacao de CC ativo/inativo (E044CCU so' tem "aceita rateio", tipo, nivel...).
+ * Regra combinada: CC ATIVO = recebeu pelo menos uma OC (linha de rateio) emitida nos ultimos 90 dias; sem nenhuma = DESATIVADO.
+ * OC cancelada (SITOCP 5) nao conta como movimento.
+ */
+export const DIAS_MOVIMENTO_CC = 90;
+const SITOCP_CANCELADA = "5";
+// O GetDBInfo nao filtra por data: le-se uma faixa de numeros de OC (~1.600 OCs em 90 dias em 12/2026) e alarga-se ate cobrir a janela.
+const FAIXA_INICIAL_OCS = 3000;
+const FAIXA_MAXIMA_OCS = 24000;
+
+export type MovimentoCc = "ATIVO" | "DESATIVADO";
 
 export type SituacaoVinculo = "ATIVO" | "INATIVO" | "VAZIO";
 export type SituacaoNivelUsuario = "ATIVO" | "INATIVO" | "SEM_CADASTRO";
@@ -37,6 +51,12 @@ export type LinhaAlcada = {
   tipoCcu: "ANALITICO" | "SINTETICO" | null;
   nivel: number;
   nomeNivel: string;
+  /** OC nos ultimos DIAS_MOVIMENTO_CC dias (ver acima); null quando a leitura das OCs falhou */
+  movimentoCc: MovimentoCc | null;
+  /** OCs distintas emitidas na janela com rateio neste CC */
+  ocsNoPeriodo: number | null;
+  /** "AAAA-MM-DD" da OC mais recente na janela (null = nenhuma) */
+  ultimaOcEm: string | null;
   /** null nas linhas "Sem aprovador ativo" */
   codUsu: string | null;
   nome: string | null;
@@ -68,6 +88,10 @@ export type DadosAlcada = {
   usuariosSgu: LinhaSenior[]; // R910USU
   entidadesSgu: LinhaSenior[]; // R910ENT
   empresas: LinhaSenior[]; // E070EMP
+  /** OCs da faixa recente (E420OCP: CODEMP, NUMOCP, DATEMI, SITOCP) e o rateio delas (E420RAT: CODEMP, NUMOCP, CODCCU). null = leitura
+   *  falhou (a tela continua, sem a coluna de movimento). */
+  ocsRecentes?: LinhaSenior[] | null;
+  rateiosRecentes?: LinhaSenior[] | null;
 };
 
 export type Consultar = (sql: string, opcoes?: { timeoutMs?: number }) => Promise<LinhaSenior[]>;
@@ -76,7 +100,7 @@ const t = (v: string | undefined) => (v ?? "").trim();
 const codigoValido = (v: string | undefined) => /^\d+$/.test(t(v)) && t(v) !== "0";
 
 /** So' SELECT, uma consulta por vez (a fila do GetDBInfo e' de quem chama). A E068CNA inteira leva ~20 s. */
-export async function lerDadosAlcada(consultar: Consultar): Promise<DadosAlcada> {
+export async function lerDadosAlcada(consultar: Consultar, agora = new Date()): Promise<DadosAlcada> {
   const vinculos = await consultar(
     `SELECT CODEMP, CODCCU, CODNAP, CODUSU, SITCNA, USUGER, DATGER, HORGER, USUATU, DATATU, HORATU FROM E068CNA WHERE ROTNAP=${ROTA_OC}`,
     { timeoutMs: 180_000 }
@@ -90,7 +114,60 @@ export async function lerDadosAlcada(consultar: Consultar): Promise<DadosAlcada>
   const usuariosSgu = await consultar("SELECT CODENT, NOMCOM, DESUSU, CONBLO FROM R910USU", { timeoutMs: 120_000 });
   const entidadesSgu = await consultar("SELECT CODENT, NOMENT FROM R910ENT WHERE TIPENT='U'", { timeoutMs: 120_000 });
   const empresas = await consultar("SELECT CODEMP, SIGEMP, NOMEMP FROM E070EMP");
-  return { vinculos, niveis, niveisUsuario, ccus, usuariosEmpresa, usuariosSgu, entidadesSgu, empresas };
+  const movimento = await lerOcsRecentes(consultar, agora).catch(() => null);
+  return { vinculos, niveis, niveisUsuario, ccus, usuariosEmpresa, usuariosSgu, entidadesSgu, empresas, ocsRecentes: movimento?.ocs ?? null, rateiosRecentes: movimento?.rateios ?? null };
+}
+
+/** "AAAA-MM-DD" do primeiro dia da janela de movimento. */
+export function inicioDaJanela(agora: Date, dias = DIAS_MOVIMENTO_CC): string {
+  return new Date(agora.getTime() - dias * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A faixa lida ja passa do inicio da janela: a OC de menor numero foi emitida antes dele (ou a faixa comeca na OC 1). */
+export function faixaCobreJanela(ocs: LinhaSenior[], inicio: string): boolean {
+  let menor: LinhaSenior | null = null;
+  for (const o of ocs) if (codigoValido(o.NUMOCP) && (!menor || Number(t(o.NUMOCP)) < Number(t(menor.NUMOCP)))) menor = o;
+  const data = menor ? dataIso(menor.DATEMI) : null;
+  return !!data && data < inicio;
+}
+
+async function lerOcsRecentes(consultar: Consultar, agora: Date): Promise<{ ocs: LinhaSenior[]; rateios: LinhaSenior[] }> {
+  const max = Number(t((await consultar("SELECT MAX(NUMOCP) MX FROM E420OCP", { timeoutMs: 60_000 }))[0]?.MX));
+  // sem numero de OC a leitura nao serve: a tela fica sem a coluna em vez de marcar todo CC como desativado
+  if (!Number.isFinite(max) || max <= 0) throw new Error("a Senior nao devolveu o numero da ultima OC");
+  const inicio = inicioDaJanela(agora);
+  let faixa = FAIXA_INICIAL_OCS;
+  let ocs: LinhaSenior[] = [];
+  for (;;) {
+    ocs = await consultar(`SELECT CODEMP, NUMOCP, DATEMI, SITOCP FROM E420OCP WHERE NUMOCP > ${Math.max(0, max - faixa)}`, { timeoutMs: 120_000 });
+    if (max - faixa <= 0 || faixa >= FAIXA_MAXIMA_OCS || faixaCobreJanela(ocs, inicio)) break;
+    faixa *= 2;
+  }
+  const rateios = await consultar(`SELECT CODEMP, NUMOCP, CODCCU FROM E420RAT WHERE NUMOCP > ${Math.max(0, max - faixa)}`, { timeoutMs: 120_000 });
+  return { ocs, rateios };
+}
+
+/** CC ("empresa|cc") -> OCs distintas emitidas na janela com rateio nele e a data da mais recente. OC cancelada nao conta. */
+export function movimentoDosCcs(ocs: LinhaSenior[], rateios: LinhaSenior[], agora: Date, dias = DIAS_MOVIMENTO_CC): Map<string, { ocs: number; ultima: string }> {
+  const inicio = inicioDaJanela(agora, dias);
+  const naJanela = new Map<string, string>();
+  for (const o of ocs) {
+    const data = dataIso(o.DATEMI);
+    if (!data || data < inicio || t(o.SITOCP) === SITOCP_CANCELADA || !codigoValido(o.NUMOCP)) continue;
+    naJanela.set(`${t(o.CODEMP)}|${t(o.NUMOCP)}`, data);
+  }
+  const porCc = new Map<string, { numeros: Set<string>; ultima: string }>();
+  for (const r of rateios) {
+    const data = naJanela.get(`${t(r.CODEMP)}|${t(r.NUMOCP)}`);
+    const cc = t(r.CODCCU);
+    if (!data || !cc || cc === "0") continue;
+    const k = `${t(r.CODEMP)}|${cc}`;
+    const atual = porCc.get(k) ?? { numeros: new Set<string>(), ultima: data };
+    atual.numeros.add(t(r.NUMOCP));
+    if (data > atual.ultima) atual.ultima = data;
+    porCc.set(k, atual);
+  }
+  return new Map([...porCc].map(([k, v]) => [k, { ocs: v.numeros.size, ultima: v.ultima }]));
 }
 
 /** Data da Senior ("dd/mm/aaaa", as vezes com hora) + minutos desde 0h -> "AAAA-MM-DDTHH:MM". 31/12/1900 = vazio. */
@@ -111,8 +188,9 @@ const nomeDoNivel = (desnap: string, nivel: number) => {
 
 export function montarAlcada(
   d: DadosAlcada,
-  extras: { ativoNaFolha?: ((login: string) => boolean) | null; pessoaNoSistema?: ReadonlyMap<string, string> } = {}
+  extras: { ativoNaFolha?: ((login: string) => boolean) | null; pessoaNoSistema?: ReadonlyMap<string, string>; agora?: Date } = {}
 ): LinhaAlcada[] {
+  const movimento = d.ocsRecentes && d.rateiosRecentes ? movimentoDosCcs(d.ocsRecentes, d.rateiosRecentes, extras.agora ?? new Date()) : null;
   const empresa = new Map(d.empresas.map((e) => [t(e.CODEMP), t(e.SIGEMP) || t(e.NOMEMP) || `Empresa ${t(e.CODEMP)}`]));
   const nivelInfo = new Map<string, { nome: string; ativo: boolean }>();
   for (const n of d.niveis) {
@@ -150,6 +228,7 @@ export function montarAlcada(
 
   const baseCc = (codEmp: string, codCcu: string, nivel: number) => {
     const c = ccu.get(`${codEmp}|${codCcu}`);
+    const m = movimento?.get(`${codEmp}|${codCcu}`);
     return {
       codEmp,
       empresa: empresa.get(codEmp) ?? `Empresa ${codEmp}`,
@@ -158,6 +237,9 @@ export function montarAlcada(
       tipoCcu: c?.tipo ?? null,
       nivel,
       nomeNivel: nivelInfo.get(`${codEmp}|${nivel}`)?.nome ?? NOME_NIVEL_PADRAO[nivel] ?? `Nível ${nivel}`,
+      movimentoCc: movimento ? (m ? ("ATIVO" as const) : ("DESATIVADO" as const)) : null,
+      ocsNoPeriodo: movimento ? m?.ocs ?? 0 : null,
+      ultimaOcEm: m?.ultima ?? null,
     };
   };
 

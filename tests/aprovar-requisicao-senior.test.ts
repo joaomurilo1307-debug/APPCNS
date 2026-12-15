@@ -39,6 +39,24 @@ test("lista: so' requisicoes cujo centro de custo a pessoa aprova; traz nome, CC
   assert.ok(sqls.some((s) => /SITAPR IN \('ANA'\)/.test(s) && /ROTNAP IN \(3\)/.test(s)));
 });
 
+// 15/12/2026: conta passada para outra pessoa -- o E099USU guarda o nome antigo; vale o do cadastro de usuarios (R910USU).
+test("lista: solicitante com o nome de quem usa a conta hoje (R910USU); sem ele, o do E099USU", async () => {
+  const base = consultaFalsa([]) as unknown as (sql: string) => Promise<unknown>;
+  const consultar = (async (sql: string) => {
+    if (sql.includes("FROM E207EME")) return [req(4812, 1, "190", "27"), req(4814, 2, "150", "201")];
+    if (sql.includes("FROM E099USU")) return [{ CODUSU: "27", NOMUSU: "Julimar Fernando" }, { CODUSU: "201", NOMUSU: "emily" }];
+    if (sql.includes("FROM R910USU")) return [{ CODENT: "27", NOMCOM: "Monica Oliveira" }, { CODENT: "201", NOMCOM: " " }];
+    return base(sql);
+  }) as never;
+  const r = await listarRequisicoesPendentes(["26"], consultar);
+  assert.deepEqual(r.map((x) => [x.numero, x.solicitante]), [[4812, "Monica Oliveira"], [4814, "emily"]]);
+  const semCadastro = (async (sql: string) => {
+    if (sql.includes("FROM R910USU")) throw new Error("recusou");
+    return (consultar as unknown as (s: string) => Promise<unknown>)(sql);
+  }) as never;
+  assert.equal((await listarRequisicoesPendentes(["26"], semCadastro))[0].solicitante, "Julimar Fernando");
+});
+
 test("descricao: nome do produto do cadastro + complemento digitado; servico usa E080SER; falha no cadastro cai no codigo", async () => {
   const [r] = await listarRequisicoesPendentes(["26"], consultaFalsa([]));
   assert.deepEqual([r.produto, r.descricao, r.complemento], ["201242", "ANTENA DOBRAVEL 2,18M", "A pedido do Bruno solicito material"]);

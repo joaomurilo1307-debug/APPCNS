@@ -173,6 +173,23 @@ export async function aguardarSincronizacao(fonte: Fonte): Promise<void> {
   await registro.execucoes.get(fonte)?.promessa;
 }
 
+/**
+ * 15/12/2026: com a credencial da Senior no servidor, o envio externo de OCs e de usuarios (script do VPS via n8n) e' IGNORADO.
+ * O script antigo le a alcada (E068CNA) e o login (E099USU) de TODAS as empresas e gravava por cima da busca do proprio sistema:
+ * a tela mostrava aprovadores das copias da alcada nas empresas 2 a 9 (carol.peres e samara.hissa na Diretoria do CC 190, que na
+ * empresa 1 so' tem a samara; renan.batista, que nao aprova mais nada na empresa 1) e o login da empresa 9 ("julimar.fernando",
+ * conta hoje da Monica). SENIOR_ACEITAR_ENVIO_EXTERNO=1 volta a aceitar o envio.
+ */
+export function envioExternoIgnorado(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.SENIOR_ACEITAR_ENVIO_EXTERNO === "1") return false;
+  return !!env.SENIOR_WS_SAPIENS_USER?.trim() && !!env.SENIOR_WS_SAPIENS_PASSWORD?.trim();
+}
+
+/** A busca automatica de 10 em 10 min esta ligada neste servidor (agendador.ts). */
+export function agendadorInternoLigado(): boolean {
+  return (globalThis as { __agendadorSeniorSync?: boolean }).__agendadorSeniorSync === true;
+}
+
 /** Envio externo (rotas /sync) concluido: conta como dado novo recebido. */
 export async function registrarRecebimentoExterno(fonte: Fonte, quantidade: number) {
   if (quantidade <= 0) return;

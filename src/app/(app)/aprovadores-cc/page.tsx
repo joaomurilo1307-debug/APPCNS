@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import BotaoExcel from "@/components/BotaoExcel";
 import type { AbaExcel } from "@/lib/exportarExcel";
-import type { LinhaAlcada } from "@/lib/senior/alcadaCc";
+import { DIAS_MOVIMENTO_CC, type LinhaAlcada } from "@/lib/senior/alcadaCc";
 
 const LIMITE_LINHAS = 1000;
 
@@ -14,6 +14,7 @@ type Filtros = {
   cc: string;
   nomeCcu: string;
   tipo: string;
+  movimento: string;
   nivel: string;
   codUsu: string;
   nome: string;
@@ -33,7 +34,7 @@ type Filtros = {
 
 // Padrao: a alcada vigente (vinculos ativos e niveis sem aprovador ativo) da empresa que o sistema usa nas OCs (1 = CONSOMINAS).
 const FILTROS_PADRAO: Filtros = {
-  empresa: "1", cc: "", nomeCcu: "", tipo: "", nivel: "", codUsu: "", nome: "", login: "", email: "", setor: "", situacao: "VIGENTE",
+  empresa: "1", cc: "", nomeCcu: "", tipo: "", movimento: "", nivel: "", codUsu: "", nome: "", login: "", email: "", setor: "", situacao: "VIGENTE",
   nivelDoUsuario: "", usuarioSenior: "", folha: "", noSistema: "", incluidoEm: "", incluidoPor: "", alteradoEm: "", alteradoPor: "",
 };
 
@@ -47,6 +48,21 @@ const ROTULO_NIVEL_USUARIO: Record<string, string> = { ATIVO: "Ativo", INATIVO: 
 const ROTULO_USUARIO_SENIOR: Record<string, string> = { ATIVO: "Ativo", INATIVO: "Inativo", BLOQUEADO: "Bloqueado", SEM_CADASTRO: "Sem cadastro na empresa" };
 const ROTULO_FOLHA: Record<string, string> = { ATIVO: "Na folha", NAO_ENCONTRADO: "Não encontrado" };
 const ROTULO_TIPO: Record<string, string> = { ANALITICO: "Analítico", SINTETICO: "Sintético" };
+// 15/12/2026: CC ativo = recebeu OC nos ultimos 90 dias (a Senior nao tem situacao de CC); ver alcadaCc.ts
+const ROTULO_MOVIMENTO: Record<string, string> = { ATIVO: "Ativo", DESATIVADO: "Desativado" };
+const ESTILO_MOVIMENTO: Record<string, string> = { ATIVO: "bg-emerald-100 text-emerald-700", DESATIVADO: "bg-gray-100 text-gray-500" };
+
+function formatDia(iso: string | null) {
+  if (!iso) return "";
+  const [a, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${a}`;
+}
+
+function detalheMovimento(l: LinhaAlcada) {
+  if (l.movimentoCc === null) return "";
+  if (!l.ocsNoPeriodo) return `nenhuma OC em ${DIAS_MOVIMENTO_CC} dias`;
+  return `${l.ocsNoPeriodo} OC${l.ocsNoPeriodo > 1 ? "s" : ""} · última ${formatDia(l.ultimaOcEm)}`;
+}
 
 const CLASSE_FILTRO =
   "w-full rounded border border-gray-200 bg-white px-2 py-1 text-[11px] font-normal normal-case tracking-normal focus:border-brand focus:outline-none";
@@ -208,6 +224,7 @@ export default function AprovadoresPorCcPage() {
       if (!textoContem(l.codCcu, f.cc)) return false;
       if (!textoContem(l.nomeCcu, f.nomeCcu)) return false;
       if (f.tipo && (l.tipoCcu ?? "SEM") !== f.tipo) return false;
+      if (f.movimento && (l.movimentoCc ?? "SEM_DADO") !== f.movimento) return false;
       if (f.nivel && String(l.nivel) !== f.nivel) return false;
       if (!textoContem(l.codUsu, f.codUsu)) return false;
       if (!textoContem(l.nome, f.nome)) return false;
@@ -233,6 +250,8 @@ export default function AprovadoresPorCcPage() {
     return {
       ativos: ativos.length,
       ccs: new Set(filtradas.map((l) => `${l.codEmp}|${l.codCcu}`)).size,
+      ccsAtivos: new Set(filtradas.filter((l) => l.movimentoCc === "ATIVO").map((l) => `${l.codEmp}|${l.codCcu}`)).size,
+      ccsDesativados: new Set(filtradas.filter((l) => l.movimentoCc === "DESATIVADO").map((l) => `${l.codEmp}|${l.codCcu}`)).size,
       vazios: filtradas.filter((l) => l.situacao === "VAZIO").length,
       pessoas: new Set(ativos.map((l) => l.codUsu)).size,
       atencao: filtradas.filter(pontoDeAtencao).length,
@@ -242,6 +261,7 @@ export default function AprovadoresPorCcPage() {
   const filtrosAlterados = busca.trim() !== "" || soAtencao || (Object.keys(FILTROS_PADRAO) as (keyof Filtros)[]).some((k) => filtros[k] !== FILTROS_PADRAO[k]);
   const algumFiltro = busca.trim() !== "" || soAtencao || Object.values(filtros).some(Boolean);
   const temFolha = linhas.some((l) => l.folha !== null);
+  const temMovimento = linhas.some((l) => l.movimentoCc !== null);
 
   function limparFiltros() {
     setBusca("");
@@ -256,13 +276,15 @@ export default function AprovadoresPorCcPage() {
         observacao: `Alçada de aprovação de OC (Senior, tela F068CNA, rotina 12) · lida em ${formatLeitura(lidoEm)} · ${algumFiltro ? "com os filtros da tela" : "sem filtros"} · gerado em ${new Date().toLocaleString("pt-BR")}`,
         colunas: [
           { titulo: "Empresa", largura: 16 }, { titulo: "CC", largura: 10 }, { titulo: "Centro de custo", largura: 40 }, { titulo: "Tipo do CC", largura: 12 },
+          { titulo: `CC (OC em ${DIAS_MOVIMENTO_CC} dias)`, largura: 14 }, { titulo: `OCs em ${DIAS_MOVIMENTO_CC} dias`, tipo: "inteiro" }, { titulo: "Última OC", largura: 12 },
           { titulo: "Nível", tipo: "inteiro" }, { titulo: "Nome do nível", largura: 14 }, { titulo: "Cód. aprovador", largura: 12 }, { titulo: "Aprovador", largura: 32 },
           { titulo: "Login", largura: 20 }, { titulo: "Login no E099USU (se diferente)", largura: 20 }, { titulo: "E-mail", largura: 32 }, { titulo: "Descrição no Senior", largura: 28 }, { titulo: "Vínculo", largura: 20 },
           { titulo: "Nível do usuário", largura: 16 }, { titulo: "Usuário Senior", largura: 20 }, { titulo: "Folha", largura: 16 }, { titulo: "No sistema Gestão", largura: 28 },
           { titulo: "Incluído em", largura: 18 }, { titulo: "Incluído por", largura: 18 }, { titulo: "Alterado em", largura: 18 }, { titulo: "Alterado por", largura: 18 },
         ],
         linhas: filtradas.map((l) => [
-          l.empresa, l.codCcu, l.nomeCcu ?? "", l.tipoCcu ? ROTULO_TIPO[l.tipoCcu] : "", l.nivel, l.nomeNivel, l.codUsu ?? "", l.nome ?? "", l.login ?? "", l.loginNoCadastro ?? "", l.email ?? "",
+          l.empresa, l.codCcu, l.nomeCcu ?? "", l.tipoCcu ? ROTULO_TIPO[l.tipoCcu] : "",
+          l.movimentoCc ? ROTULO_MOVIMENTO[l.movimentoCc] : "sem dado", l.ocsNoPeriodo, formatDia(l.ultimaOcEm), l.nivel, l.nomeNivel, l.codUsu ?? "", l.nome ?? "", l.login ?? "", l.loginNoCadastro ?? "", l.email ?? "",
           l.setor ?? "", ROTULO_SITUACAO[l.situacao], l.nivelDoUsuario ? ROTULO_NIVEL_USUARIO[l.nivelDoUsuario] : "", l.usuarioSenior ? ROTULO_USUARIO_SENIOR[l.usuarioSenior] : "",
           l.folha ? ROTULO_FOLHA[l.folha] : "", textoNoSistema(l), l.incluidoEm ? formatDataHora(l.incluidoEm) : "", l.incluidoPor ?? "",
           l.alteradoEm ? formatDataHora(l.alteradoEm) : "", l.alteradoPor ?? "",
@@ -329,6 +351,7 @@ export default function AprovadoresPorCcPage() {
             <li><span className="font-medium text-gray-700">Folha:</span> se o login bate com alguém ativo na folha {folhaEm ? `(folha guardada em ${formatLeitura(folhaEm)} pela busca de OCs)` : "(sem folha guardada neste servidor: coluna vazia)"}. A alçada e o login continuam ativos na Senior depois do desligamento.</li>
             <li><span className="font-medium text-gray-700">No sistema Gestão:</span> quem, no sistema, está ligado a esse usuário da Senior e por isso vê as OCs dele em Aprovações (OC Senior): o vínculo manual da tela Usuários &gt; Acesso ou, sem ele, o automático pelo e-mail.</li>
             <li><span className="font-medium text-gray-700">Tipo do CC:</span> analítico recebe lançamento; sintético é agrupador.</li>
+            <li><span className="font-medium text-gray-700">CC ativo / desativado:</span> a Senior não tem situação de centro de custo, então vale a regra: <b>Ativo</b> = recebeu pelo menos uma OC (linha do rateio) emitida nos últimos {DIAS_MOVIMENTO_CC} dias; <b>Desativado</b> = nenhuma OC nesse prazo. OC cancelada não conta. Embaixo aparecem quantas OCs e a data da última.</li>
             <li><span className="font-medium text-gray-700">Incluído / Alterado:</span> quando e por qual login o vínculo foi criado e alterado pela última vez na Senior. Os filtros de data mostram a partir do dia escolhido.</li>
             <li><span className="font-medium text-gray-700">Só pontos de atenção:</span> níveis sem aprovador ativo e vínculos ativos com nível do usuário inativo, usuário inativo/bloqueado, fora da folha, em CC sintético ou com login diferente no E099USU.</li>
           </ul>
@@ -377,6 +400,17 @@ export default function AprovadoresPorCcPage() {
         <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
           <p className="text-xs text-gray-500">Centros de custo</p>
           <p className="text-2xl font-semibold">{resumo.ccs}</p>
+          {temMovimento && (
+            <p className="mt-0.5 text-[11px] text-gray-500" title={`Ativo = recebeu OC nos últimos ${DIAS_MOVIMENTO_CC} dias`}>
+              <button onClick={() => atualizarFiltro("movimento", filtros.movimento === "ATIVO" ? "" : "ATIVO")} className={`hover:underline ${filtros.movimento === "ATIVO" ? "font-semibold text-emerald-700" : ""}`}>
+                {resumo.ccsAtivos} ativos
+              </button>
+              {" · "}
+              <button onClick={() => atualizarFiltro("movimento", filtros.movimento === "DESATIVADO" ? "" : "DESATIVADO")} className={`hover:underline ${filtros.movimento === "DESATIVADO" ? "font-semibold text-gray-700" : ""}`}>
+                {resumo.ccsDesativados} desativados
+              </button>
+            </p>
+          )}
         </div>
         <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
           <p className="text-xs text-gray-500">Aprovadores (pessoas)</p>
@@ -411,13 +445,14 @@ export default function AprovadoresPorCcPage() {
           onScroll={() => rolarJunto(caixaTabelaRef.current, barraRef.current)}
           className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-        <table className="w-full min-w-[2200px] border-collapse text-sm">
+        <table className="w-full min-w-[2320px] border-collapse text-sm">
           <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-500">
             <tr className="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-3">
               <th>Empresa</th>
               <th>CC</th>
               <th>Centro de custo</th>
               <th>Tipo</th>
+              <th title={`Ativo = recebeu OC nos últimos ${DIAS_MOVIMENTO_CC} dias`}>CC ({DIAS_MOVIMENTO_CC} dias)</th>
               <th>Nível</th>
               <th>Cód.</th>
               <th>Aprovador</th>
@@ -439,6 +474,15 @@ export default function AprovadoresPorCcPage() {
               <th><FiltroTexto rotulo="Filtrar código do CC" valor={filtros.cc} onChange={(v) => atualizarFiltro("cc", v)} placeholder="código..." largura="min-w-[70px]" /></th>
               <th><FiltroTexto rotulo="Filtrar nome do centro de custo" valor={filtros.nomeCcu} onChange={(v) => atualizarFiltro("nomeCcu", v)} placeholder="centro de custo..." largura="min-w-[180px]" /></th>
               <th><FiltroSelect rotulo="Filtrar tipo do CC" valor={filtros.tipo} onChange={(v) => atualizarFiltro("tipo", v)} opcoes={sim("todos", ROTULO_TIPO, [{ valor: "SEM", rotulo: "sem cadastro" }])} largura="min-w-[95px]" /></th>
+              <th>
+                <FiltroSelect
+                  rotulo="Filtrar CC ativo ou desativado"
+                  valor={filtros.movimento}
+                  onChange={(v) => atualizarFiltro("movimento", v)}
+                  opcoes={sim("todos", ROTULO_MOVIMENTO, temMovimento ? [] : [{ valor: "SEM_DADO", rotulo: "sem dado" }])}
+                  largura="min-w-[110px]"
+                />
+              </th>
               <th><FiltroSelect rotulo="Filtrar nível" valor={filtros.nivel} onChange={(v) => atualizarFiltro("nivel", v)} opcoes={opcoesNivel} largura="min-w-[115px]" /></th>
               <th><FiltroTexto rotulo="Filtrar código do aprovador" valor={filtros.codUsu} onChange={(v) => atualizarFiltro("codUsu", v)} placeholder="cód..." largura="min-w-[55px]" /></th>
               <th><FiltroTexto rotulo="Filtrar aprovador" valor={filtros.nome} onChange={(v) => atualizarFiltro("nome", v)} placeholder="aprovador..." largura="min-w-[160px]" /></th>
@@ -480,6 +524,16 @@ export default function AprovadoresPorCcPage() {
                   <td className="whitespace-nowrap font-medium">{l.codCcu}</td>
                   <td className="max-w-[260px] truncate" title={l.nomeCcu ?? ""}>{l.nomeCcu ?? <span className="text-gray-400">não cadastrado</span>}</td>
                   <td className={`whitespace-nowrap text-xs ${l.tipoCcu === "SINTETICO" && l.situacao === "ATIVO" ? "font-medium text-amber-700" : "text-gray-500"}`}>{l.tipoCcu ? ROTULO_TIPO[l.tipoCcu] : "—"}</td>
+                  <td className="whitespace-nowrap">
+                    {l.movimentoCc ? (
+                      <>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ESTILO_MOVIMENTO[l.movimentoCc]}`}>{ROTULO_MOVIMENTO[l.movimentoCc]}</span>
+                        <span className="mt-0.5 block text-[11px] text-gray-400">{detalheMovimento(l)}</span>
+                      </>
+                    ) : (
+                      <span className="text-xs text-gray-300" title="A leitura das OCs na Senior falhou; tente Atualizar agora">sem dado</span>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap">{l.nivel} · {l.nomeNivel}</td>
                   <td className="whitespace-nowrap tabular-nums text-gray-500">{l.codUsu ?? "—"}</td>
                   <td className="max-w-[220px] truncate font-medium" title={l.nome ?? ""}>{vazio ? <span className="font-normal italic text-amber-700">ninguém ativo neste nível</span> : l.nome}</td>
@@ -517,7 +571,7 @@ export default function AprovadoresPorCcPage() {
             })}
             {filtradas.length === 0 && (
               <tr>
-                <td colSpan={19} className="px-4 py-6 text-center text-gray-400">
+                <td colSpan={20} className="px-4 py-6 text-center text-gray-400">
                   {linhas.length ? "Nenhum vínculo bate com esse filtro." : "A Senior não trouxe nenhum vínculo de alçada."}
                 </td>
               </tr>

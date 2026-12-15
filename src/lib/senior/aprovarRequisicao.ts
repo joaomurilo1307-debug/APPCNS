@@ -61,9 +61,14 @@ export async function listarRequisicoesPendentes(codigosUsuario: string[], consu
 
   const nomes = new Map<string, string>();
   const solicitantes = [...new Set(minhas.map((l) => Number(l.USUSOL)).filter(inteiro))];
-  if (solicitantes.length)
+  if (solicitantes.length) {
     for (const u of await consultar(`SELECT CODUSU, NOMUSU FROM E099USU WHERE CODEMP IN (${EMPRESA_REQUISICAO}) AND CODUSU IN (${solicitantes.join(",")})`).catch(() => []))
       nomes.set(u.CODUSU, u.NOMUSU);
+    // 15/12/2026: o E099USU guarda o nome antigo de contas passadas para outra pessoa (27 = "Julimar Fernando", hoje da Monica). O
+    // cadastro de usuarios (R910USU.NOMCOM) tem o nome de quem usa a conta hoje, o mesmo da tela Aprovadores por CC.
+    for (const u of await consultar(`SELECT CODENT, NOMCOM FROM R910USU WHERE CODENT IN (${solicitantes.join(",")})`).catch(() => []))
+      if ((u.NOMCOM ?? "").trim()) nomes.set((u.CODENT ?? "").trim(), u.NOMCOM.trim());
+  }
   const ccus = [...new Set(minhas.map((l) => l.CCURES))];
   const descricoes = new Map<string, string>();
   for (const c of await consultar(`SELECT CODCCU, DESCCU FROM E044CCU WHERE CODEMP IN (${EMPRESA_REQUISICAO}) AND CODCCU IN (${ccus.map((c) => `'${so(c)}'`).join(",")})`).catch(() => []))

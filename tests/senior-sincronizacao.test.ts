@@ -9,7 +9,7 @@ import { dataIso, documentoPlausivel, lerTitulosDaSenior, lerTitulosRecentesDaSe
 import { modoDaRodada } from "../src/lib/senior/sincronizacao/agendador";
 import { extrairCcTexto, montarItensOc, slotsDeNivexi, usuariosDoE099, type DadosOcs } from "../src/lib/senior/sincronizacao/aprovacoes";
 import { ativoPelaFolha, situacaoDasPessoas } from "../src/lib/senior/sincronizacao/pessoasAtivas";
-import { aguardarSincronizacao, comNovasTentativas, estadoDasSincronizacoes, iniciarSincronizacao } from "../src/lib/senior/sincronizacao/execucao";
+import { aguardarSincronizacao, comNovasTentativas, envioExternoIgnorado, estadoDasSincronizacoes, iniciarSincronizacao } from "../src/lib/senior/sincronizacao/execucao";
 
 const url = new URL(process.env.DATABASE_URL ?? "");
 assert.ok(["localhost", "127.0.0.1"].includes(url.hostname) && url.pathname === "/consominas_gestao_itau_homologacao", "Testes permitidos somente na base local exclusiva de homologacao.");
@@ -304,4 +304,13 @@ test("busca de OCs: falha fica registrada sem gravar; sucesso grava e a tela le 
 
 test.after(async () => {
   await prisma.$disconnect();
+});
+
+// 15/12/2026: o script antigo do VPS (n8n) le a alcada e o login de TODAS as empresas e gravava por cima da busca do sistema.
+test("envio externo de OCs/usuarios: ignorado quando o servidor tem a credencial da Senior; variavel volta a aceitar", () => {
+  const cred = { SENIOR_WS_SAPIENS_USER: "u", SENIOR_WS_SAPIENS_PASSWORD: "s" };
+  assert.equal(envioExternoIgnorado(cred), true);
+  assert.equal(envioExternoIgnorado({ ...cred, SENIOR_ACEITAR_ENVIO_EXTERNO: "1" }), false);
+  assert.equal(envioExternoIgnorado({ SENIOR_WS_SAPIENS_USER: "u", SENIOR_WS_SAPIENS_PASSWORD: " " }), false);
+  assert.equal(envioExternoIgnorado({}), false);
 });

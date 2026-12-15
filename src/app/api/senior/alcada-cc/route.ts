@@ -11,6 +11,7 @@ import { acharSeniorPorEmail } from "../../../../../prisma/achar-senior";
 // Tela Aprovadores por CC (23/11/2026): toda a alcada de aprovacao de OC (rotina 12, tela F068CNA da Senior), por centro de custo e
 // nivel. Lida ao vivo da Senior (so' SELECT, pela mesma fila das outras telas) e guardada 10 min na memoria: a leitura completa leva
 // ~40 s. "Atualizar agora" (?atualizar=1) le de novo, no maximo uma vez por minuto. Mesmo acesso da tela Aprovacoes (OC Senior).
+// 15/12/2026: a mesma leitura traz as OCs dos ultimos 90 dias para marcar o CC como ativo ou desativado (alcadaCc.ts).
 const VALIDADE_MS = 10 * 60_000;
 const INTERVALO_MINIMO_MS = 60_000;
 
@@ -88,7 +89,7 @@ export async function GET(req: Request) {
   }
 
   return NextResponse.json({
-    linhas: montarAlcada(atual.dados, { ativoNaFolha, pessoaNoSistema }),
+    linhas: montarAlcada(atual.dados, { ativoNaFolha, pessoaNoSistema, agora: atual.lidoEm }),
     lidoEm: atual.lidoEm,
     folhaEm,
     aviso,
