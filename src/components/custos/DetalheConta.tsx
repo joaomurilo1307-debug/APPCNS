@@ -286,8 +286,8 @@ export default function DetalheConta({
             return (
               <li key={g.chave}>
                 <button type="button" aria-expanded={aberto} onClick={() => alternar(g.chave)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-[13px] hover:bg-gray-50">
-                  <span className="w-3 shrink-0 text-xs text-gray-400" aria-hidden>
-                    {aberto ? "▼" : "▶"}
+                  <span className="w-4 shrink-0 text-xs text-gray-400" aria-hidden>
+                    {aberto ? "▼" : "▶︎"}
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium text-gray-800" title={g.nome}>
                     {g.nome}

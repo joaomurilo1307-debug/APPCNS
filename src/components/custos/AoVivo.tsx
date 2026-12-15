@@ -149,7 +149,7 @@ export default function AoVivo({ codccu, baseInicial = "pagamento" }: { codccu?:
           {base === "pagamento"
             ? "Cada lançamento entra no mês em que foi pago (ou lançado, se ainda está em aberto)."
             : "Cada lançamento entra no mês da competência da nota no Senior: a compra fica no mês dela, mesmo que a parcela seja paga depois. Inclui o que ainda está em aberto."}{" "}
-          Ficam de fora, como no custo (já entram no Custo de pessoal e em Impostos): salários, férias, 13º, rescisão, FGTS, INSS, IRRF, GRRF, PCC, ISSQN e antecipação de lucros.
+          Ficam de fora, porque já entram no Custo de Pessoal / Impostos (ou são distribuição de lucro): salários, FGTS, INSS, IRRF de colaboradores, rescisão, GRRF, férias, 13º, PCC, IRRF retido, ISSQN e antecipação de lucros.
         </p>
       </div>
 
