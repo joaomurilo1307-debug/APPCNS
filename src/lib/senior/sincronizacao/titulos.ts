@@ -44,6 +44,8 @@ export const itemTituloSchema = z.object({
   descricao: z.string().nullable().optional(),
   lancadoPorCod: z.string().nullable().optional(),
   dataLancamento: z.string().nullable().optional(),
+  // Competencia da nota (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702), aaaa-mm-dd. Ausente = nao mexe no que ja existe.
+  competenciaFiscal: z.string().nullable().optional(),
   // Codigo de barras do boleto (44 digitos), quando o titulo tiver um boleto de cobranca associado -- alimenta a geracao de
   // remessa SISPAG (Pagamentos Itau). Ver docs/integracao-itau.md.
   codigoBarrasBoleto: z.string().nullable().optional(),
@@ -76,6 +78,8 @@ function camposDePagamento(item: ItemTitulo) {
     ...(item.tipoChavePix !== undefined ? { tipoChavePix: item.tipoChavePix } : {}),
     ...(item.documentoFavorecido !== undefined ? { documentoFavorecido: item.documentoFavorecido } : {}),
     ...(item.codFpg !== undefined ? { codFpg: item.codFpg } : {}),
+    // a competencia da nota nao muda com a baixa: grava tambem no modo incremental (so' quando veio)
+    ...(item.competenciaFiscal !== undefined ? { competenciaFiscal: item.competenciaFiscal ? new Date(item.competenciaFiscal) : null } : {}),
   };
 }
 
@@ -209,7 +213,7 @@ export async function removerTitulos(chaves: { numTit: string; codFil: string; c
 
 const CAMPOS =
   "NUMTIT, CODEMP, CODFIL, CODFOR, CODTPT, SITTIT, DATEMI, VCTORI, VCTPRO, VLRORI, VLRABE, CODCCU, ULTPGT, NUMOCP, " +
-  "CODBAN, TIPTCC, CODAGE, CCBFOR, CODBAR, DOCIDEFAV, TPCPIX, CHVPIX, CODFPG, USU_NUMOCP, NUMNFC, OBSTCP, USUGER, DATGER";
+  "CODBAN, TIPTCC, CODAGE, CCBFOR, CODBAR, DOCIDEFAV, TPCPIX, CHVPIX, CODFPG, USU_NUMOCP, NUMNFC, OBSTCP, USUGER, DATGER, USU_COMFIS";
 const CAMPOS_CADASTRO_BANCARIO = "CODFOR, CODEMP, CODFIL, CODBAN, TIPTCC, CODAGE, CCBFOR, DOCIDEFAV";
 
 // Pagos (SITTIT='LQ') de uma vez estouram o tempo da Senior (13/09/2026): vao em pedacos por tipo. Os tipos conhecidos vem da
@@ -320,6 +324,9 @@ export function montarItemTitulo(
   if (preenchido(r.USUGER)) item.lancadoPorCod = r.USUGER.trim();
   const lancadoEm = dataIso(r.DATGER);
   if (lancadoEm) item.dataLancamento = lancadoEm;
+  // 15/12/2026: competencia da nota (a mesma data que o Rel702 imprime como "Comp.Operac"). Data vazia (1900) = nao vai.
+  const competencia = dataIso(r.USU_COMFIS);
+  if (competencia) item.competenciaFiscal = competencia;
   return item;
 }
 

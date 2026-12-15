@@ -9,6 +9,7 @@ import { centrosDoTitulo, repartirValor } from "./centrosDoTitulo";
 import { chaveDoTitulo } from "./rateioTitulos";
 import { ocsAindaSemTitulo } from "./ocsDoCentro";
 import type { TituloPrevisao } from "./previsao";
+import type { OrigemCompetencia } from "@/lib/custos/competenciaRotulo";
 
 export type OrigemCcu = "rateio" | "titulo" | "oc" | "oc-rateada" | null;
 
@@ -26,6 +27,9 @@ export type TituloComCentro = Omit<TituloPrevisao, "vencimento" | "origemCcu"> &
   ctaFin: string | null; // linha de custo (conta financeira) quando o Senior informa
   origemCcu: OrigemCcu;
   ocSituacao: string | null;
+  /** Competencia da nota (E501TCP.USU_COMFIS, "Comp.Operac" do Rel702), aaaa-mm-dd; null = nao ha (titulo ainda nao lido com a competencia). */
+  competencia?: string | null;
+  competenciaOrigem?: OrigemCompetencia | null;
 };
 
 /** Compatibilidade: a Previsao usa so' os titulos em aberto, com valorAberto ja repartido por centro de custo. */
@@ -51,15 +55,19 @@ export function lancamentosDeTitulos(db: typeof prismaReal, opcoes: { somenteAbe
 }
 
 async function calcularLancamentos(db: typeof prismaReal, opcoes: { somenteAbertos: boolean }): Promise<ResultadoLancamentos> {
-  const [titulos, motorOcs, manuais, rateios] = await Promise.all([
+  const [titulos, motorOcs, manuais, rateios, competenciasApuradas] = await Promise.all([
     db.tituloContasAPagar.findMany({
       where: opcoes.somenteAbertos ? { pago: false, valorAberto: { gt: 0 } } : {},
-      select: { id: true, numTit: true, codFil: true, codFor: true, fornecedorNome: true, tipo: true, numOcp: true, filOcp: true, numNfc: true, pago: true, dataEmissao: true, dataLancamento: true, dataPagamento: true, vencimentoProgramado: true, vencimentoOriginal: true, valorOriginal: true, valorAberto: true, codccu: true, descricao: true, numOcpCorrigido: true },
+      select: { id: true, numTit: true, codFil: true, codFor: true, fornecedorNome: true, tipo: true, numOcp: true, filOcp: true, numNfc: true, pago: true, dataEmissao: true, dataLancamento: true, dataPagamento: true, vencimentoProgramado: true, vencimentoOriginal: true, valorOriginal: true, valorAberto: true, codccu: true, descricao: true, numOcpCorrigido: true, competenciaFiscal: true },
     }),
     motorDeOcs(db),
     db.tituloOcVinculo.findMany(),
     db.tituloRateioSenior.findMany({ select: { numTit: true, codFil: true, codTpt: true, codFor: true, codccu: true, ctaFin: true, valor: true } }),
+    // competencia da nota ja apurada no custo (pagos): cobre os titulos que a sincronizacao ainda nao releu com a competencia
+    db.custoFinanceiroDetalhe.findMany({ where: { competenciaNota: { not: null } }, select: { numTit: true, codFor: true, competenciaNota: true }, distinct: ["numTit", "codFor"] }),
   ]);
+  const competenciaApuradaDe = new Map<string, Date>();
+  for (const c of competenciasApuradas) if (c.competenciaNota) competenciaApuradaDe.set(`${c.numTit}|${c.codFor}`, c.competenciaNota);
   const manualDe = new Map(manuais.map((v) => [`${v.numTit}|${v.codFil}|${v.codFor}`, v.numOcp]));
   const { ocs, ocPorNumero, motor } = motorOcs;
   const rateioDe = new Map<string, { codccu: string; ctaFin: string; valor: number }[]>();
@@ -83,10 +91,14 @@ async function calcularLancamentos(db: typeof prismaReal, opcoes: { somenteAbert
       rateio: rateioDe.get(chaveDoTitulo({ numTit: t.numTit, codFil: t.codFil, codTpt: t.tipo, codFor: t.codFor })) ?? [],
       oc: oc ? { codccu: oc.codccu, temRateio: oc.temRateio } : null,
     });
+    // competencia: a do proprio titulo (data inteira); na falta, a ja apurada no custo (so' o mes); senao nao ha
+    const doTitulo = dia(t.competenciaFiscal);
+    const apurada = doTitulo ? null : dia(competenciaApuradaDe.get(`${t.numTit}|${t.codFor}`));
     const base = {
       id: t.id, numTit: t.numTit, codFil: t.codFil, codFor: t.codFor, tipo: t.tipo, fornecedorNome: t.fornecedorNome, descricao: t.descricao, numOcp: t.numOcp, numNfc: t.numNfc,
       pago: t.pago, dataEmissao: dia(t.dataEmissao) as string, dataLancamento: dia(t.dataLancamento), dataPagamento: dia(t.dataPagamento), vencimento: dia(t.vencimentoProgramado ?? t.vencimentoOriginal),
       numOcpVinculada, ocSituacao: oc?.situacaoAtual ?? null,
+      competencia: doTitulo ?? apurada, competenciaOrigem: (doTitulo ? "senior" : apurada ? "detalhe" : null) as OrigemCompetencia | null,
     };
     if (linhas.length === 0) {
       itens.push({ ...base, valorOriginal: t.valorOriginal, valorAberto: t.valorAberto, ccu: null, ctaFin: null, origemCcu: semCentro });
