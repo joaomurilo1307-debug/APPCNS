@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   const negado = await negarSemEdicao(session?.user as any, "despesas_recorrentes");
   if (negado) return negado;
-  const codFor = new URL(req.url).searchParams.get("codFor") ?? "";
+  const codFor = (new URL(req.url).searchParams.get("codFor") ?? "").replace(/\D/g, "");
   try {
     const m = await modeloDaUltimaOc(codFor);
     return m ? NextResponse.json(m) : NextResponse.json({ error: "Nenhuma OC de serviço deste fornecedor no Senior." }, { status: 404 });
