@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  chaveFornecedor, chavePessoa, descontarNotasPj, faixasDasPessoas, fornecedoresEmConflito, lerCodigosFornecedor, notasPjADescontar, validarPessoaPj,
+  chaveFornecedor, chavePessoa, descontarNotasPj, ehContaPjSede, faixasDasPessoas, fornecedoresEmConflito, lerCodigosFornecedor, notasPjADescontar, validarPessoaPj,
   type AjusteNotaPj, type NotaDoSenior,
 } from "../src/lib/pjs/mesclar";
 import { contratosNaBase, type ContratoCusto } from "../src/lib/custos/agregacao";
@@ -19,6 +19,11 @@ test("chaves: nome sem acento, caixa e espaco extra; codigo de fornecedor sem ze
   assert.equal(chaveFornecedor(625473), "625473");
   assert.equal(chaveFornecedor(" 12 "), "12");
   assert.equal(chaveFornecedor("A12"), "A12");
+});
+
+test("ehContaPjSede: honorario de PJ (84) e de PF (83) e os espelhos 'R - ...'; nao pega reembolso nem outras contas", () => {
+  for (const ok of ["Serviços Terceiros PJ", "servicos terceiros pj", "Serviços Terceiros PF", "R - Servicos Terceiros PF", "R - Servicos Terceiros PJ"]) assert.equal(ehContaPjSede(ok), true, ok);
+  for (const no of ["Despesas Reembolsáveis", "Aluguel", "Pedágio", "Serviços Terceiros", "R - Pedagio", ""]) assert.equal(ehContaPjSede(no), false, no);
 });
 
 test("lerCodigosFornecedor: aceita texto e lista, tira repeticao e zeros, recusa o que nao e' codigo", () => {

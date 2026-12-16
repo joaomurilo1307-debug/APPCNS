@@ -3,14 +3,7 @@
 
 import { prisma as prismaReal } from "@/lib/prisma";
 import { COMPETENCIA_FISCAL_ATIVA } from "@/lib/custos/competenciaDaPlanilha";
-import { codigoPeloNome, nomeConta } from "@/lib/custos/planoContas";
-import { CONTA_PJ_SEDE, chaveFornecedor, chavePessoa, faixasDasPessoas, notasPjADescontar, type AjusteNotaPj, type NotaDoSenior } from "./mesclar";
-
-/** A conta 84 (Servicos Terceiros PJ) pelo rotulo que o custo guarda (o nome oficial do plano; tolerante a acento e caixa). */
-export function ehContaPjSede(rotulo: string): boolean {
-  const oficial = nomeConta(CONTA_PJ_SEDE);
-  return (!!oficial && chavePessoa(rotulo) === chavePessoa(oficial)) || codigoPeloNome(rotulo) === CONTA_PJ_SEDE;
-}
+import { chaveFornecedor, ehContaPjSede, faixasDasPessoas, notasPjADescontar, type AjusteNotaPj, type NotaDoSenior } from "./mesclar";
 
 export type MesclaPj = { ajustes: AjusteNotaPj[]; fornecedoresLigados: number; notasLidas: number };
 

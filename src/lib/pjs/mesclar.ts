@@ -1,15 +1,32 @@
 // Mescla do PJ da sede com o custo do Senior (PURO, sem banco). O mesmo PJ nao pode contar duas vezes:
 // - o custo dele entra em PESSOAL, nos centros de custo que o DP indicou (aba PJs);
-// - a nota dele no Senior (conta 84, Servicos Terceiros PJ) sai de CUSTOS no Resultado Operacional, nos meses em que o DP lancou a pessoa.
+// - a nota dele no Senior (contas de honorario: Servicos Terceiros PJ/PF e as "R - ..." delas) sai de CUSTOS no Resultado Operacional, nos meses em que o DP lancou a pessoa.
 // A ligacao pessoa -> fornecedor e' o CODIGO do fornecedor no Senior (E095FOR.CODFOR), cadastrado pelo DP em "Pessoas e fornecedor no Senior".
 // Pessoa sem fornecedor ligado nao tem nota descontada (e a tela avisa): nunca se adivinha por nome.
 // "Meses em que o DP lancou a pessoa" = do primeiro ao ultimo mes lancado para ela; fora dessa faixa a nota continua em Custos
 // (nao existe lancamento do DP para ela ali, entao nada conta duas vezes).
 
 import type { ContratoCusto, MesValor } from "../custos/agregacao";
+import { codigoPeloNome, espelhoReembolsavel } from "../custos/planoContas";
 
-/** Conta do plano financeiro do Senior onde caem as notas dos PJ ("Servicos Terceiros PJ"). */
+/**
+ * Contas do plano financeiro do Senior onde cai o honorario de uma pessoa da sede paga fora do CLT: "Servicos Terceiros PJ" (84) e "Servicos Terceiros PF" (83),
+ * mais os espelhos reembolsaveis "R - ..." dessas duas (o Senior passou a usar o plano R em 10/2026; o espelho sai do proprio plano, nao e' digitado).
+ * O criterio e' o FORNECEDOR ligado a pessoa (ele e' a pessoa); a conta so' separa o honorario dos reembolsos e demais gastos do mesmo fornecedor, que ficam em Custos.
+ */
 export const CONTA_PJ_SEDE = 84;
+export const CONTA_PF_SEDE = 83;
+const CONTAS_DE_HONORARIO: number[] = [];
+for (const c of [CONTA_PJ_SEDE, CONTA_PF_SEDE]) {
+  CONTAS_DE_HONORARIO.push(c);
+  const espelho = espelhoReembolsavel(c);
+  if (espelho !== null) CONTAS_DE_HONORARIO.push(espelho);
+}
+/** O rotulo da conta (como o custo guarda, tolerante a acento e caixa) e' uma conta de honorario de PJ/PF da sede? */
+export function ehContaPjSede(rotulo: string): boolean {
+  const cod = codigoPeloNome(rotulo);
+  return cod !== null && CONTAS_DE_HONORARIO.includes(cod);
+}
 export const MAX_FORNECEDORES_POR_PESSOA = 10;
 
 const centavos = (v: number) => Math.round(v * 100) / 100;
