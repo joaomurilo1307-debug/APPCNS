@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  chaveContrato, chaveDoPlano, ligarChaves, MAX_MINUTOS_NO_MES, MES_TS, montarPlanos, ratearLinhas, religarPlanos,
+  chaveContrato, chaveDoPlano, ligarChaves, MAX_MINUTOS_NO_MES, MES_TS, montarPlanos, PRIMEIRO_MES_DO_RATEIO, ratearLinhas, religarPlanos,
   type ContratoTs, type HoraTs, type OpcoesRateio, type PlanoRateio, type StatusTs,
 } from "../src/lib/timesheet/rateio";
 import { chavePessoa } from "../src/lib/pjs/mesclar";
@@ -55,6 +55,23 @@ test("montarPlanos: so' quem esta Aprovado e tem hora em contrato com centro; ho
   perto(p.fracaoOrigem, 0.25);
   assert.equal(p.minutosTotais, 19200);
   perto(p.partes.reduce((s, x) => s + x.fracao, 0) + p.fracaoOrigem, 1, "as fatias fecham 100%");
+});
+
+test("montarPlanos: 'desde' deixa os meses anteriores fora do rateio (agosto de 2026 em diante)", () => {
+  const horas: HoraTs[] = [
+    { mes: "2026-07", chave: "ana", contrato: "ALCOA CT 1", minutos: 600 },
+    { mes: "2026-08", chave: "ana", contrato: "ALCOA CT 1", minutos: 600 },
+    { mes: "2026-12", chave: "ana", contrato: "ALCOA CT 1", minutos: 600 },
+  ];
+  const status: StatusTs[] = [
+    { mes: "2026-07", chave: "ana", status: "Aprovado" },
+    { mes: "2026-08", chave: "ana", status: "Aprovado" },
+    { mes: "2026-12", chave: "ana", status: "Aprovado" },
+  ];
+  assert.equal(PRIMEIRO_MES_DO_RATEIO, "2026-08");
+  assert.deepEqual(Array.from(montarPlanos(horas, status, CONTRATOS).keys()).sort(), ["2026-07|ana", "2026-08|ana", "2026-12|ana"]);
+  assert.deepEqual(Array.from(montarPlanos(horas, status, CONTRATOS, PRIMEIRO_MES_DO_RATEIO).keys()).sort(), ["2026-08|ana", "2026-12|ana"]);
+  assert.deepEqual(Array.from(montarPlanos(horas, status, CONTRATOS, "2026-12").keys()), ["2026-12|ana"]);
 });
 
 test("montarPlanos: a mesma pessoa em dois contratos do mesmo centro soma, e os centros saem em ordem numerica", () => {

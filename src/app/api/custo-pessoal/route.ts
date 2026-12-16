@@ -51,13 +51,13 @@ export async function GET() {
   const centros = Array.from(codigos).map((codccu) => ({ codccu, nome: nomeDoCentro(codccu, nomeDoSenior.get(codccu) ?? nomesExtras.get(codccu)), grupo: grupoDoCentro(codccu) }));
   // PJ cadastrados pelo DP (aba PJs): so' somas por centro e mes; sem cadastro, a lista vai vazia e nada muda.
   const pj = pjEmLinhas(pjPorCentroEMes(rateado.pj.map((r) => ({ codccu: r.linha.codccu, mes: r.linha.mes, pessoa: r.linha.pessoa, valor: r.linha.valor }))));
-  const { ativo, pessoasRateadas, porMes } = rateado.info;
+  const { ativo, desde, pessoasRateadas, porMes } = rateado.info;
   return NextResponse.json({
     centros,
     linhas,
     pj,
     fechamentos: fechamentos.map((f) => ({ mes: f.mes, fechadoEm: f.fechadoEm.toISOString(), linhas: f.linhas, total: f.total })),
     atualizadoEm: ultima._max.atualizadoEm?.toISOString() ?? null,
-    rateio: { ativo, pessoasRateadas, porMes }, // so' contagens e valores: nenhum nome sai daqui
+    rateio: { ativo, desde, pessoasRateadas, porMes }, // so' contagens e valores: nenhum nome sai daqui
   });
 }

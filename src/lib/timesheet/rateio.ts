@@ -10,6 +10,8 @@
 import { chavePessoa } from "../pjs/mesclar";
 
 export const STATUS_QUE_RATEIA = "Aprovado";
+/** Primeiro mes (aaaa-mm) em que o rateio vale (pedido do Joao, 16/12/2026: "focando de agosto ate aqui"). Os meses anteriores ficam como estao; a carga guarda o ano todo. */
+export const PRIMEIRO_MES_DO_RATEIO = "2026-08";
 export const MES_TS = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Nenhuma pessoa lanca mais que isto num mes (31 dias x 24 h, em minutos): acima disso o dado esta errado. */
 export const MAX_MINUTOS_NO_MES = 31 * 24 * 60;
@@ -27,8 +29,11 @@ export const chaveDoPlano = (chave: string, mes: string) => `${mes}|${chave}`;
 /** Contrato do timesheet casado sem diferenca de acento, caixa ou espaco. */
 export const chaveContrato = (nome: string) => chavePessoa(nome);
 
-/** Planos de rateio (pessoa x mes) a partir das horas, do status do timesheet e do mapa contrato -> centro de custo. So' entra quem esta Aprovado e tem hora em contrato com centro. */
-export function montarPlanos(horas: ReadonlyArray<HoraTs>, status: ReadonlyArray<StatusTs>, contratos: ReadonlyArray<ContratoTs>): Map<string, PlanoRateio> {
+/**
+ * Planos de rateio (pessoa x mes) a partir das horas, do status do timesheet e do mapa contrato -> centro de custo. So' entra quem esta Aprovado e tem hora em contrato com centro.
+ * `desde` (aaaa-mm, opcional): meses anteriores nao entram (ficam como estao).
+ */
+export function montarPlanos(horas: ReadonlyArray<HoraTs>, status: ReadonlyArray<StatusTs>, contratos: ReadonlyArray<ContratoTs>, desde = ""): Map<string, PlanoRateio> {
   const centroDoContrato = new Map<string, string>();
   for (const c of contratos) {
     const ccu = (c.codccu ?? "").trim();
@@ -39,7 +44,7 @@ export function montarPlanos(horas: ReadonlyArray<HoraTs>, status: ReadonlyArray
 
   const acumulado = new Map<string, { chave: string; mes: string; total: number; porCentro: Map<string, number> }>();
   for (const h of horas) {
-    if (!(h.minutos > 0)) continue;
+    if (!(h.minutos > 0) || h.mes < desde) continue;
     const k = chaveDoPlano(h.chave, h.mes);
     if (!aprovados.has(k)) continue;
     const acc = acumulado.get(k) ?? { chave: h.chave, mes: h.mes, total: 0, porCentro: new Map<string, number>() };

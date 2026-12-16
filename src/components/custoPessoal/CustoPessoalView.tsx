@@ -24,7 +24,7 @@ import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
 
 type CentroDaTela = { codccu: string; nome: string; grupo: GrupoCentro };
 type Fechamento = { mes: string; fechadoEm: string; linhas: number; total: number };
-type RateioTimesheet = { ativo: boolean; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] };
+type RateioTimesheet = { ativo: boolean; desde?: string; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] };
 type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: Fechamento[]; atualizadoEm: string | null; pj?: LinhaPjCentroMes[]; rateio?: RateioTimesheet };
 
 const pontoDe = (mes: string, c: Celula | undefined): PontoEmpilhado => ({ mes, folha: c ? totalDoGrupo(c, "folha") : 0, provisoes: c ? totalDoGrupo(c, "provisoes") : 0, prolabore: c ? totalDoGrupo(c, "prolabore") : 0 });
@@ -297,7 +297,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Custo de pessoal por centro de custo</h1>
-          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Folha, encargos e provisões dos CLT, calculados no Senior pela regra do Rito de Gestão. Clique num valor para ver quem compõe o total, ou no centro de custo para abrir a folha dele.{dados.rateio?.ativo && " Quem tem o timesheet aprovado no mês tem o custo dividido entre os contratos pelas horas lançadas; os demais ficam no centro de origem."}</p>
+          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Folha, encargos e provisões dos CLT, calculados no Senior pela regra do Rito de Gestão. Clique num valor para ver quem compõe o total, ou no centro de custo para abrir a folha dele.{dados.rateio?.ativo && ` Quem tem o timesheet aprovado no mês${dados.rateio.desde ? ` (de ${mesLongo(dados.rateio.desde)} em diante)` : ""} tem o custo dividido entre os contratos pelas horas lançadas; os demais ficam no centro de origem.`}</p>
         </div>
         <div className="flex items-center gap-3 text-xs text-gray-500">{atualizado && <span>{atualizado}</span>}<BotaoExcel arquivo={`custo-de-pessoal-${grupo ? grupo.toLowerCase().replace("_", "-") : "todos"}`} gerar={abasGeral} /></div>
       </header>

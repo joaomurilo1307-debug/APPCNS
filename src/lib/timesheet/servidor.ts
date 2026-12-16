@@ -5,7 +5,7 @@
 import type { prisma as prismaReal } from "@/lib/prisma";
 import { IDS_COMPONENTES, type ComponenteId, type Componentes } from "@/lib/custoPessoal/componentes";
 import { chavePessoa } from "@/lib/pjs/mesclar";
-import { chaveContrato, ligarChaves, montarPlanos, ratearLinhas, religarPlanos, STATUS_QUE_RATEIA, type HoraTs, type LinhaRateada, type StatusTs } from "./rateio";
+import { chaveContrato, ligarChaves, montarPlanos, PRIMEIRO_MES_DO_RATEIO, ratearLinhas, religarPlanos, STATUS_QUE_RATEIA, type HoraTs, type LinhaRateada, type StatusTs } from "./rateio";
 
 /** Uma linha da folha CLT (pessoa x centro x mes), como as telas a leem. */
 export type LinhaClt = Componentes & {
@@ -18,6 +18,8 @@ export type LinhaPj = { mes: string; codccu: string; pessoa: string; fornecedor:
 export type InfoRateio = {
   /** Ha timesheet carregado? */
   ativo: boolean;
+  /** Primeiro mes (aaaa-mm) em que o rateio vale; os anteriores ficam como estao. */
+  desde: string;
   pessoasRateadas: { clt: number; pj: number };
   /** Por mes: quantas pessoas foram divididas e quanto custo passou pela divisao (CLT + PJ). */
   porMes: { mes: string; pessoas: number; custo: number }[];
@@ -49,7 +51,7 @@ const somarClt = (a: LinhaClt, b: LinhaClt): LinhaClt => {
 };
 const pesoClt = (l: LinhaClt) => l.total + l.proLabore;
 
-const infoVazia = (ativo: boolean, erro?: string): InfoRateio => ({ ativo, pessoasRateadas: { clt: 0, pj: 0 }, porMes: [], semLigacao: [], aproximadas: [], conflitos: 0, homonimos: 0, contratosSemCentro: [], ...(erro ? { erro } : {}) });
+const infoVazia = (ativo: boolean, erro?: string): InfoRateio => ({ ativo, desde: PRIMEIRO_MES_DO_RATEIO, pessoasRateadas: { clt: 0, pj: 0 }, porMes: [], semLigacao: [], aproximadas: [], conflitos: 0, homonimos: 0, contratosSemCentro: [], ...(erro ? { erro } : {}) });
 
 const mesDe = (d: Date) => d.toISOString().slice(0, 7);
 
@@ -81,7 +83,7 @@ export async function custoRateado(db: typeof prismaReal): Promise<CustoRateado>
     if (horasBanco.length === 0) return semRateio(infoVazia(false));
     const horas: HoraTs[] = horasBanco.map((h) => ({ mes: mesDe(h.competencia), chave: h.chave, contrato: h.contrato, minutos: h.minutos }));
     const status: StatusTs[] = statusBanco.map((s) => ({ mes: mesDe(s.competencia), chave: s.chave, status: s.status }));
-    const planosTs = montarPlanos(horas, status, contratosBanco.map((c) => ({ nome: c.nome, codccu: c.codccu })));
+    const planosTs = montarPlanos(horas, status, contratosBanco.map((c) => ({ nome: c.nome, codccu: c.codccu })), PRIMEIRO_MES_DO_RATEIO);
 
     const chavesCusto = new Set<string>();
     for (const l of clt) chavesCusto.add(chavePessoa(l.nome));
@@ -122,7 +124,7 @@ export async function custoRateado(db: typeof prismaReal): Promise<CustoRateado>
     const nomeDaChave = new Map<string, string>();
     for (const h of horasBanco) if (!nomeDaChave.has(h.chave)) nomeDaChave.set(h.chave, h.nome);
     const semLigacao = Array.from(new Set(Array.from(planosTs.values()).filter((p) => !ligacoes.has(p.chave)).map((p) => nomeDaChave.get(p.chave) ?? p.chave))).sort((a, b) => a.localeCompare(b, "pt-BR"));
-    const aprovados = new Set(status.filter((s) => s.status === STATUS_QUE_RATEIA).map((s) => `${s.mes}|${s.chave}`));
+    const aprovados = new Set(status.filter((s) => s.status === STATUS_QUE_RATEIA && s.mes >= PRIMEIRO_MES_DO_RATEIO).map((s) => `${s.mes}|${s.chave}`));
     const comCentro = new Set(contratosBanco.filter((c) => (c.codccu ?? "").trim()).map((c) => chaveContrato(c.nome)));
     const semCentro = new Map<string, { nome: string; min: number }>();
     for (const h of horasBanco) {
@@ -134,6 +136,7 @@ export async function custoRateado(db: typeof prismaReal): Promise<CustoRateado>
     }
     const info: InfoRateio = {
       ativo: true,
+      desde: PRIMEIRO_MES_DO_RATEIO,
       pessoasRateadas: { clt: rClt.pessoasRateadas, pj: rPj.pessoasRateadas },
       porMes: Array.from(porMes.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([mes, v]) => ({ mes, pessoas: v.pessoas, custo: Math.round(v.custo * 100) / 100 })),
       semLigacao,

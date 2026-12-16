@@ -13,6 +13,7 @@ Pedido do João (16/12/2026): quem tem o timesheet **aprovado** no mês tem o **
 5. **O total da pessoa no mês nunca muda**: a soma dos centros é igual ao que era antes. É só uma divisão, feita **na leitura**: as linhas gravadas e os meses fechados do Custo de pessoal não são tocados.
 6. A pessoa do timesheet e a da folha/PJ são ligadas **pelo nome** (sem acento, sem diferença de caixa). Se não houver igual, só liga por aproximação quando há **um único** candidato com o mesmo primeiro e o mesmo último nome (e todos os nomes de um lado estão no outro). Ambíguo, sem candidato ou **nome com mais de uma matrícula** (homônimo): **nada é movido**. Nunca se adivinha.
 7. Qualquer falha ao ler o timesheet devolve o custo **sem divisão** (a tela segue como antes).
+8. **Só de agosto de 2026 em diante** (`PRIMEIRO_MES_DO_RATEIO` em `rateio.ts`; pedido do João em 16/12/2026: "focando de agosto até aqui"). Os meses anteriores ficam no centro de origem mesmo com horas carregadas: a carga guarda o ano todo como cópia, mas só os meses a partir dessa data dividem o custo. Para mudar a data, é uma linha nesse arquivo.
 
 ## Onde aparece
 
