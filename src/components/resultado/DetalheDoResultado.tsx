@@ -79,7 +79,7 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={`líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe="Senior, pago no período" />
-        <Kpi rotulo="Custo de pessoal" valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? "folha CLT, encargos e provisões" : linha.pessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo="Custo de pessoal" valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? "folha CLT, encargos, provisões e PJ da sede" : linha.pessoal ? "desligado nas opções" : "acesso restrito"} />
       </div>
 
       <Cartao titulo="Mês a mês" subtitulo="Receita, custos e resultado de cada mês · o mês em andamento (*) aparece hachurado" acao={<LegendaMensal comPessoal={comPessoal} />}>

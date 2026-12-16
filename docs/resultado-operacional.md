@@ -10,9 +10,10 @@ Tela **Resultado Operacional** (`/resultado-operacional`, menu "Resultado Operac
 | (−) Retenções | impostos retidos pelo cliente nas notas (PIS, COFINS, CSLL, IRRF, ISS…): NF bruta − NF líquida; ND não tem | mesma conciliação (`retencoes`) |
 | = Receita líquida | | |
 | (−) Custos | custo realizado do CC no Senior (baixas 90550 + 90558; sem as contas de pessoal e imposto) | Custo por Centro de Custo (`/api/custos-conta`, mesmos filtros e base pagamento/competência) |
-| (−) Custo de pessoal | folha CLT + encargos + provisões (+ pró-labore da diretoria) | `CustoPessoalMes`, **só com o módulo restrito `custo_pessoal`** |
+| (−) Custo de pessoal | folha CLT + encargos + provisões (+ pró-labore da diretoria) **+ PJ da sede** (lançados pelo DP na aba PJs, no centro que o DP indicou) | `CustoPessoalMes` e `PjCustoMes`, **só com o módulo restrito `custo_pessoal`** |
 | = **Resultado operacional** | margem = resultado ÷ receita considerada | |
 
+- **PJ da sede conta uma vez só** (pedido do João, 16/12/2026). O custo do PJ entra em Pessoal, no centro de custo do DP; a nota dele no Senior (conta 84, Serviços Terceiros PJ) **sai de Custos**, nos meses do primeiro ao último lançamento do DP para aquela pessoa, e só para quem tem o fornecedor ligado (aba PJs > "Pessoas e fornecedor no Senior"). Quem não tem o módulo `custo_pessoal` não recebe esse ajuste: vê Custos como na tela Custo por Centro de Custo. Regra e testes em `src/lib/pjs/mesclar.ts` e `tests/pjs-mesclar.test.ts`. A tela Custo por Centro de Custo continua mostrando as notas (podem aparecer ali); ela não soma pessoal.
 - Filtro **Receita: Líquida | Bruta**: líquida desconta as retenções (padrão, como o Rito); bruta não desconta nada.
 - Visão **Empresa** desconta dos contratos a **estrutura administrativa** (centros `ADMINISTRATIVO`: custos e pessoal). **Só contratos**, **Engenharia** e **Ambiental** não incluem a estrutura.
 - **210 + 230** (confirmado pelo João em 27/10/2026): o custo do 3687 está no 210 e a receita do 3687 no 230; juntos (`CENTROS_JUNTOS`, padrão) mostram o resultado real. Dá para separar.

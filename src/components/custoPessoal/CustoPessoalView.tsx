@@ -171,7 +171,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
 
         {comDados.length === 0 ? (
-          <><Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas está em <b>Serviços Terceiros PJ</b> no Custo por Centro de Custo; os PJ cadastrados pelo DP aparecem no quadro Prestadores PJ, abaixo.</p></Cartao>{pjCartao}</>
+          <><Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas aparece no quadro <b>Prestadores PJ</b>, abaixo (lançado pelo DP).</p></Cartao>{pjCartao}</>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -345,7 +345,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
                     <button type="button" onClick={() => mudarUrl({ ccu: c.n.codccu })} className="text-left font-medium text-gray-900 hover:text-brand">{c.n.nome}</button>
                     <span className="ml-2 text-[11px] text-gray-400">CCU {c.n.codccu}</span>
                     {!grupo && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500">{GRUPOS_CENTRO.find((g) => g.id === c.n.grupo)!.rotulo}</span>}
-                    {!c.temFolha && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500" title="As pessoas deste centro são prestadores (PJ): o custo está em Serviços Terceiros PJ">sem CLT</span>}
+                    {!c.temFolha && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500" title="As pessoas deste centro são prestadores (PJ): o custo está no quadro Prestadores PJ">sem CLT</span>}
                   </td>
                   {c.celulas.map((x, i) => {
                     const v = x?.totalComProLabore ?? 0;
@@ -370,7 +370,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[12px] leading-snug text-gray-500">Só pessoas CLT. Os prestadores PJ cadastrados pelo DP (aba PJs) aparecem no quadro Prestadores PJ, logo abaixo; o mesmo gasto também está em Serviços Terceiros PJ no Custo por Centro de Custo, então não some os dois. A diretoria recebe pró-labore (sem provisão), que está somado nos valores acima.{todosMeses.some((m) => m < "2026-03") && ' Em janeiro e fevereiro, quem estava no centro único "ADM" foi distribuído para o núcleo em que está desde março (marcado como "distribuído" na folha).'}</p>
+        <p className="mt-3 text-[12px] leading-snug text-gray-500">Só pessoas CLT. Os prestadores PJ cadastrados pelo DP (aba PJs) aparecem no quadro Prestadores PJ, logo abaixo; no Resultado Operacional esse custo conta uma vez só: fica em Pessoal e a nota dos PJ no Senior sai de Custos. A diretoria recebe pró-labore (sem provisão), que está somado nos valores acima.{todosMeses.some((m) => m < "2026-03") && ' Em janeiro e fevereiro, quem estava no centro único "ADM" foi distribuído para o núcleo em que está desde março (marcado como "distribuído" na folha).'}</p>
       </Cartao>
 
       <PjCartaoGeral meses={mesesJ} centros={pjCentros} cltPorMes={mesesJ.map((m) => totalPorMes.get(m)?.totalComProLabore ?? 0)} rotuloEscopo={rotuloEscopo} onCentro={(c) => mudarUrl({ ccu: c })} />

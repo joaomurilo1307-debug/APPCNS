@@ -15,10 +15,11 @@ import {
   type Insight, type LinhaDoResultado, type Opcoes, type Selo,
 } from "@/lib/resultado/calculo";
 import { montarLinhas, type CentroDaApi } from "@/lib/resultado/montar";
+import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import DetalheDoResultado from "./DetalheDoResultado";
 import { BarrasMensais, corDoResultado, COR, Dispersao, LegendaMensal, LinhaSimples, PonteDoResultado, RankingResultado, type PassoPonte, type PontoMensal } from "./graficos";
 
-type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
+type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
 type DadosCusto = { contratos: ContratoCusto[]; meses: string[]; temCompetencia?: boolean; atualizacao: { ultimaOk: { finalizadoEm: string | null } | null; emCurso: unknown | null } };
 type Carga<T> = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: T };
 
@@ -85,11 +86,13 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   const meses = dados?.meses ?? [];
   const mesParcial = dados?.mesAtual ?? "";
   const hoje = dados?.hoje ?? "";
+  // PJ da sede conta uma vez so': o valor do DP esta em Pessoal e as notas deles no Senior saem daqui de Custos (so' quem tem o acesso ao pessoal recebe `notasPj`)
+  const contratosCusto = useMemo(() => (dadosCusto ? descontarNotasPj(dadosCusto.contratos, dados?.notasPj ?? []) : []), [dadosCusto, dados]);
   const todasLinhas = useMemo(() => {
     if (!dados || !dadosCusto) return [];
-    const linhas = montarLinhas(dados.centros, dadosCusto.contratos, dados.meses, { base, tipo });
+    const linhas = montarLinhas(dados.centros, contratosCusto, dados.meses, { base, tipo });
     return juntar ? juntarCentros(linhas) : linhas;
-  }, [dados, dadosCusto, base, tipo, juntar]);
+  }, [dados, dadosCusto, contratosCusto, base, tipo, juntar]);
 
   // periodo: padrao = de janeiro ao ultimo mes FECHADO (e, com pessoal, ate onde a folha esta carregada)
   const ultimoFechado = meses.length ? (meses[meses.length - 1] === mesParcial && meses.length > 1 ? meses[meses.length - 2] : meses[meses.length - 1]) : "";
@@ -235,7 +238,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={anterior && anterior.receita ? <Variacao v={(r.receita - anterior.receita) / anterior.receita} sufixo="vs. antes" /> : `líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções (impostos)" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe={r.receita ? `${percentual(r.custo / r.receita, 0)} da receita bruta` : "Senior, por " + (base === "competencia" ? "competência" : "pagamento")} />
-        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : "folha CLT, encargos e provisões") : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : "folha CLT, encargos, provisões e PJ da sede") : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
       </section>
 
       {/* ----------------------------------------------------- ponte + leituras */}
@@ -432,8 +435,8 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
         <div className="mt-3 space-y-2 text-[13px] leading-relaxed text-gray-600">
           <p><b className="text-gray-800">Receita bruta</b> = medição faturada em nota fiscal + notas de débito + o que foi medido e ainda está sem nota (a mesma da aba Receita e Medição; vale pelos pedidos do contrato).</p>
           <p><b className="text-gray-800">Retenções</b> = impostos retidos pelo cliente nas notas fiscais (PIS, COFINS, CSLL, IRRF, ISS…): valor bruto da nota menos o líquido. Nota de débito não tem retenção. Só existem para notas já emitidas; o medido sem nota ainda não tem retenção.</p>
-          <p><b className="text-gray-800">Custos</b> = custo realizado do centro de custo no Senior (baixas 90550 e 90558, pela data de pagamento ou pela competência da compra), sem as contas de pessoal e de imposto, como na tela Custo por Centro de Custo.</p>
-          <p><b className="text-gray-800">Custo de pessoal</b> = folha dos CLT (líquido, rescisão, INSS, FGTS, IRRF e provisões; pró-labore da diretoria incluído), pela regra do Rito de Gestão. Só aparece para quem tem o acesso restrito e só nos meses em que a folha está carregada. PJ já está nos custos.</p>
+          <p><b className="text-gray-800">Custos</b> = custo realizado do centro de custo no Senior (baixas 90550 e 90558, pela data de pagamento ou pela competência da compra), sem as contas de pessoal e de imposto, como na tela Custo por Centro de Custo. Para quem tem o acesso ao pessoal, as notas dos PJ da sede (conta Serviços Terceiros PJ) saem daqui nos meses em que o DP lançou o PJ, porque o custo deles entra em Pessoal.</p>
+          <p><b className="text-gray-800">Custo de pessoal</b> = folha dos CLT (líquido, rescisão, INSS, FGTS, IRRF e provisões; pró-labore da diretoria incluído), pela regra do Rito de Gestão, mais os PJ da sede lançados pelo DP (aba PJs), no centro de custo que o DP indicou. Só aparece para quem tem o acesso restrito; a folha CLT só nos meses em que está carregada. Cada PJ conta uma vez só: o valor do DP fica em Pessoal e a nota dele no Senior sai de Custos.</p>
           <p><b className="text-gray-800">Resultado</b> = receita (líquida ou bruta, conforme o filtro) − custos − pessoal. <b className="text-gray-800">Margem</b> = resultado ÷ receita considerada. Na visão Empresa, a <b className="text-gray-800">estrutura administrativa</b> (centros administrativos) é descontada dos contratos.</p>
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><b>Diferença para o Rito de Gestão:</b> o Rito calcula a receita líquida descontando uma alíquota de imposto sobre <i>todo</i> o faturamento (no CT 3748 o líquido do Rito é 77,85% do bruto em todos os meses), e não só as retenções das notas. Por isso o resultado desta tela é maior que a “margem real” do Rito. Para ver o resultado sem desconto algum de imposto, use <b>Receita: Bruta</b>; para chegar ao número do Rito, falta definir com o financeiro qual alíquota entra aqui.</p>
           <p><b className="text-gray-800">O que não entra:</b> impostos que a empresa paga por conta própria (fora das retenções), receita de períodos anteriores a {mesLongo(meses[0] ?? "")}, e qualquer lançamento ainda não feito no Senior. O resultado é a visão de gestão do sistema, não a contabilidade.</p>

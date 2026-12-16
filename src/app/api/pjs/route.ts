@@ -6,26 +6,27 @@ import { logAudit } from "@/lib/auditLog";
 import { negarSemEdicao, negarSemModulo, podeEditarModulo } from "@/lib/acesso/servidor";
 import { NUCLEOS_ADM, nomeDoCentro } from "@/lib/custoPessoal/escopo";
 import { validarEntradaPj } from "@/lib/pjs/pjs";
-import { dataDoMes, paraTela } from "@/lib/pjs/tela";
+import { dataDoMes, paraTela, paraTelaPessoa } from "@/lib/pjs/tela";
 
-// Aba PJs (so' o DP, modulo exclusivo "pjs_cadastro"): os prestadores PJ por mes. GET devolve todos os lancamentos e os centros de custo para escolher;
-// POST inclui um lancamento. Corrigir e remover: /api/pjs/[id]. Copiar o mes anterior: /api/pjs/copiar. A auditoria guarda quem mexeu e em que campo, sem nomes nem valores.
+// Aba PJs (so' o DP, modulo exclusivo "pjs_cadastro"): os prestadores PJ por mes. GET devolve todos os lancamentos, as pessoas definidas (com o fornecedor no Senior) e os centros de custo para escolher;
+// POST inclui um lancamento. Corrigir e remover: /api/pjs/[id]. Copiar o mes anterior: /api/pjs/copiar. Pessoas definidas: /api/pjs/pessoas. A auditoria guarda quem mexeu e em que campo, sem nomes nem valores.
 export async function GET() {
   const session = await getServerSession(authOptions);
   const usuario = session?.user as any;
   const negado = await negarSemModulo(usuario, "pjs_cadastro");
   if (negado) return negado;
 
-  const [linhas, nomes] = await Promise.all([
+  const [linhas, nomes, pessoas] = await Promise.all([
     prisma.pjCustoMes.findMany({ orderBy: [{ competencia: "asc" }, { codccu: "asc" }, { pessoa: "asc" }] }),
     prisma.custoPessoalMes.findMany({ distinct: ["codccu"], select: { codccu: true, nomeCentro: true } }),
+    prisma.pjPessoa.findMany({ orderBy: { nome: "asc" } }),
   ]);
   const nomeDoSenior = new Map(nomes.map((n) => [n.codccu, n.nomeCentro]));
   const codigos = new Set([...NUCLEOS_ADM.map((n) => n.codccu), ...nomes.map((n) => n.codccu), ...linhas.map((l) => l.codccu)]);
   const centros = [...codigos]
     .map((codccu) => ({ codccu, nome: nomeDoCentro(codccu, nomeDoSenior.get(codccu)) }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  return NextResponse.json({ editar: await podeEditarModulo(usuario, "pjs_cadastro"), centros, linhas: linhas.map((l) => paraTela(l)) });
+  return NextResponse.json({ editar: await podeEditarModulo(usuario, "pjs_cadastro"), centros, linhas: linhas.map((l) => paraTela(l)), pessoas: pessoas.map((p) => paraTelaPessoa(p)) });
 }
 
 export async function POST(req: Request) {

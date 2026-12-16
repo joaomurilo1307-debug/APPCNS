@@ -11,10 +11,14 @@ import { nomesDosCentros } from "@/lib/contratos/aoVivoServidor";
 import { somaMes } from "@/lib/medicao/competencia";
 import type { DocConc } from "@/lib/medicao/conciliacao";
 import { alinharAosMeses, receitaPorCentro } from "@/lib/resultado/receitaPorCentro";
+import type { AjusteNotaPj } from "@/lib/pjs/mesclar";
+import { ajustesDeNotasPj } from "@/lib/pjs/mesclarServidor";
 
 // Resultado operacional: o que e' do lado da RECEITA e do PESSOAL de cada centro de custo (o custo vem da tela de custos, que o navegador junta). So' dados locais:
 // abrir a tela nunca consulta o Senior. Cada pessoa ve os centros que ja pode ver nas telas de receita e custo (mesmo escopo e mesmo filtro de area do topo).
 // O custo de pessoal e' dado de remuneracao: so' vem para quem tem o modulo restrito "custo_pessoal"; sem ele `pessoal` vai null e o resultado e' "antes do pessoal".
+// PJ da sede (aba PJs do DP): conta UMA vez. O valor do DP entra em `pessoal`, no centro de custo que o DP indicou, e `notasPj` traz o que o navegador tira de Custos
+// (as notas desses PJ no Senior, conta Servicos Terceiros PJ) nos meses lancados pelo DP. So' vai para quem tem o modulo "custo_pessoal"; para os demais nada muda.
 
 const MES_ISO = (m: string) => `${m}-01T00:00:00.000Z`;
 
@@ -66,6 +70,7 @@ export async function GET() {
   const pessoal = new Map<string, number[]>();
   let mesesComFolha: string[] = [];
   let pessoalAtualizadoEm: string | null = null;
+  let notasPj: AjusteNotaPj[] = [];
   if (podePessoal) {
     const grupos = await prisma.custoPessoalMes.groupBy({ by: ["codccu", "competencia"], _sum: { total: true, proLabore: true } });
     const comFolha = new Set<string>();
@@ -83,6 +88,22 @@ export async function GET() {
     mesesComFolha = meses.filter((m) => comFolha.has(m));
     const ult = await prisma.custoPessoalMes.aggregate({ _max: { atualizadoEm: true } });
     pessoalAtualizadoEm = ult._max.atualizadoEm?.toISOString() ?? null;
+
+    // PJ da sede: o valor lancado pelo DP entra em pessoal, no centro que o DP indicou (os meses com folha CLT seguem sendo so' os da folha)
+    const pjLinhas = await prisma.pjCustoMes.findMany({ select: { competencia: true, codccu: true, valor: true } }).catch((): { competencia: Date; codccu: string; valor: number }[] => []);
+    for (const l of pjLinhas) {
+      const i = meses.indexOf(l.competencia.toISOString().slice(0, 7));
+      if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
+      const serie = pessoal.get(l.codccu) ?? meses.map(() => 0);
+      serie[i] = Math.round(((serie[i] ?? 0) + l.valor) * 100) / 100;
+      pessoal.set(l.codccu, serie);
+    }
+    // ...e as notas desses PJ no Senior saem de Custos (o navegador aplica), para o mesmo gasto nao contar duas vezes
+    try {
+      notasPj = (await ajustesDeNotasPj(prisma)).ajustes.filter((a) => podeVerCcu(visao, a.codccu));
+    } catch (e) {
+      console.error("[resultado-operacional] mescla do PJ da sede falhou:", e instanceof Error ? e.message : e);
+    }
   }
 
   // fichas dos centros: todos os que a pessoa ve e tem receita, folha ou ficha
@@ -115,7 +136,7 @@ export async function GET() {
 
   const resumo = (ultima?.resumo ?? {}) as { faturamentoErro?: string | null };
   return NextResponse.json(
-    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
+    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, notasPj, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
