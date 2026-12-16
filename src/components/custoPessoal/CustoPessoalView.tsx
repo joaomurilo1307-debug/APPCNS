@@ -15,14 +15,16 @@ import BotaoExcel from "@/components/BotaoExcel";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { COMPONENTES, GRUPOS_COMPONENTE, totalDoGrupo, type GrupoComponente } from "@/lib/custoPessoal/componentes";
 import { mesesDasLinhas, mesesDoPeriodo, porCentroEMes, porMes, totalDoPeriodo, type Celula, type LinhaCentroMes } from "@/lib/custoPessoal/agregar";
-import { GRUPOS_CENTRO, nomeDoCentro, type GrupoCentro } from "@/lib/custoPessoal/escopo";
+import { GRUPOS_CENTRO, grupoDoCentro, nomeDoCentro, type GrupoCentro } from "@/lib/custoPessoal/escopo";
 import { nomeBonito } from "@/lib/custoPessoal/formato";
 import GraficoEmpilhado, { LegendaEmpilhado, type PontoEmpilhado } from "./GraficoEmpilhado";
 import FolhaDoCentro, { type PessoaDaFolha } from "./FolhaDoCentro";
+import { pjDeLinhas, type LinhaPjCentroMes } from "@/lib/pjs/pjs";
+import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
 
 type CentroDaTela = { codccu: string; nome: string; grupo: GrupoCentro };
 type Fechamento = { mes: string; fechadoEm: string; linhas: number; total: number };
-type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: Fechamento[]; atualizadoEm: string | null };
+type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: Fechamento[]; atualizadoEm: string | null; pj?: LinhaPjCentroMes[] };
 
 const pontoDe = (mes: string, c: Celula | undefined): PontoEmpilhado => ({ mes, folha: c ? totalDoGrupo(c, "folha") : 0, provisoes: c ? totalDoGrupo(c, "provisoes") : 0, prolabore: c ? totalDoGrupo(c, "prolabore") : 0 });
 const curto = (v: number) => (v ? moedaCompacta(v).replace("R$ ", "") : "–");
@@ -94,6 +96,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
   const todosMeses = useMemo(() => mesesDasLinhas(dados?.linhas ?? []), [dados]);
   const mapa = useMemo(() => porCentroEMes(dados?.linhas ?? []), [dados]);
   const centroPorCodigo = useMemo(() => new Map((dados?.centros ?? []).map((c) => [c.codccu, c])), [dados]);
+  const pjMapa = useMemo(() => pjDeLinhas(dados?.pj ?? []), [dados]);
 
   // Embutido na aba do contrato, quem nao tem o modulo exclusivo ve so' o aviso (a pagina inteira ja redireciona).
   if (semAcesso) return ccuFixo ? <Cartao titulo="Custo de pessoal"><p className="rounded-xl border border-dashed border-gray-200 px-5 py-8 text-center text-sm text-gray-500">O custo de pessoal é dado de remuneração e está liberado só para quem recebeu esse acesso.</p></Cartao> : <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">Você não tem acesso ao custo de pessoal.</div>;
@@ -123,6 +126,8 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
     const tot = totalDoPeriodo(celulas);
     const mesFolha = valido(params.get("mes")) && mesesJ.includes(params.get("mes")!) ? params.get("mes")! : comDados[comDados.length - 1] ?? mesesJ[mesesJ.length - 1];
     const celMes = mapa.get(ccu)?.get(mesFolha);
+    const pjCelulas = mesesJ.map((m) => pjMapa.get(ccu)?.get(m));
+    const pjCartao = <PjCartaoDoCentro ccu={ccu} meses={mesesJ} mesFolha={mesFolha} pj={pjCelulas} clt={celulas.map((c) => c?.totalComProLabore ?? 0)} onMes={(m) => mudarUrl({ mes: m })} />;
     const temProLabore = tot.proLabore > 0;
     const base = temProLabore ? tot.totalComProLabore : tot.total;
     const pct = (v: number) => (base ? percentual(v / base, 1) : "–");
@@ -166,7 +171,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
 
         {comDados.length === 0 ? (
-          <Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas está em <b>Serviços Terceiros PJ</b> no Custo por Centro de Custo.</p></Cartao>
+          <><Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas está em <b>Serviços Terceiros PJ</b> no Custo por Centro de Custo; os PJ cadastrados pelo DP aparecem no quadro Prestadores PJ, abaixo.</p></Cartao>{pjCartao}</>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -235,6 +240,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
               </div>
               <FolhaDoCentro ccu={ccu} mes={mesFolha} />
             </Cartao>
+            {pjCartao}
           </>
         )}
       </div>
@@ -266,6 +272,10 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
   const maxCelula = Math.max(1, ...centros.flatMap((c) => c.celulas.map((x) => x?.totalComProLabore ?? 0)));
   const pontos = mesesJ.map((m) => pontoDe(m, totalPorMes.get(m)));
   const provisoes = geral.provFerias + geral.provTerco + geral.prov13 + geral.provInss + geral.provFgts;
+  const pjCentros = Array.from(pjMapa.entries())
+    .filter(([cod]) => !grupo || (centroPorCodigo.get(cod)?.grupo ?? grupoDoCentro(cod)) === grupo)
+    .map(([cod, porMes]) => ({ codccu: cod, nome: centroPorCodigo.get(cod)?.nome ?? nomeDoCentro(cod), celulas: mesesJ.map((m) => porMes.get(m)) }))
+    .filter((c) => c.celulas.some((x) => (x?.valor ?? 0) > 0));
 
   const abasGeral = () => {
     const rotuloDoGrupo = (g: GrupoCentro) => GRUPOS_CENTRO.find((x) => x.id === g)!.rotulo;
@@ -360,8 +370,10 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[12px] leading-snug text-gray-500">Só pessoas CLT. Prestadores PJ (como o grupo ADM) já estão em Serviços Terceiros PJ no Custo por Centro de Custo e não entram aqui. A diretoria recebe pró-labore (sem provisão), que está somado nos valores acima.{todosMeses.some((m) => m < "2026-03") && ' Em janeiro e fevereiro, quem estava no centro único "ADM" foi distribuído para o núcleo em que está desde março (marcado como "distribuído" na folha).'}</p>
+        <p className="mt-3 text-[12px] leading-snug text-gray-500">Só pessoas CLT. Os prestadores PJ cadastrados pelo DP (aba PJs) aparecem no quadro Prestadores PJ, logo abaixo; o mesmo gasto também está em Serviços Terceiros PJ no Custo por Centro de Custo, então não some os dois. A diretoria recebe pró-labore (sem provisão), que está somado nos valores acima.{todosMeses.some((m) => m < "2026-03") && ' Em janeiro e fevereiro, quem estava no centro único "ADM" foi distribuído para o núcleo em que está desde março (marcado como "distribuído" na folha).'}</p>
       </Cartao>
+
+      <PjCartaoGeral meses={mesesJ} centros={pjCentros} cltPorMes={mesesJ.map((m) => totalPorMes.get(m)?.totalComProLabore ?? 0)} rotuloEscopo={rotuloEscopo} onCentro={(c) => mudarUrl({ ccu: c })} />
 
       {gaveta && (
         <div className="fixed inset-0 z-40 flex justify-end bg-gray-900/35 backdrop-blur-[1.5px]" onClick={() => setGaveta(null)}>
@@ -377,7 +389,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
                 <button type="button" onClick={() => setGaveta(null)} aria-label="Fechar" className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100">✕</button>
               </div>
             </header>
-            <div className="flex-1 overflow-y-auto p-6"><FolhaDoCentro ccu={gaveta.ccu} mes={gaveta.mes} /></div>
+            <div className="flex-1 overflow-y-auto p-6"><FolhaDoCentro ccu={gaveta.ccu} mes={gaveta.mes} /><PjDoMes ccu={gaveta.ccu} mes={gaveta.mes} /></div>
           </aside>
         </div>
       )}

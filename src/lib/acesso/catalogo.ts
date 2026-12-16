@@ -16,7 +16,7 @@ export type GrupoModulo = "gestao" | "financeiro" | "contratos" | "pessoal" | "a
 export type ModuloId =
   | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs"
   | "programacao_pagamento" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
-  | "custo_pessoal"
+  | "custo_pessoal" | "pjs_cadastro"
   | "aprovacoes_oc"
   | "contratos" | "custos" | "medicao" | "previsao" | "p0"
   | "usuarios" | "usuarios_senior";
@@ -65,6 +65,7 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "notas_fiscais", href: "/notas-fiscais", label: "Notas fiscais recebidas", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Notas contra o CNPJ da empresa" },
   { id: "contestacoes_custo", href: "/aprovacoes", label: "Aprovar contestações de custo", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Recebe e decide as contestações de custo feitas na tela Ao vivo" },
   { id: "custo_pessoal", href: "/custo-pessoal", label: "Custo de pessoal", grupo: "pessoal", restrito: true, exclusivo: true, padraoPapeis: [], descricao: "Folha, encargos e provisões dos CLT por centro de custo (por enquanto só os núcleos ADM). Dado de remuneração: só DP, direção e administradores" },
+  { id: "pjs_cadastro", href: "/pjs", label: "PJs (cadastro do DP)", grupo: "pessoal", restrito: true, exclusivo: true, padraoPapeis: [], descricao: "Prestadores PJ por mês (pessoa, fornecedor, valor e centro de custo). O custo cai no centro indicado e aparece em Custo de pessoal. Dado de remuneração: só o DP" },
   { id: "aprovacoes_oc_todas", href: "/aprovacoes/senior", label: "Aprovações de OC: ver todas", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Sem isto, a pessoa vê só as OCs em que está envolvida" },
   // ---- aprovacoes de OC (cada um ve as suas; liberada pessoa a pessoa, por enquanto so' para poucos) e contratos (seguem o papel)
   { id: "aprovacoes_oc", href: "/aprovacoes/senior", label: "Aprovações de OC", grupo: "contratos", restrito: true, padraoPapeis: [], descricao: "As OCs do Senior em que a pessoa está envolvida (precisa do vínculo com o usuário do Senior)" },
