@@ -9,7 +9,7 @@ Em 27/10/2026 a tela era só dos 15 núcleos ADM; em 28/10/2026 o João pediu to
 `líquido da folha (rubricas 3065 + 2454) + rescisão paga pelo ERP (conta 80) + INSS (2000) + FGTS (2500) + IRRF (2004) + as provisões do mês (férias, 1/3 de férias, 13º, INSS e FGTS sobre a provisão)`.
 A provisão já embute o encargo patronal: não se soma FGTS/INSS avulso por cima. Código: `src/lib/custoPessoal/componentes.ts`.
 
-- **Só CLT** (tipo de colaborador 1 no HCM). Prestadores PJ (tipo 2, como o grupo "ADM", CCU 260) já estão em Serviços Terceiros PJ no Custo por Centro de Custo; somar de novo duplicaria.
+- **Só CLT** (tipo de colaborador 1 no HCM). Prestadores PJ (tipo 2, como o grupo "ADM", CCU 260) não vêm da folha: são lançados pelo DP na aba **PJs** e aparecem no quadro "Prestadores PJ" (ver `docs/pjs.md`). No Resultado Operacional entram em Pessoal e a nota deles no Senior (conta Serviços Terceiros PJ) sai de Custos, para contar uma vez só.
 - **Diretoria (CCU 390):** os 3 são CLT no Senior mas recebem **pró-labore** (rubrica 1600), sem provisão. O pró-labore aparece à parte e **fora** da "regra do Rito"; o total mostrado na visão geral inclui o pró-labore.
 - **Outubro/2026:** só entra quando a folha de outubro estiver calculada no Senior (o cálculo 478 tinha 5 pessoas). O cálculo 476 (diferença de férias, sem líquido) não é somado, como no Rito.
 - **Códigos de CC:** HCM e ERP diferem em alguns centros (ADM MARKETING é o **21 no HCM e o 17 no sistema**; o 17 do HCM é um contrato). O `codccu` do banco é sempre o do **sistema**; `ccuHcm` guarda o da folha. O casamento é pelo nome do centro e, quando o nome difere, pelo mapa manual `scratchpad/custo_pessoal_mapa_ccu.py` (só quem tem o mesmo número de contrato no nome; o resto fica com o código do HCM).

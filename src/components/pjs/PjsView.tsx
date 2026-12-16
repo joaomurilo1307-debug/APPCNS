@@ -9,13 +9,16 @@ import BotaoExcel from "@/components/BotaoExcel";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { mesCurto, mesLongo, moeda, moedaSemSimbolo } from "@/lib/custos/formato";
 import { lerValorPj, mesAnteriorPj, type LinhaPjTela } from "@/lib/pjs/pjs";
+import { chavePessoa, type PessoaPjTela } from "@/lib/pjs/mesclar";
 
 type Centro = { codccu: string; nome: string };
-type Dados = { editar: boolean; centros: Centro[]; linhas: LinhaPjTela[] };
+type Dados = { editar: boolean; centros: Centro[]; linhas: LinhaPjTela[]; pessoas?: PessoaPjTela[] };
 type Form = { id: string | null; pessoa: string; fornecedor: string; centro: string; valor: string; referencia: string; semNota: boolean };
+type FormPessoa = { nome: string; razaoSocial: string; codFors: string; ativo: boolean };
 type Aviso = { tipo: "ok" | "erro"; texto: string };
 
 const FORM_VAZIO: Form = { id: null, pessoa: "", fornecedor: "", centro: "", valor: "", referencia: "", semNota: false };
+const FORM_PESSOA_VAZIO: FormPessoa = { nome: "", razaoSocial: "", codFors: "", ativo: true };
 const mesAtual = () => new Date().toISOString().slice(0, 7);
 const campo = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[14px] focus:border-brand focus:outline-none";
 const rotuloCampo = "mb-1 block text-[11.5px] font-semibold uppercase tracking-wide text-gray-500";
@@ -37,6 +40,7 @@ export default function PjsView() {
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [removendo, setRemovendo] = useState<string | null>(null);
+  const [formPessoa, setFormPessoa] = useState<FormPessoa>(FORM_PESSOA_VAZIO);
 
   const carregar = useCallback(async () => {
     try {
@@ -60,6 +64,8 @@ export default function PjsView() {
 
   const nomeCentro = useMemo(() => new Map((dados?.centros ?? []).map((c) => [c.codccu, c.nome])), [dados]);
   const nomeDe = useCallback((ccu: string) => nomeCentro.get(ccu) ?? `Centro de custo ${ccu}`, [nomeCentro]);
+  // pessoas ligadas a um fornecedor do Senior (e' a ligacao que faz a nota sair de Custos no Resultado Operacional)
+  const ligadas = useMemo(() => new Set((dados?.pessoas ?? []).filter((p) => p.ativo && p.codFors.length > 0).map((p) => chavePessoa(p.nome))), [dados]);
   const linhasDoMes = useMemo(
     () => (dados?.linhas ?? []).filter((l) => l.mes === mes).sort((a, b) => nomeDe(a.codccu).localeCompare(nomeDe(b.codccu), "pt-BR") || a.pessoa.localeCompare(b.pessoa, "pt-BR")),
     [dados, mes, nomeDe],
@@ -84,6 +90,10 @@ export default function PjsView() {
   const pessoas = new Set(linhasDoMes.map((l) => l.pessoa.toLowerCase())).size;
   const mesAnterior = mesAnteriorPj(mes);
   const podeCopiar = editavel && linhasDoMes.length === 0 && dados.linhas.some((l) => l.mes === mesAnterior);
+  const pessoasDef = dados.pessoas ?? [];
+  const nomesDasLinhas = Array.from(new Set(dados.linhas.map((l) => l.pessoa))).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  // quem tem lancamento neste mes, emite nota (nao e' "sem nota fiscal") e ainda nao esta ligado a um fornecedor do Senior
+  const semLigacao = Array.from(new Map(linhasDoMes.filter((l) => !l.semNota && !ligadas.has(chavePessoa(l.pessoa))).map((l) => [chavePessoa(l.pessoa), l.pessoa] as [string, string])).values());
 
   const trocarMes = (m: string) => {
     setMes(m);
@@ -146,6 +156,26 @@ export default function PjsView() {
     }
   };
 
+  const salvarPessoa = async () => {
+    setSalvando(true);
+    setAviso(null);
+    try {
+      const { ok, j } = await chamar("/api/pjs/pessoas", "POST", { nome: formPessoa.nome, razaoSocial: formPessoa.razaoSocial, codFors: formPessoa.codFors, ativo: formPessoa.ativo });
+      if (!ok) return setAviso({ tipo: "erro", texto: j.error || "Não foi possível salvar a pessoa." });
+      setAviso({ tipo: "ok", texto: "Pessoa salva." });
+      setFormPessoa(FORM_PESSOA_VAZIO);
+      await carregar();
+    } catch {
+      setAviso({ tipo: "erro", texto: "Não foi possível salvar a pessoa." });
+    } finally {
+      setSalvando(false);
+    }
+  };
+  const corrigirPessoa = (p: PessoaPjTela) => {
+    setFormPessoa({ nome: p.nome, razaoSocial: p.razaoSocial ?? "", codFors: p.codFors.join(", "), ativo: p.ativo });
+    setAviso(null);
+  };
+
   const gerarExcel = () => [
     abaDeLinhas(
       `PJs ${mes}`,
@@ -164,7 +194,7 @@ export default function PjsView() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-gray-900">PJs · custo de pessoal dos prestadores</h1>
-          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Nome da pessoa, fornecedor, valor do mês e centro de custo. O valor cai no centro de custo indicado e aparece em <b>Custo de pessoal</b>. Não entra no Ao vivo nem no Custo por Centro de Custo. Os dados são digitados pelo DP e podem mudar de um mês para o outro.</p>
+          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Nome da pessoa, fornecedor, valor do mês e centro de custo. O valor cai no centro de custo indicado e aparece em <b>Custo de pessoal</b>. Não entra no Ao vivo nem no Custo por Centro de Custo. No Resultado Operacional o custo conta uma vez só: aqui, em Pessoal; a nota da pessoa no Senior sai de Custos. Os dados são digitados pelo DP e podem mudar de um mês para o outro.</p>
         </div>
         <BotaoExcel arquivo={`pjs-${mes}`} gerar={gerarExcel} desabilitado={linhasDoMes.length === 0} />
       </header>
@@ -249,7 +279,10 @@ export default function PjsView() {
               )}
               {linhasDoMes.map((l) => (
                 <tr key={l.id} className={`border-t border-gray-100 ${form.id === l.id ? "bg-teal-50/60" : ""}`}>
-                  <td className="px-3 py-2 font-medium text-gray-900">{l.pessoa}</td>
+                  <td className="px-3 py-2 font-medium text-gray-900">
+                    {l.pessoa}
+                    {!l.semNota && !ligadas.has(chavePessoa(l.pessoa)) && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-normal text-amber-800" title="Sem fornecedor do Senior ligado: a nota desta pessoa pode contar de novo no Resultado Operacional">sem fornecedor ligado</span>}
+                  </td>
                   <td className="px-3 py-2 text-gray-600">{l.fornecedor ?? "–"}</td>
                   <td className="px-3 py-2 text-gray-700">{nomeDe(l.codccu)} <span className="text-[11px] text-gray-400">CCU {l.codccu}</span></td>
                   <td className="px-3 py-2 text-gray-600">
@@ -300,7 +333,75 @@ export default function PjsView() {
         </Cartao>
       )}
 
-      <p className="text-[12px] leading-snug text-gray-500">O mesmo gasto também aparece em Serviços Terceiros PJ no Custo por Centro de Custo (contas do Senior): não some os dois. Cada alteração fica na auditoria (quem, quando e o campo), sem nomes nem valores.</p>
+      <Cartao titulo="Pessoas e fornecedor no Senior" subtitulo="Liga cada prestador ao código do fornecedor dele no Senior (em geral o nome da empresa, não o da pessoa). Com a ligação, a nota dele sai de Custos no Resultado Operacional e o custo conta uma vez só, aqui em Pessoal.">
+        {semLigacao.length > 0 && (
+          <div role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
+            {semLigacao.length === 1 ? "1 pessoa deste mês emite nota e ainda não tem fornecedor ligado" : `${semLigacao.length} pessoas deste mês emitem nota e ainda não têm fornecedor ligado`}: {semLigacao.join(", ")}. Enquanto não ligar, a nota {semLigacao.length === 1 ? "dela" : "delas"} no Senior continua em Custos e pode contar de novo no Resultado.
+          </div>
+        )}
+        <div className="overflow-x-auto rounded-xl border border-gray-100">
+          <table className="w-full min-w-[640px] text-[13px]">
+            <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-3 py-2 text-left">Pessoa</th>
+                <th className="px-3 py-2 text-left">Razão social</th>
+                <th className="px-3 py-2 text-left">Código no Senior</th>
+                <th className="px-3 py-2 text-left">Situação</th>
+                {editavel && <th className="px-3 py-2 text-right">Ações</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {pessoasDef.length === 0 && (
+                <tr><td colSpan={editavel ? 5 : 4} className="px-3 py-6 text-center text-sm text-gray-500">Nenhuma pessoa definida ainda.</td></tr>
+              )}
+              {pessoasDef.map((p) => (
+                <tr key={p.id} className="border-t border-gray-100">
+                  <td className="px-3 py-2 font-medium text-gray-900">{p.nome}</td>
+                  <td className="px-3 py-2 text-gray-600">{p.razaoSocial ?? "–"}</td>
+                  <td className="px-3 py-2 tabular-nums text-gray-700">{p.codFors.length > 0 ? p.codFors.join(", ") : "–"}</td>
+                  <td className="px-3 py-2">
+                    {!p.ativo ? <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500">inativa</span> : p.codFors.length > 0 ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">ligada ao Senior</span> : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">sem fornecedor</span>}
+                  </td>
+                  {editavel && (
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <button type="button" onClick={() => corrigirPessoa(p)} disabled={salvando} className="text-[13px] font-medium text-brand hover:underline disabled:opacity-50">Corrigir</button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {editavel && (
+          <form onSubmit={(e) => { e.preventDefault(); salvarPessoa(); }} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-6">
+            <div className="md:col-span-2">
+              <label htmlFor="pj-pessoa-nome" className={rotuloCampo}>Pessoa</label>
+              <input id="pj-pessoa-nome" className={campo} list="pj-nomes" value={formPessoa.nome} maxLength={120} onChange={(e) => setFormPessoa({ ...formPessoa, nome: e.target.value })} />
+              <datalist id="pj-nomes">
+                {nomesDasLinhas.map((n) => <option key={n} value={n} />)}
+              </datalist>
+            </div>
+            <div className="md:col-span-2">
+              <label htmlFor="pj-pessoa-razao" className={rotuloCampo}>Razão social (como está no Senior)</label>
+              <input id="pj-pessoa-razao" className={campo} value={formPessoa.razaoSocial} maxLength={160} onChange={(e) => setFormPessoa({ ...formPessoa, razaoSocial: e.target.value })} />
+            </div>
+            <div className="md:col-span-2">
+              <label htmlFor="pj-pessoa-cod" className={rotuloCampo}>Código(s) do fornecedor no Senior</label>
+              <input id="pj-pessoa-cod" className={campo} inputMode="numeric" placeholder="ex.: 625473 (mais de um: separe por vírgula)" value={formPessoa.codFors} onChange={(e) => setFormPessoa({ ...formPessoa, codFors: e.target.value })} />
+            </div>
+            <label className="flex items-end gap-2 pb-2 text-[13.5px] text-gray-700 md:col-span-3">
+              <input type="checkbox" checked={formPessoa.ativo} onChange={(e) => setFormPessoa({ ...formPessoa, ativo: e.target.checked })} />
+              Pessoa ativa (desmarque quando o contrato acabar)
+            </label>
+            <div className="flex items-end justify-end gap-2 md:col-span-3">
+              {formPessoa.nome && <button type="button" onClick={() => setFormPessoa(FORM_PESSOA_VAZIO)} className={botaoSecundario}>Limpar</button>}
+              <button type="submit" disabled={salvando} className={botaoPrimario}>{salvando ? "Salvando..." : "Salvar pessoa"}</button>
+            </div>
+          </form>
+        )}
+      </Cartao>
+
+      <p className="text-[12px] leading-snug text-gray-500">A nota desta pessoa também aparece em Serviços Terceiros PJ no Custo por Centro de Custo (contas do Senior). No Resultado Operacional o custo conta uma vez só: aqui, em Pessoal; a nota sai de Custos nos meses lançados e para as pessoas com fornecedor ligado. Cada alteração fica na auditoria (quem, quando e o campo), sem nomes nem valores.</p>
     </div>
   );
 }

@@ -168,7 +168,7 @@ export function PjCartaoGeral({ meses, centros, cltPorMes, rotuloEscopo, onCentr
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-[12px] leading-snug text-gray-500">Clique no centro de custo para ver quem são os PJ. O cadastro é feito pelo DP na aba PJs; sem cadastro no mês, nada aparece aqui.</p>
+      <p className="mt-3 text-[12px] leading-snug text-gray-500">Clique no centro de custo para ver quem são os PJ. O cadastro é feito pelo DP na aba PJs; sem cadastro no mês, nada aparece aqui. O PJ conta aqui, no centro de custo que o DP indicou; no Resultado Operacional a nota dele no Senior sai de Custos, para não contar duas vezes.</p>
     </Cartao>
   );
 }

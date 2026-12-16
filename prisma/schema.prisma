@@ -2408,3 +2408,20 @@ model PjCustoMes {
   @@index([competencia])
   @@index([codccu, competencia])
 }
+
+// Pessoas definidas da aba PJs (16/12/2026, pedido do Joao: "pessoas definidas"): quem e' cada prestador PJ da sede e qual(is) fornecedor(es) ele e' no Senior (E095FOR.CODFOR;
+// o PJ costuma emitir nota no nome da empresa, e nao no dele). E' a ligacao que deixa o custo contar UMA vez: o valor do DP entra em Pessoal e as notas desse fornecedor
+// (conta 84) saem de Custos no Resultado Operacional (lib/pjs/mesclar.ts). `chave` = nome sem acento e em minusculo, o mesmo que casa com PjCustoMes.pessoa.
+// Dado de remuneracao: so' o modulo exclusivo "pjs_cadastro" le e edita. Nenhum nome ou codigo fica no repositorio (publico): os dados vivem so' no banco.
+model PjPessoa {
+  id            String   @id @default(cuid())
+  chave         String   @unique
+  nome          String
+  razaoSocial   String?
+  codFors       String[] // codigos do fornecedor no Senior; uma pessoa pode ter mais de uma empresa
+  ativo         Boolean  @default(true)
+  criadoPor     String?
+  atualizadoPor String?
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+}
