@@ -28,6 +28,8 @@ O Rito (`rito_financeiro.resultado_por_ccu`) calcula **margem real = (faturament
 - Página: módulo `medicao` (layout). API: `medicao` + `custos`, com o mesmo escopo por centro de custo e o mesmo filtro de área do topo das outras telas.
 - **Custo de pessoal** só vai para quem tem o módulo exclusivo `custo_pessoal` (`podePessoal`); sem ele o campo `pessoal` vai `null` e o resultado é "antes do pessoal", com aviso na tela.
 
+- **Pessoal dividido pelo timesheet** (16/12/2026): o custo de quem tem o timesheet aprovado no mês (Vindula) já chega dividido entre os centros dos contratos, pelas horas; a soma continua igual e `rateioTimesheet` diz se há divisão. Ver `docs/timesheet.md`.
+
 ## O que a tela traz
 
 Filtros (período, visão, receita líquida/bruta, custos todos/próprios/reembolsáveis, custo por pagamento/competência, pessoal, 210+230) · indicador principal com comparação com o período anterior · ponte da receita ao resultado · leituras automáticas (prejuízo, concentração, margens, custo sem receita, tendência dos últimos 3 meses, contratos que terminam em 90 dias, medido sem nota) · mês a mês (receita, custos, pessoal, resultado) · margem e resultado acumulado · por área · ranking · receita × margem · mapa de resultado contrato × mês · tabela de todos os contratos (ordenável, com situação relativa à carteira) · gaveta/aba do contrato com ficha, prazo, valor do contrato × receita e tabela mês a mês · Excel.

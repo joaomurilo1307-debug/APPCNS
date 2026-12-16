@@ -19,7 +19,7 @@ import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import DetalheDoResultado from "./DetalheDoResultado";
 import { BarrasMensais, corDoResultado, COR, Dispersao, LegendaMensal, LinhaSimples, PonteDoResultado, RankingResultado, type PassoPonte, type PontoMensal } from "./graficos";
 
-type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
+type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
 type DadosCusto = { contratos: ContratoCusto[]; meses: string[]; temCompetencia?: boolean; atualizacao: { ultimaOk: { finalizadoEm: string | null } | null; emCurso: unknown | null } };
 type Carga<T> = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: T };
 
@@ -238,7 +238,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={anterior && anterior.receita ? <Variacao v={(r.receita - anterior.receita) / anterior.receita} sufixo="vs. antes" /> : `líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções (impostos)" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe={r.receita ? `${percentual(r.custo / r.receita, 0)} da receita bruta` : "Senior, por " + (base === "competencia" ? "competência" : "pagamento")} />
-        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : "folha CLT, encargos, provisões e PJ da sede") : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : `folha CLT, encargos, provisões e PJ da sede${dados.rateioTimesheet?.ativo ? " · dividido pelo timesheet aprovado" : ""}`) : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
       </section>
 
       {/* ----------------------------------------------------- ponte + leituras */}

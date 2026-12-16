@@ -5,11 +5,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { mesLongo, moeda, moedaSemSimbolo } from "@/lib/custos/formato";
 import { COMPONENTES, GRUPOS_COMPONENTE, totalComProLabore, somarComponentes, zerar, type ComponenteId, type Componentes } from "@/lib/custoPessoal/componentes";
-import { nomeBonito, situacaoTexto, tomDaSituacao } from "@/lib/custoPessoal/formato";
+import { nomeBonito, percentualTimesheet, situacaoTexto, tomDaSituacao } from "@/lib/custoPessoal/formato";
 
 export type PessoaDaFolha = {
   mes: string; matricula: string; nome: string; cargo: string | null; situacao: string | null; dataSituacao: string | null; admissao: string | null; origemCc: string | null; salarioBase: number;
   total: number; totalComProLabore: number;
+  /** Parcela (0 a 1) do custo da pessoa que fica neste centro, quando o timesheet aprovado dividiu o custo; null = linha inteira. */
+  pctTimesheet?: number | null;
 } & Componentes;
 
 const CURTO: Record<ComponenteId, string> = { liquido: "Líquido", rescisao: "Rescisão", inss: "INSS", fgts: "FGTS", irrf: "IRRF", provFerias: "Férias", provTerco: "1/3 de férias", prov13: "13º", provInss: "INSS s/ prov.", provFgts: "FGTS s/ prov.", proLabore: "Pró-labore" };
@@ -86,6 +88,7 @@ export default function FolhaDoCentro({ ccu, mes }: { ccu: string; mes: string }
                     {[nomeBonito(p.cargo), `mat. ${p.matricula}`].filter(Boolean).join(" · ")}
                     {sit && <span className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-medium ${SELO[tomDaSituacao(p.situacao)]}`}>{sit}</span>}
                     {p.origemCc && ORIGEM_DO_CENTRO[p.origemCc] && <span title={ORIGEM_DO_CENTRO[p.origemCc].ajuda} className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">{ORIGEM_DO_CENTRO[p.origemCc].rotulo}</span>}
+                    {p.pctTimesheet != null && <span title={`Timesheet aprovado: o custo desta pessoa no mês é dividido entre os contratos pelas horas lançadas. Aqui ficam ${percentualTimesheet(p.pctTimesheet)} do custo.`} className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">timesheet {percentualTimesheet(p.pctTimesheet)}</span>}
                   </p>
                 </td>
                 {colunas.map((c) => (c.grupo === "prolabore" ? null : <td key={c.id} className={`whitespace-nowrap px-2.5 py-2 text-right tabular-nums ${p[c.id] ? "text-gray-800" : "text-gray-300"} ${c.id === "provFerias" ? "border-l border-gray-100" : ""}`}>{p[c.id] ? moedaSemSimbolo(p[c.id]) : "–"}</td>))}

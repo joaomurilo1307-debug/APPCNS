@@ -2425,3 +2425,44 @@ model PjPessoa {
   criadoEm      DateTime @default(now())
   atualizadoEm  DateTime @updatedAt
 }
+
+// Timesheet (Vindula) para o RATEIO do custo de pessoal (16/12/2026, pedido do Joao): horas lancadas por pessoa, mes e contrato. A carga vem de fora (x-sync-key) e SUBSTITUI os meses enviados.
+// Quem tem o timesheet APROVADO no mes tem o custo dividido entre os centros dos contratos, na proporcao das horas (src/lib/timesheet/rateio.ts). Dado de pessoa: so' o banco guarda
+// (repositorio publico, nenhum nome ou hora fica no codigo). `chave` = nome sem acento e em minusculo (o mesmo que liga com a folha e o PJ).
+model TimesheetHoras {
+  id           String   @id @default(cuid())
+  competencia  DateTime // dia 1 do mes
+  chave        String
+  nome         String
+  contrato     String // nome do contrato no Vindula
+  rateio       String   @default("") // "Rateio" do Vindula, quando preenchido
+  minutos      Int
+  atualizadoEm DateTime @default(now()) @updatedAt
+
+  @@unique([competencia, chave, contrato, rateio])
+  @@index([competencia])
+}
+
+// Situacao do timesheet de cada pessoa em cada mes (Vindula): Aberto, Pendente (aprovacao pendente), Aprovado ou Reprovado. So' "Aprovado" ratea.
+model TimesheetStatus {
+  id           String   @id @default(cuid())
+  competencia  DateTime // dia 1 do mes
+  chave        String
+  nome         String
+  status       String
+  avaliadoPor  String?
+  atualizadoEm DateTime @default(now()) @updatedAt
+
+  @@unique([competencia, chave])
+  @@index([competencia])
+}
+
+// Contrato do Vindula -> centro de custo do sistema. `codccu` vazio = o contrato nao tem centro proprio (ferias, ausencias...): as horas ficam no centro de origem da pessoa.
+// Contrato novo chega sem centro; o mapa e' ajustado por fora (x-sync-key) e nunca e' apagado pela carga de horas.
+model TimesheetContrato {
+  nome         String   @id
+  area         String?
+  ativo        Boolean  @default(true)
+  codccu       String?
+  atualizadoEm DateTime @default(now()) @updatedAt
+}
