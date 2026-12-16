@@ -2388,3 +2388,23 @@ model DespesaRecorrenteAnexo {
 
   @@index([cicloId])
 }
+
+// Prestadores PJ por mes (cadastro do DP, aba PJs). Dado digitado pelo DP: NAO vem do Senior e muda de mes a mes (reajuste, desconto, distrato).
+// O custo do mes cai no centro de custo indicado e aparece em Custo de pessoal. Nao entra no Ao vivo nem no Custo por Centro de Custo. So' o modulo exclusivo "pjs_cadastro" le e edita.
+model PjCustoMes {
+  id            String   @id @default(cuid())
+  competencia   DateTime // dia 1 do mes
+  pessoa        String
+  fornecedor    String?
+  codccu        String // centro de custo no SISTEMA (ERP), codigo numerico
+  valor         Float // custo do mes (Total (R$) / Valor liquido da planilha do DP)
+  referencia    String? // anotacao do DP (Mensalista, reajuste, distrato...)
+  semNota       Boolean  @default(false)
+  criadoPor     String?
+  atualizadoPor String?
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+
+  @@index([competencia])
+  @@index([codccu, competencia])
+}
