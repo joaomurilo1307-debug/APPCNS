@@ -69,6 +69,8 @@ echo "Colocando o time da engenharia no nucleo ADM ENGENHARIA (uma vez por pesso
 npx tsx prisma/seed-nucleo-time.ts || true
 echo "Liberando o acesso ao custo de pessoal (DP e direcao)..."
 npx tsx prisma/seed-acesso-custo-pessoal.ts || true
+echo "Liberando o acesso do Joao ao modulo PJs (cadastro do DP)..."
+npx tsx prisma/seed-acesso-pjs.ts || true
 echo "Conferindo o envio de e-mail das contestacoes de custo..."
 npx tsx prisma/seed-contestacoes-email.ts || true
 
