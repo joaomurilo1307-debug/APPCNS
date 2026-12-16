@@ -13,6 +13,7 @@ import type { DocConc } from "@/lib/medicao/conciliacao";
 import { alinharAosMeses, receitaPorCentro } from "@/lib/resultado/receitaPorCentro";
 import type { AjusteNotaPj } from "@/lib/pjs/mesclar";
 import { ajustesDeNotasPj } from "@/lib/pjs/mesclarServidor";
+import { custoRateado } from "@/lib/timesheet/servidor";
 
 // Resultado operacional: o que e' do lado da RECEITA e do PESSOAL de cada centro de custo (o custo vem da tela de custos, que o navegador junta). So' dados locais:
 // abrir a tela nunca consulta o Senior. Cada pessoa ve os centros que ja pode ver nas telas de receita e custo (mesmo escopo e mesmo filtro de area do topo).
@@ -71,33 +72,37 @@ export async function GET() {
   let mesesComFolha: string[] = [];
   let pessoalAtualizadoEm: string | null = null;
   let notasPj: AjusteNotaPj[] = [];
+  let rateioTimesheet: { ativo: boolean; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] } | null = null;
   if (podePessoal) {
-    const grupos = await prisma.custoPessoalMes.groupBy({ by: ["codccu", "competencia"], _sum: { total: true, proLabore: true } });
+    // folha CLT e PJ ja divididos pelo timesheet aprovado (a soma dos centros e' a mesma de antes; sem timesheet aprovado nada muda)
+    const rateado = await custoRateado(prisma);
+    rateioTimesheet = { ativo: rateado.info.ativo, pessoasRateadas: rateado.info.pessoasRateadas, porMes: rateado.info.porMes };
+    const bruto = new Map<string, number[]>();
+    const somar = (codccu: string, i: number, v: number) => {
+      const serie = bruto.get(codccu) ?? meses.map(() => 0);
+      serie[i] = (serie[i] ?? 0) + v;
+      bruto.set(codccu, serie);
+    };
     const comFolha = new Set<string>();
-    for (const g of grupos) {
-      const mes = g.competencia.toISOString().slice(0, 7);
-      const i = meses.indexOf(mes);
-      if (i < 0 || !podeVerCcu(visao, g.codccu)) continue;
-      comFolha.add(mes);
-      const serie = pessoal.get(g.codccu) ?? meses.map(() => 0);
-      serie[i] = Math.round(((serie[i] ?? 0) + (g._sum.total ?? 0) + (g._sum.proLabore ?? 0)) * 100) / 100;
-      pessoal.set(g.codccu, serie);
+    for (const r of rateado.clt) {
+      const l = r.linha;
+      comFolha.add(l.mes); // meses com folha carregada no banco (qualquer centro), para a tela saber ate onde o custo de pessoal existe
+      const i = meses.indexOf(l.mes);
+      if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
+      somar(l.codccu, i, l.total + l.proLabore);
     }
-    // meses com folha carregada no banco (qualquer centro), para a tela saber ate onde o custo de pessoal existe
-    for (const g of grupos) comFolha.add(g.competencia.toISOString().slice(0, 7));
     mesesComFolha = meses.filter((m) => comFolha.has(m));
     const ult = await prisma.custoPessoalMes.aggregate({ _max: { atualizadoEm: true } });
     pessoalAtualizadoEm = ult._max.atualizadoEm?.toISOString() ?? null;
 
     // PJ da sede: o valor lancado pelo DP entra em pessoal, no centro que o DP indicou (os meses com folha CLT seguem sendo so' os da folha)
-    const pjLinhas = await prisma.pjCustoMes.findMany({ select: { competencia: true, codccu: true, valor: true } }).catch((): { competencia: Date; codccu: string; valor: number }[] => []);
-    for (const l of pjLinhas) {
-      const i = meses.indexOf(l.competencia.toISOString().slice(0, 7));
+    for (const r of rateado.pj) {
+      const l = r.linha;
+      const i = meses.indexOf(l.mes);
       if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
-      const serie = pessoal.get(l.codccu) ?? meses.map(() => 0);
-      serie[i] = Math.round(((serie[i] ?? 0) + l.valor) * 100) / 100;
-      pessoal.set(l.codccu, serie);
+      somar(l.codccu, i, l.valor);
     }
+    for (const [codccu, serie] of bruto) pessoal.set(codccu, serie.map((v) => Math.round(v * 100) / 100));
     // ...e as notas desses PJ no Senior saem de Custos (o navegador aplica), para o mesmo gasto nao contar duas vezes
     try {
       notasPj = (await ajustesDeNotasPj(prisma)).ajustes.filter((a) => podeVerCcu(visao, a.codccu));
@@ -136,7 +141,7 @@ export async function GET() {
 
   const resumo = (ultima?.resumo ?? {}) as { faturamentoErro?: string | null };
   return NextResponse.json(
-    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, notasPj, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
+    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, notasPj, rateioTimesheet, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

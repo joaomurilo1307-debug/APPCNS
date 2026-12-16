@@ -42,6 +42,10 @@ Pedido do João (28/10/2026): os meses para trás ficam como memória e não mud
 
 **Pendente:** agendar isso (hoje roda manual); depende de onde a rotina vai rodar, porque o acesso ao Senior e as chaves estão neste computador.
 
+## Timesheet: o custo da pessoa dividido entre contratos
+
+Quem tem o timesheet **aprovado** no mês (Vindula) tem o custo do mês (folha, provisões e PJ) dividido entre os centros dos contratos em que lançou horas, na proporção das horas; horas em contrato sem centro ficam no centro de origem, e o total da pessoa não muda. A divisão é feita **na leitura** (`src/lib/timesheet/`): as linhas gravadas e os meses fechados não mudam. Detalhes e a rotina mensal em `docs/timesheet.md`.
+
 ## Acesso (dado de remuneração)
 
 Módulo **exclusivo** `custo_pessoal` (grupo próprio "Custo de pessoal" no painel Usuários > Acesso): **nem o ADMIN entra sozinho**; só quem tem a liberação gravada. Nenhum perfil pronto o inclui (nem o "financeiro"). **Decisão do João (28/10/2026): por enquanto só ele e a conta administrativa que ele usa** (`admin@consominas.com.br`; os outros ADMIN, como Gabriel e Renata, ficam de fora). `prisma/seed-acesso-custo-pessoal.ts` libera, no boot, nível VER para a matrícula 2074 e para essa conta (marca `seed.acesso-custo-pessoal.conta.<email>`) e retira (uma vez) as liberações dadas antes a Carolina, André, Elaine, Virginia e Kathleen. As APIs devolvem 403 sem o módulo e a página redireciona para o início; na aba do contrato, quem não tem o módulo vê só o aviso de que o dado é restrito. Cada abertura da folha de um centro (`/api/custo-pessoal/pessoas`) é registrada na auditoria (`custo_pessoal.ver_folha`).

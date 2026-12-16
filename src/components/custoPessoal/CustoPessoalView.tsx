@@ -16,7 +16,7 @@ import { abaDeLinhas } from "@/lib/exportarExcel";
 import { COMPONENTES, GRUPOS_COMPONENTE, totalDoGrupo, type GrupoComponente } from "@/lib/custoPessoal/componentes";
 import { mesesDasLinhas, mesesDoPeriodo, porCentroEMes, porMes, totalDoPeriodo, type Celula, type LinhaCentroMes } from "@/lib/custoPessoal/agregar";
 import { GRUPOS_CENTRO, grupoDoCentro, nomeDoCentro, type GrupoCentro } from "@/lib/custoPessoal/escopo";
-import { nomeBonito } from "@/lib/custoPessoal/formato";
+import { nomeBonito, pessoasTexto } from "@/lib/custoPessoal/formato";
 import GraficoEmpilhado, { LegendaEmpilhado, type PontoEmpilhado } from "./GraficoEmpilhado";
 import FolhaDoCentro, { type PessoaDaFolha } from "./FolhaDoCentro";
 import { pjDeLinhas, type LinhaPjCentroMes } from "@/lib/pjs/pjs";
@@ -24,7 +24,8 @@ import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
 
 type CentroDaTela = { codccu: string; nome: string; grupo: GrupoCentro };
 type Fechamento = { mes: string; fechadoEm: string; linhas: number; total: number };
-type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: Fechamento[]; atualizadoEm: string | null; pj?: LinhaPjCentroMes[] };
+type RateioTimesheet = { ativo: boolean; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] };
+type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: Fechamento[]; atualizadoEm: string | null; pj?: LinhaPjCentroMes[]; rateio?: RateioTimesheet };
 
 const pontoDe = (mes: string, c: Celula | undefined): PontoEmpilhado => ({ mes, folha: c ? totalDoGrupo(c, "folha") : 0, provisoes: c ? totalDoGrupo(c, "provisoes") : 0, prolabore: c ? totalDoGrupo(c, "prolabore") : 0 });
 const curto = (v: number) => (v ? moedaCompacta(v).replace("R$ ", "") : "–");
@@ -177,7 +178,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Kpi rotulo="Custo de pessoal no período" valor={moedaCompacta(base)} detalhe={`${comDados.length} ${comDados.length === 1 ? "mês" : "meses"} com folha`} destaque />
               <Kpi rotulo="Média por mês" valor={moedaCompacta(mediaMes)} detalhe="nos meses com folha" />
-              <Kpi rotulo={`Pessoas em ${mesCurto(mesFolha)}`} valor={String(celMes?.pessoas ?? 0)} detalhe="com folha no mês" />
+              <Kpi rotulo={`Pessoas em ${mesCurto(mesFolha)}`} valor={pessoasTexto(celMes?.pessoas ?? 0)} detalhe={dados.rateio?.ativo ? "com folha no mês (quem divide o custo entre contratos conta a parcela)" : "com folha no mês"} />
               <Kpi rotulo="Provisões" valor={tot.provFerias + tot.provTerco + tot.prov13 + tot.provInss + tot.provFgts ? pct(tot.provFerias + tot.provTerco + tot.prov13 + tot.provInss + tot.provFgts) : "sem provisão"} detalhe="do total vira provisão (férias, 1/3, 13º e encargos)" />
             </div>
 
@@ -296,7 +297,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Custo de pessoal por centro de custo</h1>
-          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Folha, encargos e provisões dos CLT, calculados no Senior pela regra do Rito de Gestão. Clique num valor para ver quem compõe o total, ou no centro de custo para abrir a folha dele.</p>
+          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Folha, encargos e provisões dos CLT, calculados no Senior pela regra do Rito de Gestão. Clique num valor para ver quem compõe o total, ou no centro de custo para abrir a folha dele.{dados.rateio?.ativo && " Quem tem o timesheet aprovado no mês tem o custo dividido entre os contratos pelas horas lançadas; os demais ficam no centro de origem."}</p>
         </div>
         <div className="flex items-center gap-3 text-xs text-gray-500">{atualizado && <span>{atualizado}</span>}<BotaoExcel arquivo={`custo-de-pessoal-${grupo ? grupo.toLowerCase().replace("_", "-") : "todos"}`} gerar={abasGeral} /></div>
       </header>
@@ -318,7 +319,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi rotulo="Custo de pessoal no período" valor={moedaCompacta(base)} detalhe={`${mesesComFolha.length} ${mesesComFolha.length === 1 ? "mês" : "meses"} · ${rotuloEscopo}`} destaque />
         <Kpi rotulo="Média por mês" valor={moedaCompacta(mesesComFolha.length ? base / mesesComFolha.length : 0)} detalhe="nos meses com folha" />
-        <Kpi rotulo={`Pessoas em ${mesCurto(ultimoMes)}`} valor={String(totalPorMes.get(ultimoMes)?.pessoas ?? 0)} detalhe="CLT com folha no mês" />
+        <Kpi rotulo={`Pessoas em ${mesCurto(ultimoMes)}`} valor={pessoasTexto(totalPorMes.get(ultimoMes)?.pessoas ?? 0)} detalhe="CLT com folha no mês" />
         <Kpi rotulo="Provisões" valor={base ? percentual(provisoes / base, 1) : "–"} detalhe="do total vira provisão (férias, 1/3, 13º e encargos)" />
       </div>
 

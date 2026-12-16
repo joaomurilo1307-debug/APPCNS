@@ -7,11 +7,12 @@ import { useEffect, useState } from "react";
 import { Cartao } from "@/components/custos/ui";
 import { mesCurto, mesLongo, moeda, moedaCompacta, moedaSemSimbolo } from "@/lib/custos/formato";
 import type { CelulaPj } from "@/lib/pjs/pjs";
+import { percentualTimesheet } from "@/lib/custoPessoal/formato";
 
 const curto = (v: number) => (v ? moedaCompacta(v).replace("R$ ", "") : "–");
 const soma = (xs: ReadonlyArray<number>) => xs.reduce((s, v) => s + v, 0);
 
-type PjDaFolha = { mes: string; pessoa: string; fornecedor: string | null; referencia: string | null; semNota: boolean; valor: number };
+type PjDaFolha = { mes: string; pessoa: string; fornecedor: string | null; referencia: string | null; semNota: boolean; valor: number; pctTimesheet?: number | null };
 export type CentroPjTela = { codccu: string; nome: string; celulas: (CelulaPj | undefined)[] };
 
 /** Quem sao os PJ de um centro de custo num mes (nao mostra nada quando nao ha PJ cadastrado). */
@@ -54,6 +55,7 @@ export function PjDoMes({ ccu, mes }: { ccu: string; mes: string }) {
                 <td className="px-3 py-2 text-gray-600">
                   {l.referencia ?? "–"}
                   {l.semNota && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500">sem nota fiscal</span>}
+                  {l.pctTimesheet != null && <span title={`Timesheet aprovado: o valor deste PJ no mês é dividido entre os contratos pelas horas lançadas. Aqui ficam ${percentualTimesheet(l.pctTimesheet)} do valor.`} className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">timesheet {percentualTimesheet(l.pctTimesheet)}</span>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-900">{moedaSemSimbolo(l.valor)}</td>
               </tr>
