@@ -9,7 +9,7 @@ import BotaoExcel from "@/components/BotaoExcel";
 import FiltroContratos from "@/components/FiltroContratos";
 import FiltroRateioAdm, { comRateioAdmNaUrl } from "@/components/FiltroRateioAdm";
 import { Cartao, Kpi, Variacao } from "@/components/custos/ui";
-import { gravarSelecao } from "@/lib/areas";
+import { admDeArea, gravarSelecao, repartirAdm } from "@/lib/areas";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { contratosNaBase, type BaseMes, type ContratoCusto, type TipoCusto } from "@/lib/custos/agregacao";
 import { dataHoraCurta, mesCurto, mesLongo, moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
@@ -36,10 +36,10 @@ async function buscar<T>(url: string, falha: string, sinal: AbortSignal): Promis
 
 type Visao = "empresa" | "contratos" | "ENGENHARIA" | "AMBIENTAL";
 const VISOES: { id: Visao; rotulo: string; ajuda: string }[] = [
-  { id: "empresa", rotulo: "Empresa", ajuda: "Contratos mais a estrutura administrativa" },
+  { id: "empresa", rotulo: "Empresa", ajuda: "Contratos, ADM de área e estrutura administrativa" },
   { id: "contratos", rotulo: "Só contratos", ajuda: "Sem a estrutura administrativa" },
-  { id: "ENGENHARIA", rotulo: "Engenharia", ajuda: "Contratos da área de Engenharia" },
-  { id: "AMBIENTAL", rotulo: "Ambiental", ajuda: "Contratos da área Ambiental" },
+  { id: "ENGENHARIA", rotulo: "Engenharia", ajuda: "Contratos da área de Engenharia, com o ADM Engenharia" },
+  { id: "AMBIENTAL", rotulo: "Ambiental", ajuda: "Contratos da área Ambiental, com o ADM Meio Ambiente e o ADM Desenvolvimento Humano e Social" },
 ];
 
 const SELO_ESTILO: Record<Selo, string> = {
@@ -128,13 +128,17 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   const selecionado = !ccuFixo ? todasLinhas.find((l) => l.codccu === params.get("ccu")) ?? null : null;
 
   const contratos = useMemo(() => todasLinhas.filter((l) => l.tipo === "CONTRATO" && (visao === "ENGENHARIA" || visao === "AMBIENTAL" ? l.area === visao : true) && (!cliente || l.cliente === cliente)), [todasLinhas, visao, cliente]);
-  const estrutura = useMemo(() => (visao === "empresa" && !cliente ? todasLinhas.filter((l) => l.tipo === "ADMINISTRATIVO") : []), [todasLinhas, visao, cliente]);
-  const escopoLinhas = useMemo(() => (ccuFixo ? (centroUnico ? [centroUnico] : []) : [...contratos, ...estrutura]), [ccuFixo, centroUnico, contratos, estrutura]);
+  // ADM de area (17/12/2026): ADM Engenharia, ADM Meio Ambiente e ADM Desenvolvimento Humano e Social pertencem a uma area; so' os demais ADM sao a estrutura da empresa
+  const adm = useMemo(() => repartirAdm(todasLinhas, visao, !!cliente), [todasLinhas, visao, cliente]);
+  const estrutura = adm.estrutura;
+  const admArea = adm.admArea;
+  const escopoLinhas = useMemo(() => (ccuFixo ? (centroUnico ? [centroUnico] : []) : [...contratos, ...estrutura, ...admArea]), [ccuFixo, centroUnico, contratos, estrutura, admArea]);
   const linhasSelecionado = useMemo(() => (selecionado ? [selecionado] : []), [selecionado]);
 
   const r = useMemo(() => resumir(escopoLinhas, idx, opcoes), [escopoLinhas, idx, opcoes]);
   const rContratos = useMemo(() => resumir(ccuFixo ? escopoLinhas : contratos, idx, opcoes), [ccuFixo, escopoLinhas, contratos, idx, opcoes]);
   const rEstrutura = useMemo(() => resumir(estrutura, idx, opcoes), [estrutura, idx, opcoes]);
+  const rAdmArea = useMemo(() => resumir(admArea, idx, opcoes), [admArea, idx, opcoes]);
   const anterior = useMemo(() => {
     const n = idx.length;
     if (!n || idx[0] - n < 0) return null;
@@ -195,6 +199,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   passos.push({ rotulo: "Custos", valor: centavos(custosContratos - impostosContratos), tipo: "menos", cor: COR.custo, dica: temImpostos ? "fornecedores e operação, sem os impostos da empresa" : undefined });
   if (temImpostos) passos.push({ rotulo: "Impostos", valor: impostosContratos, tipo: "menos", cor: COR_IMPOSTO, dica: "PIS, COFINS e outros impostos que a empresa paga, na parte que cabe a estes contratos" });
   if (comPessoal) passos.push({ rotulo: "Pessoal", valor: ccuFixo ? r.pessoal : rContratos.pessoal, tipo: "menos", cor: COR.pessoal });
+  if (!ccuFixo && (rAdmArea.custo + rAdmArea.pessoal) > 0) passos.push({ rotulo: visao === "empresa" ? "ADM de área" : "ADM da área", valor: rAdmArea.custo + rAdmArea.pessoal, tipo: "menos", cor: "#8e7bdc", dica: "ADM Engenharia, ADM Meio Ambiente e ADM Desenvolvimento Humano e Social: custos e pessoal" });
   if (visao === "empresa" && !ccuFixo && (rEstrutura.custo + rEstrutura.pessoal) > 0) passos.push({ rotulo: "Estrutura ADM", valor: rEstrutura.custo + rEstrutura.pessoal, tipo: "menos", cor: "#6b4fd0", dica: "centros administrativos: custos e pessoal" });
   passos.push({ rotulo: resultadoDaEmpresa ? "Resultado da empresa" : recorteEscolhido ? "Resultado dos escolhidos" : "Resultado", valor: r.resultado, tipo: "total", cor: r.resultado < 0 ? COR.negativo : "#1f2937" });
 
@@ -284,7 +289,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={anterior && anterior.receita ? <Variacao v={(r.receita - anterior.receita) / anterior.receita} sufixo="vs. antes" /> : `líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções (impostos)" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe={r.receita ? `${percentual(r.custo / r.receita, 0)} da receita bruta${Math.abs(somaInformativa(escopoLinhas, idx, "impostos")) >= 0.005 ? ` · inclui ${moedaCompacta(somaInformativa(escopoLinhas, idx, "impostos"))} de impostos da empresa` : ""}` : "Senior, por " + (base === "competencia" ? "competência" : "pagamento")} />
-        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : `folha CLT, encargos, provisões e PJ da sede${dados.rateioTimesheet?.ativo ? " · dividido pelo timesheet aprovado" : ""}${dados.rateioAdm?.ativo && rateioAdmNos ? " · núcleos ADM divididos entre os contratos" : ""}`) : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}${(rAdmArea.custo + rAdmArea.pessoal) > 0 ? ` · ADM de área: ${moedaCompacta(rAdmArea.custo + rAdmArea.pessoal)}` : ""}` : `folha CLT, encargos, provisões e PJ da sede${dados.rateioTimesheet?.ativo ? " · dividido pelo timesheet aprovado" : ""}${dados.rateioAdm?.ativo && rateioAdmNos ? " · núcleos ADM divididos entre os contratos" : ""}`) : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
       </section>
 
       {/* ----------------------------------------------------- ponte + leituras */}
@@ -327,12 +332,15 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {grupos.map((g) => {
               const rg = resumir(g.linhas, idx, opcoes);
+              const ra = resumir(admArea.filter((l) => admDeArea(l.codccu) === g.id), idx, opcoes);
+              const admCusto = ra.custo + ra.pessoal;
               const parte = carteira.resultado > 0 && rg.resultado > 0 ? rg.resultado / carteira.resultado : null;
               return (
                 <div key={g.id} className="rounded-xl border border-gray-100 p-4">
                   <div className="flex items-baseline justify-between"><h3 className="text-[15px] font-semibold text-gray-900">{g.rotulo}</h3><span className="text-xs text-gray-400">{g.linhas.filter((l) => resumir([l], idx, opcoes).receita > 0).length} contratos com receita</span></div>
                   <p className={`mt-1 text-2xl font-semibold tabular-nums ${rg.resultado < 0 ? "text-red-600" : "text-gray-900"}`}>{moedaCompacta(rg.resultado)}</p>
                   <p className="text-[12.5px] text-gray-500">{rg.margem === null ? "sem receita" : `margem ${percentual(rg.margem, 1)}`}{parte !== null ? ` · ${percentual(parte, 0)} do resultado dos contratos` : ""}</p>
+                  {admCusto > 0 && <p className="text-[12.5px] text-gray-500">ADM da área: {moedaCompacta(admCusto)} · resultado com o ADM: <b className={rg.resultado + ra.resultado < 0 ? "text-red-600" : "text-gray-800"}>{moedaCompacta(rg.resultado + ra.resultado)}</b></p>}
                   <dl className="mt-3 grid grid-cols-3 gap-2 text-xs"><div><dt className="text-gray-400">Receita</dt><dd className="font-semibold tabular-nums text-gray-800">{moedaCompacta(rg.receita)}</dd></div><div><dt className="text-gray-400">Custos</dt><dd className="font-semibold tabular-nums text-gray-800">{moedaCompacta(rg.custo)}</dd></div><div><dt className="text-gray-400">Pessoal</dt><dd className="font-semibold tabular-nums text-gray-800">{comPessoal ? moedaCompacta(rg.pessoal) : "–"}</dd></div></dl>
                 </div>
               );
@@ -413,10 +421,15 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
                 {colRateioAdm && celulaParte(parteDoPessoal(contratos, "rateioAdm"), "px-3 py-2")}
                 <td className={`px-3 py-2 text-right ${carteira.resultado < 0 ? "text-red-600" : ""}`}>{moedaCompacta(carteira.resultado)}</td><td className="px-3 py-2 text-right">{carteira.margem === null ? "–" : percentual(carteira.margem, 1)}</td><td colSpan={2} />
               </tr>
-              {visao === "empresa" && (rEstrutura.custo + rEstrutura.pessoal) > 0 && (
+              {((visao === "empresa" && (rEstrutura.custo + rEstrutura.pessoal) > 0) || (!ccuFixo && (rAdmArea.custo + rAdmArea.pessoal) > 0)) && (
                 <>
-                  <tr className="border-t border-gray-100 text-gray-700"><td className="px-3 py-2">(−) Estrutura administrativa <span className="text-[11px] text-gray-400">centros administrativos: custos{comPessoal ? " e pessoal" : ""}</span></td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(estrutura, "timesheet"), "px-3 py-2")}{colRateioAdm && celulaParte(parteDoPessoal(estrutura, "rateioAdm"), "px-3 py-2")}<td className="px-3 py-2 text-right font-semibold text-red-600">{moedaCompacta(rEstrutura.resultado)}</td><td colSpan={3} /></tr>
-                  <tr className="border-t-2 border-gray-300 bg-gray-900 font-semibold text-white"><td className="px-3 py-2.5">{resultadoDaEmpresa ? "Resultado da empresa" : "Resultado dos centros escolhidos"}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.receita)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.retencoes)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.custo)}</td>{comPessoal && <td className="px-3 py-2.5 text-right">{moedaCompacta(r.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(escopoLinhas, "timesheet"), "px-3 py-2.5")}{colRateioAdm && celulaParte(parteDoPessoal(escopoLinhas, "rateioAdm"), "px-3 py-2.5")}<td className="px-3 py-2.5 text-right">{moedaCompacta(r.resultado)}</td><td className="px-3 py-2.5 text-right">{r.margem === null ? "–" : percentual(r.margem, 1)}</td><td colSpan={2} /></tr>
+                  {!ccuFixo && (rAdmArea.custo + rAdmArea.pessoal) > 0 && (
+                    <tr className="border-t border-gray-100 text-gray-700"><td className="px-3 py-2">(−) {visao === "empresa" ? "ADM de área" : "ADM da área"} <span className="text-[11px] text-gray-400">ADM Engenharia, Meio Ambiente e Desenvolvimento Humano e Social: custos{comPessoal ? " e pessoal" : ""}</span></td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">{moedaCompacta(rAdmArea.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(rAdmArea.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(admArea, "timesheet"), "px-3 py-2")}{colRateioAdm && celulaParte(parteDoPessoal(admArea, "rateioAdm"), "px-3 py-2")}<td className="px-3 py-2 text-right font-semibold text-red-600">{moedaCompacta(rAdmArea.resultado)}</td><td colSpan={3} /></tr>
+                  )}
+                  {visao === "empresa" && (rEstrutura.custo + rEstrutura.pessoal) > 0 && (
+                    <tr className="border-t border-gray-100 text-gray-700"><td className="px-3 py-2">(−) Estrutura administrativa <span className="text-[11px] text-gray-400">centros administrativos: custos{comPessoal ? " e pessoal" : ""}</span></td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(estrutura, "timesheet"), "px-3 py-2")}{colRateioAdm && celulaParte(parteDoPessoal(estrutura, "rateioAdm"), "px-3 py-2")}<td className="px-3 py-2 text-right font-semibold text-red-600">{moedaCompacta(rEstrutura.resultado)}</td><td colSpan={3} /></tr>
+                  )}
+                  <tr className="border-t-2 border-gray-300 bg-gray-900 font-semibold text-white"><td className="px-3 py-2.5">{resultadoDaEmpresa ? "Resultado da empresa" : recorteEscolhido ? "Resultado dos centros escolhidos" : "Resultado da área"}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.receita)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.retencoes)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.custo)}</td>{comPessoal && <td className="px-3 py-2.5 text-right">{moedaCompacta(r.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(escopoLinhas, "timesheet"), "px-3 py-2.5")}{colRateioAdm && celulaParte(parteDoPessoal(escopoLinhas, "rateioAdm"), "px-3 py-2.5")}<td className="px-3 py-2.5 text-right">{moedaCompacta(r.resultado)}</td><td className="px-3 py-2.5 text-right">{r.margem === null ? "–" : percentual(r.margem, 1)}</td><td colSpan={2} /></tr>
                 </>
               )}
             </tbody>
@@ -497,7 +510,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   function Avisos() {
     const itens: { tom: "info" | "atencao"; texto: React.ReactNode }[] = [];
     if (selecaoAtiva) itens.push({ tom: "atencao", texto: <><b>Filtro de contratos ativo:</b> os números abaixo são só de {selecaoAtiva === 1 ? "1 contrato escolhido" : `${selecaoAtiva} contratos escolhidos`}, não da empresa toda. Os impostos e o rateio do ADM continuam calculados com todos os contratos, então a parte de cada um não muda. <button type="button" className="font-semibold underline" onClick={() => { gravarSelecao(null); window.location.reload(); }}>Ver todos os contratos</button></> });
-    if (cliente) itens.push({ tom: "info", texto: <>Mostrando só os contratos do cliente <b>{cliente}</b>. A estrutura administrativa fica de fora desta visão. <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ cli: null })}>Ver todos os clientes</button></> });
+    if (cliente) itens.push({ tom: "info", texto: <>Mostrando só os contratos do cliente <b>{cliente}</b>. A estrutura administrativa e o ADM de área ficam de fora desta visão. <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ cli: null })}>Ver todos os clientes</button></> });
     if (!dados!.podePessoal) itens.push({ tom: "info", texto: <>O resultado é <b>antes do custo de pessoal</b>: a folha é dado de remuneração e só aparece para quem tem esse acesso.</> });
     if (mesesSemFolha.length) itens.push({ tom: "atencao", texto: <>A folha de pessoal ainda não está carregada para {mesesSemFolha.map(mesCurto).join(", ")}: nesses meses o resultado fica <b>sem o custo de pessoal</b> (parece melhor do que é). Encurte o período ou desligue o pessoal.</> });
     if (idx.some((i) => meses[i] === mesParcial)) itens.push({ tom: "info", texto: <>O mês em andamento ({mesCurto(mesParcial)}) está no período: custos e medição ainda estão sendo lançados e ele fica fora das comparações.</> });
@@ -535,7 +548,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
           <p><b className="text-gray-800">Custos</b> = custo realizado do centro de custo no Senior (baixas 90550 e 90558, pela data de pagamento ou pela competência da compra), sem as contas de folha (salários, encargos, férias, 13º e rescisão), de imposto retido (PCC, IRRF retido e ISSQN) e de antecipação de lucros, como na tela Custo por Centro de Custo. Para quem tem o acesso ao pessoal, as notas dos PJ da sede (conta Serviços Terceiros PJ) saem daqui nos meses em que o DP lançou o PJ, porque o custo deles entra em Pessoal.</p>
           {impostosAtivos && <p><b className="text-gray-800">Impostos da empresa</b> = PIS, COFINS, IRPJ, CSLL, IPTU, taxas e os demais impostos que a empresa paga por conta própria (contas a pagar do Senior): fazem parte de Custos e quase todos são lançados nos centros administrativos. Com a opção <i>Nos contratos</i> (padrão), o PIS e a COFINS de cada mês são divididos entre os contratos pela receita bruta do mês (quem faturou mais leva mais) e os demais impostos vão para o ADM Financeiro (CCU {dados!.impostosEmpresa?.financeiro}). Com <i>Onde foram lançados</i>, cada imposto fica no centro em que o Senior o registrou. A soma da empresa é a mesma nas duas opções. As provisões de pessoal já estão em Custo de pessoal, centro a centro, e não mudam de lugar.</p>}
           <p><b className="text-gray-800">Custo de pessoal</b> = folha dos CLT (líquido, rescisão, INSS, FGTS, IRRF e provisões; pró-labore da diretoria incluído), pela regra do Rito de Gestão, mais os PJ da sede lançados pelo DP (aba PJs), no centro de custo que o DP indicou. Só aparece para quem tem o acesso restrito; a folha CLT só nos meses em que está carregada. Cada PJ conta uma vez só: o valor do DP fica em Pessoal e a nota dele no Senior sai de Custos.{dados!.rateioTimesheet?.ativo && <> Quem faz timesheet tem o custo dividido pelas horas aprovadas em cada contrato (conferência em <a className="font-medium text-brand underline" href="/custo-pessoal?aba=rateio-timesheet">Custo de pessoal, aba Rateio timesheet</a>).</>}{rateioAdmAtivo && <> O custo de pessoal que fica nos núcleos ADM (CLT e PJ da sede que não fazem timesheet; quem faz timesheet já é dividido pelas horas) é dividido entre os contratos, mês a mês, com peso de {pesoPessoasAdm}% pelo número de pessoas e {100 - pesoPessoasAdm}% pelo faturamento bruto de cada contrato: sai da estrutura administrativa e entra em Pessoal nos contratos, sem mudar a soma da empresa (conferência em <a className="font-medium text-brand underline" href="/custo-pessoal?aba=rateio-adm">Custo de pessoal, aba Rateio ADM</a>). A tela Custo por Centro de Custo continua mostrando o custo no centro onde a pessoa está.</>}</p>
-          <p><b className="text-gray-800">Resultado</b> = receita (líquida ou bruta, conforme o filtro) − custos − pessoal. <b className="text-gray-800">Margem</b> = resultado ÷ receita considerada. Na visão Empresa, a <b className="text-gray-800">estrutura administrativa</b> (centros administrativos) é descontada dos contratos.</p>
+          <p><b className="text-gray-800">Resultado</b> = receita (líquida ou bruta, conforme o filtro) − custos − pessoal. <b className="text-gray-800">Margem</b> = resultado ÷ receita considerada. Na visão Empresa, a <b className="text-gray-800">estrutura administrativa</b> (centros administrativos) é descontada dos contratos. O <b className="text-gray-800">ADM de área</b> (ADM Engenharia, ADM Meio Ambiente e ADM Desenvolvimento Humano e Social) é descontado na área dele.</p>
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><b>Diferença para o Rito de Gestão:</b> o Rito calcula a receita líquida descontando uma alíquota de imposto sobre <i>todo</i> o faturamento (no CT 3748 o líquido do Rito é 77,85% do bruto em todos os meses), e não só as retenções das notas. Por isso o resultado desta tela é maior que a “margem real” do Rito. Para ver o resultado sem desconto algum de imposto, use <b>Receita: Bruta</b>; para chegar ao número do Rito, falta definir com o financeiro qual alíquota entra aqui.</p>
           <p><b className="text-gray-800">O que não entra:</b> receita de períodos anteriores a {mesLongo(meses[0] ?? "")} e qualquer lançamento ainda não feito no Senior. O resultado é a visão de gestão do sistema, não a contabilidade.</p>
           <p className="text-gray-500">Todos os números vêm do Senior pelos mesmos motores das telas de Receita e Medição e de Custo por Centro de Custo; nada é digitado ou ajustado à mão.</p>

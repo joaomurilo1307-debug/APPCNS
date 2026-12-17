@@ -10,6 +10,7 @@ import type { ContratoCusto } from "../src/lib/custos/agregacao";
 import { alinharAosMeses, receitaPorCentro } from "../src/lib/resultado/receitaPorCentro";
 import { consolidarFaturamento, type ItemConsolidado } from "../src/lib/medicao/consolidado";
 import type { DocConc } from "../src/lib/medicao/conciliacao";
+import { repartirAdm } from "../src/lib/areas";
 
 const LIQ: Opcoes = { liquida: true, comPessoal: true };
 const BRUTA: Opcoes = { liquida: false, comPessoal: true };
@@ -77,6 +78,31 @@ test("grupos por area na ordem Engenharia, Ambiental, Administrativo, Sem area; 
   assert.deepEqual(g.map((x) => [x.id, x.linhas.map((l) => l.codccu)]), [["ENGENHARIA", ["2"]], ["AMBIENTAL", ["1"]], ["ADMINISTRATIVO", ["4"]], ["SEM", ["3"]]]);
   assert.deepEqual(indicesDoPeriodo(["2026-01", "2026-02", "2026-03"], "2026-02", "2026-03"), [1, 2]);
   assert.deepEqual(indicesDoPeriodo(["2026-01"], "2027-01", "2027-02"), []);
+});
+
+test("ADM de area (17/12/2026): saem da estrutura da empresa e vao para a area; a soma da empresa nao muda", () => {
+  const adm = (codccu: string, nome: string, area: LinhaDoResultado["area"], custo: number[], pessoal: number[]) => ficha(codccu, nome, { tipo: "ADMINISTRATIVO", area, receita: [0, 0], retencoes: [0, 0], custo, pessoal });
+  const todas = [ficha("c1", "Contrato Eng"), ficha("c2", "Contrato Amb", { area: "AMBIENTAL" }), adm("102295", "ADM Eng", "ENGENHARIA", [50, 60], [10, 20]), adm("102285", "ADM MA", "AMBIENTAL", [5, 5], [0, 0]), adm("13", "ADM Corporativo", "ADMINISTRATIVO", [30, 40], [0, 0])];
+  const cods = (x: { codccu: string }[]) => x.map((l) => l.codccu);
+  const contratos = todas.filter((l) => l.tipo === "CONTRATO");
+  const todosAdm = todas.filter((l) => l.tipo === "ADMINISTRATIVO");
+
+  const emp = repartirAdm(todas, "empresa", false);
+  assert.deepEqual([cods(emp.estrutura), cods(emp.admArea)], [["13"], ["102295", "102285"]]);
+  assert.equal(resumir([...contratos, ...emp.estrutura, ...emp.admArea], [0, 1], LIQ).resultado, resumir([...contratos, ...todosAdm], [0, 1], LIQ).resultado, "a soma da empresa nao muda");
+
+  const eng = repartirAdm(todas, "ENGENHARIA", false);
+  assert.deepEqual([cods(eng.estrutura), cods(eng.admArea)], [[], ["102295"]]);
+  const contratosEng = contratos.filter((l) => l.area === "ENGENHARIA");
+  assert.equal(resumir([...contratosEng, ...eng.admArea], [0, 1], LIQ).resultado, resumir(contratosEng, [0, 1], LIQ).resultado - 140, "a area desconta o ADM dela (50+60 de custo, 10+20 de pessoal)");
+
+  const amb = repartirAdm(todas, "AMBIENTAL", false);
+  assert.deepEqual([cods(amb.estrutura), cods(amb.admArea)], [[], ["102285"]]);
+
+  const soContratos = repartirAdm(todas, "contratos", false);
+  assert.deepEqual([soContratos.estrutura.length, soContratos.admArea.length], [0, 0], "so' contratos: sem ADM");
+  const comCliente = repartirAdm(todas, "empresa", true);
+  assert.deepEqual([comCliente.estrutura.length, comCliente.admArea.length], [0, 0], "com um cliente escolhido nenhum ADM entra");
 });
 
 test("insights: prejuizo, concentracao, vencimento e carteira vazia sem quebrar", () => {
