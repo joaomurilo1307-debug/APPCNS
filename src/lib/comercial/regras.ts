@@ -158,6 +158,32 @@ export function partesDoNumero(numero: string): { sequencia: number | null; ano:
   return { sequencia: Number(m[1]), ano: a < 100 ? 2000 + a : a };
 }
 
+/** Aditivo no nome ou no numero: "... - AD 02", "... - AD03", "... - 3º AD", "PR 001/2016_AD01", "Termo aditivo". */
+export function ehAditivo(texto: string | null | undefined): boolean {
+  if (!texto) return false;
+  return /(?:^|[^A-Za-z])AD\s?\d{1,2}(?!\d)|\d\s?[º°o]\s?AD\b|\bADITIVO\b/i.test(texto);
+}
+
+const ANO_MIN = 2000;
+const ANO_MAX = 2100;
+
+/**
+ * Ano em que a proposta conta no indicador. Em regra e' o ano do numero ("PR 096 2026"), mas a planilha apura o ano pelo BLOCO de linhas
+ * (nao pelo numero da proposta), entao:
+ *  - numero sem ano plausivel (erro de digitacao, ex.: 2219): vale o ano da data de solicitacao ou o das linhas ao redor;
+ *  - numero com 2 anos ou mais de diferenca da data de solicitacao: vale a data (o numero foi digitado errado);
+ *  - aditivo: conta no ano em que foi pedido (data) ou, sem data, no ano das linhas ao redor; nao no do contrato original.
+ * Devolve null quando nao ha nenhuma pista.
+ */
+export function anoDaProposta(e: { anoNumero: number | null; anoData: number | null; aditivo: boolean; anoVizinho: number | null }): number | null {
+  const num = e.anoNumero !== null && e.anoNumero >= ANO_MIN && e.anoNumero <= ANO_MAX ? e.anoNumero : null;
+  const data = e.anoData !== null && e.anoData >= ANO_MIN && e.anoData <= ANO_MAX ? e.anoData : null;
+  if (e.aditivo) return data ?? e.anoVizinho ?? num;
+  if (num === null) return data ?? e.anoVizinho;
+  if (data !== null && Math.abs(data - num) >= 2) return data;
+  return num;
+}
+
 /** "PR 007 2026 - CLIENTE - OBJETO" -> cliente e objeto. */
 export function partesDoNome(nome: unknown): { cliente: string | null; objeto: string | null } {
   const t = String(nome ?? "").replace(/\s+/g, " ").trim();
@@ -244,7 +270,7 @@ export function validarProposta(e: Record<string, unknown>): ResultadoValidacao<
   if (dataSolicitacao && dataEnvio && dataEnvio.getTime() < dataSolicitacao.getTime()) erros.push("O envio não pode ser antes da solicitação.");
   if (erros.length) return { ok: false, erros };
   const partes = partesDoNumero(numero);
-  const ano = partes.ano ?? (dataSolicitacao ? dataSolicitacao.getUTCFullYear() : hojeBr().getUTCFullYear());
+  const ano = anoDaProposta({ anoNumero: partes.ano, anoData: dataSolicitacao ? dataSolicitacao.getUTCFullYear() : null, aditivo: ehAditivo(numero), anoVizinho: null }) ?? hojeBr().getUTCFullYear();
   return {
     ok: true,
     dados: {

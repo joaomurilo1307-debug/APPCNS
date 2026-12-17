@@ -5,7 +5,9 @@
 import {
   SEM_STATUS,
   SETORES,
+  anoDaProposta,
   chaveTexto,
+  ehAditivo,
   normalizarNumero,
   normalizarStatus,
   numeroBr,
@@ -77,6 +79,7 @@ export function lerPropostas(aoa: ReadonlyArray<Linha>): LeituraPropostas {
   let semStatus = 0;
   let semAno = 0;
   let valorInvalido = 0;
+  let anoVizinho: number | null = null; // ano da ultima linha comum lida: o aditivo sem data segue o bloco de linhas ao redor (como a planilha)
   const lerData = (l: Linha, c: number) => (c >= 0 ? paraData(l[c]) : null);
 
   for (let i = cab.indice + 1; i < aoa.length; i++) {
@@ -95,7 +98,10 @@ export function lerPropostas(aoa: ReadonlyArray<Linha>): LeituraPropostas {
     if (!statusLido) semStatus++;
     const dataSolicitacao = lerData(l, col.dataSolicitacao);
     const partesNum = partesDoNumero(numero);
-    const ano = partesNum.ano ?? (dataSolicitacao ? dataSolicitacao.getUTCFullYear() : null);
+    // o ano do indicador segue a planilha (bloco de linhas), nao so' o numero: ver anoDaProposta
+    const aditivo = ehAditivo(nomePadrao) || ehAditivo(numero);
+    const ano = anoDaProposta({ anoNumero: partesNum.ano, anoData: dataSolicitacao ? dataSolicitacao.getUTCFullYear() : null, aditivo, anoVizinho });
+    if (!aditivo && ano !== null) anoVizinho = ano;
     if (ano === null) semAno++;
 
     let valor: number | null = null;

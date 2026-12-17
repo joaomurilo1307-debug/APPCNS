@@ -84,9 +84,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const mudancas = mudancasEntre(antes, depois, CAMPOS_PROPOSTA, LONGOS_PROPOSTA);
   if (notaMudou && nota && nota.ok) mudancas.push({ campo: `acompanhamento ${nota.mes}`, antes: null, depois: null });
 
+  // o ano vem do numero e da data; se nenhum dos dois mudou, fica o que ja' estava gravado (a carga acerta o ano pelo bloco da planilha)
+  const anoMantido = d.numero === atual.numero && dataIso(d.dataSolicitacao) === dataIso(atual.dataSolicitacao);
   const nova = await prisma.comercialProposta.update({
     where: { id: atual.id },
-    data: { ...d, notasMensais: notas, editado: true, atualizadoPor: usuario?.id ?? null },
+    data: { ...d, ano: anoMantido ? atual.ano : d.ano, notasMensais: notas, editado: true, atualizadoPor: usuario?.id ?? null },
   });
   if (mudancas.length) await logAudit({ userId: usuario?.id, action: "comercial.proposta.editar", entityType: "ComercialProposta", entityId: atual.id, metadata: { numero: d.numero, mudancas } });
   return NextResponse.json({ ok: true, proposta: propostaLeve(nova), notasMensais: notas });
