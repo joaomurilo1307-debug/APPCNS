@@ -10,6 +10,14 @@ const arred = (v: number) => Math.round(v * 100) / 100 || 0;
 const CODIGOS_IMPOSTO = new Set<number>([...Array.from(CODIGOS_PIS_COFINS), ...Array.from(CODIGOS_OUTROS_IMPOSTOS)]);
 const relevante = (v: number) => Math.abs(v) >= 0.005;
 
+// O grupo "Pessoal" do plano financeiro do Senior (contas a pagar) nao e' a folha: a folha CLT e os PJ da sede estao em "Custo de pessoal". O rotulo deixa isso claro.
+const ehGrupoPessoal = (nome: string) => nome.trim().toLowerCase() === "pessoal";
+const rotuloDoTipo = (nome: string) => (ehGrupoPessoal(nome) ? "Pessoal · contas a pagar (fora da folha)" : nome);
+const dicaDoTipo = (nome: string) =>
+  ehGrupoPessoal(nome)
+    ? "Contas do grupo Pessoal do plano financeiro do Senior, pagas como contas a pagar. A folha CLT e os PJ da sede lançados pelo DP estão em Custo de pessoal."
+    : "Tipo de conta do plano financeiro do Senior.";
+
 export type LinhaDaComposicao = {
   id: string;
   rotulo: string;
@@ -112,7 +120,7 @@ export function montarComposicao(e: EntradaComposicao): Composicao {
     id: "custos", rotulo: "(−) Custos de fornecedores e da operação", nivel: 0, sentido: "custo", valores: custos, comDetalhe: principais.length > 0,
     dica: "Custo realizado no Senior (pago a fornecedores e à operação do contrato), sem os impostos da empresa e sem o pessoal. Aberto por tipo de conta.",
   });
-  for (const x of principais) out.push({ id: `custo-${x.g.codigo}`, rotulo: x.g.nome, nivel: 1, sentido: "custo", valores: x.v, pai: "Custos" });
+  for (const x of principais) out.push({ id: `custo-${x.g.codigo}`, rotulo: rotuloDoTipo(x.g.nome), nivel: 1, sentido: "custo", valores: x.v, pai: "Custos", dica: dicaDoTipo(x.g.nome) });
   if (principais.length > 0 && temDemais) out.push({ id: "custo-demais", rotulo: "Demais tipos de custo", nivel: 1, sentido: "custo", valores: demais, pai: "Custos" });
 
   if (impostos.some(relevante)) {
@@ -159,16 +167,48 @@ export function montarComposicao(e: EntradaComposicao): Composicao {
 
 export type Alta = { rotulo: string; pai?: string; atual: number; anterior: number; delta: number; pct: number | null };
 
-/** As linhas de custo que mais SUBIRAM do periodo anterior (coluna 1) para o atual (coluna 0), em reais. So' as linhas folha (as que nao tem detalhe logo abaixo). */
-export function maioresAltas(c: Composicao, n = 3): Alta[] {
+/**
+ * As linhas de custo que mais SUBIRAM do periodo anterior (coluna `colAnterior`, padrao 1) para o atual (coluna `colAtual`, padrao 0), em reais. So' as linhas folha (as que nao tem
+ * detalhe logo abaixo).
+ */
+export function maioresAltas(c: Composicao, n = 3, colAtual = 0, colAnterior = 1): Alta[] {
   return c.linhas
-    .filter((l) => l.sentido === "custo" && !l.comDetalhe && !l.ignorarNasAltas && l.valores.length >= 2)
+    .filter((l) => l.sentido === "custo" && !l.comDetalhe && !l.ignorarNasAltas && l.valores.length > Math.max(colAtual, colAnterior))
     .map((l) => {
-      const atual = l.valores[0];
-      const anterior = l.valores[1];
+      const atual = l.valores[colAtual];
+      const anterior = l.valores[colAnterior];
       return { rotulo: l.rotulo, pai: l.pai, atual, anterior, delta: arred(atual - anterior), pct: Math.abs(anterior) >= 0.005 ? (atual - anterior) / Math.abs(anterior) : null };
     })
     .filter((x) => x.delta >= 1)
     .sort((a, b) => b.delta - a.delta)
     .slice(0, n);
+}
+
+export type ModoComparacao = "periodo" | "ultimos3" | "ultimo";
+/** Uma comparacao possivel: indices dos meses do recorte atual e do anterior (mesmo tamanho). */
+export type Comparacao = { modo: ModoComparacao; rotulo: string; atual: number[]; anterior: number[] };
+
+const faixa = (de: number, n: number): number[] => Array.from({ length: n }, (_, k) => de + k);
+
+/**
+ * As comparacoes que cabem no periodo escolhido na tela (`idx` = indices dos meses, em ordem); a primeira e' a que a tela abre:
+ *  - "periodo": o periodo inteiro contra o anterior do mesmo tamanho (so' existe se o anterior nao comecar antes do primeiro mes);
+ *  - "ultimos3": os 3 ultimos meses fechados do periodo contra os 3 meses antes deles (os 3 atuais tem que estar dentro do periodo);
+ *  - "ultimo": o ultimo mes fechado do periodo contra o mes anterior.
+ * O mes em andamento (`mesParcial`) nao entra em "ultimos3" nem em "ultimo": ainda nao fechou. Comparacao igual a outra ja listada nao se repete.
+ * Assim, mesmo no periodo padrao (do primeiro mes ao ultimo fechado, que nao tem "periodo anterior"), sempre ha o que comparar.
+ */
+export function comparacoesPossiveis(meses: ReadonlyArray<string>, idx: ReadonlyArray<number>, mesParcial: string): Comparacao[] {
+  const n = idx.length;
+  if (n === 0) return [];
+  const out: Comparacao[] = [];
+  const jaTem = (atual: number[]) => out.some((o) => o.atual.length === atual.length && o.atual.every((v, k) => v === atual[k]));
+  if (idx[0] - n >= 0) out.push({ modo: "periodo", rotulo: "Período escolhido × período anterior", atual: [...idx], anterior: faixa(idx[0] - n, n) });
+  const fechados = idx.filter((i) => meses[i] !== mesParcial);
+  if (fechados.length === 0) return out;
+  const ultimo = fechados[fechados.length - 1];
+  const tres = faixa(ultimo - 2, 3);
+  if (ultimo - 5 >= 0 && tres.every((i) => idx.includes(i)) && !jaTem(tres)) out.push({ modo: "ultimos3", rotulo: "Últimos 3 meses × 3 meses antes", atual: tres, anterior: faixa(ultimo - 5, 3) });
+  if (ultimo - 1 >= 0 && !jaTem([ultimo])) out.push({ modo: "ultimo", rotulo: "Último mês × mês anterior", atual: [ultimo], anterior: [ultimo - 1] });
+  return out;
 }

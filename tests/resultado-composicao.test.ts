@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { contratosNaBase, type ContaDoContrato, type ContratoCusto } from "../src/lib/custos/agregacao";
 import { juntarCentros, resumir, somaInformativa, somarSeries, type FichaDoCentro, type LinhaDoResultado, type Opcoes } from "../src/lib/resultado/calculo";
-import { custosPorGrupo, maioresAltas, montarComposicao, type Composicao } from "../src/lib/resultado/composicao";
+import { comparacoesPossiveis, custosPorGrupo, maioresAltas, montarComposicao, type Composicao } from "../src/lib/resultado/composicao";
 import { CODIGOS_OUTROS_IMPOSTOS, CODIGOS_PIS_COFINS, redistribuirImpostos, type ImpostosLancados } from "../src/lib/resultado/impostos";
 import { montarLinhas, type CentroDaApi } from "../src/lib/resultado/montar";
 
@@ -303,4 +303,61 @@ test("composicao: o que nao for aberto por tipo vai para 'Demais tipos de custo'
   assert.equal(valorDe(c, "custo-demais"), 60, "os dois menores tipos: 2 x (10 + 20)");
   const folhas = c.linhas.filter((l) => l.pai === "Custos").map((l) => l.valores[0]);
   igualCentavos(folhas.reduce((s, v) => s + v, 0), 300);
+});
+
+test("composicao: com tres colunas (periodo, atual, anterior) 'o que mais subiu' usa as colunas pedidas e a primeira continua sendo o periodo inteiro", () => {
+  const linhas = todasLinhas();
+  const c = montarComposicao({ linhas, contratos: contratosBase, meses: MESES, tipo: "todos", opcoes: LIQ, periodos: [[0, 1], [1], [0]] });
+  assert.equal(valorDe(c, "custo-201", 0), 1600);
+  assert.equal(valorDe(c, "custo-201", 1), 950);
+  assert.equal(valorDe(c, "custo-201", 2), 650);
+  const altas = maioresAltas(c, 3, 1, 2);
+  assert.deepEqual(altas.map((a) => a.delta), [300, 300, 200]);
+  assert.equal(altas[0].atual, 950);
+  assert.equal(altas[0].anterior, 650);
+  igualCentavos(valorDe(c, "resultado", 0)!, resumir(linhas, [0, 1], LIQ).resultado, "a primeira coluna fecha com o resultado do periodo escolhido");
+});
+
+test("composicao: o grupo 'Pessoal' do plano do Senior nao se confunde com a folha", () => {
+  const contratos = [contratoCusto("C9", "Contrato Nove", [conta("Despesa de teste", 40, "401", "Pessoal", [10, 10]), conta("Material de teste", 41, "402", "Materiais", [5, 5])])];
+  const linha: LinhaDoResultado = { ...ficha("C9", "Contrato Nove", "CONTRATO"), receita: [100, 100], retencoes: [0, 0], semNota: [0, 0], custo: [15, 15], pessoal: null };
+  const c = montarComposicao({ linhas: [linha], contratos, meses: MESES, tipo: "todos", opcoes: LIQ, periodos: [[0, 1]] });
+  const rotulo = c.linhas.find((l) => l.id === "custo-401")!.rotulo;
+  assert.ok(rotulo.startsWith("Pessoal") && rotulo.includes("fora da folha"), rotulo);
+  assert.equal(c.linhas.find((l) => l.id === "custo-402")!.rotulo, "Materiais");
+  assert.equal(valorDe(c, "custos"), 30);
+});
+
+// ---------------------------------------------------------------- comparacoes que cabem no periodo escolhido
+
+const ANO = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`);
+const intervalo = (de: number, ate: number) => Array.from({ length: ate - de + 1 }, (_, k) => de + k);
+/** "modo:meses atuais|meses anteriores", com dezembro (indice 11) em andamento. */
+const comparacoes = (idx: number[]) => comparacoesPossiveis(ANO, idx, "2026-12").map((c) => `${c.modo}:${c.atual.join(",")}|${c.anterior.join(",")}`);
+
+test("comparacoes: no periodo padrao (do primeiro mes ao ultimo fechado) nao ha 'periodo anterior', mas ha os ultimos 3 meses e o ultimo mes", () => {
+  assert.deepEqual(comparacoes(intervalo(0, 10)), ["ultimos3:8,9,10|5,6,7", "ultimo:10|9"]);
+});
+
+test("comparacoes: periodo que cabe duas vezes compara tambem com o anterior, e essa e' a primeira opcao", () => {
+  assert.deepEqual(comparacoes(intervalo(6, 10)), ["periodo:6,7,8,9,10|1,2,3,4,5", "ultimos3:8,9,10|5,6,7", "ultimo:10|9"]);
+});
+
+test("comparacoes: um mes so' compara com o mes anterior, sem repetir; o primeiro mes nao tem com o que comparar", () => {
+  assert.deepEqual(comparacoes([10]), ["periodo:10|9"]);
+  assert.deepEqual(comparacoes([0]), []);
+  assert.deepEqual(comparacoes([]), []);
+});
+
+test("comparacoes: periodo de 3 meses nao repete os 'ultimos 3 meses'", () => {
+  assert.deepEqual(comparacoes(intervalo(8, 10)), ["periodo:8,9,10|5,6,7", "ultimo:10|9"]);
+});
+
+test("comparacoes: o mes em andamento nao entra em 'ultimo mes' nem em 'ultimos 3 meses'", () => {
+  assert.deepEqual(comparacoes(intervalo(9, 11)), ["periodo:9,10,11|6,7,8", "ultimo:10|9"], "out a dez com dezembro em andamento: o ultimo mes fechado e' novembro");
+  assert.deepEqual(comparacoes([11]), ["periodo:11|10"], "so' o mes em andamento: so' a comparacao do periodo");
+});
+
+test("comparacoes: os 3 meses atuais precisam estar dentro do periodo escolhido", () => {
+  assert.deepEqual(comparacoes(intervalo(9, 10)), ["periodo:9,10|7,8", "ultimo:10|9"], "2 meses escolhidos: nao ha 3 meses dentro do periodo");
 });
