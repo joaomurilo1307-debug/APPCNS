@@ -6,8 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import BotaoExcel from "@/components/BotaoExcel";
-import FiltroContratos from "@/components/FiltroContratos";
-import FiltroRateioAdm, { comRateioAdmNaUrl } from "@/components/FiltroRateioAdm";
+import { comRateioAdmNaUrl } from "@/components/FiltroRateioAdm";
 import { Cartao, Kpi, Variacao } from "@/components/custos/ui";
 import { admDeArea, gravarSelecao, repartirAdm } from "@/lib/areas";
 import { abaDeLinhas } from "@/lib/exportarExcel";
@@ -21,6 +20,7 @@ import { montarLinhas, type CentroDaApi } from "@/lib/resultado/montar";
 import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import ComposicaoDoResultado from "./ComposicaoDoResultado";
 import DetalheDoResultado from "./DetalheDoResultado";
+import FiltrosDoResultado from "./FiltrosDoResultado";
 import { BarrasMensais, corDoResultado, COR, Dispersao, LegendaMensal, LinhaSimples, PonteDoResultado, RankingResultado, type PassoPonte, type PontoMensal } from "./graficos";
 
 type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; rateioAdm?: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean; referencias?: { mes: string; referencia: string }[] } | null; impostosEmpresa?: { ativo: boolean; financeiro: string; erro?: boolean } | null; selecaoAtiva?: number | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
@@ -46,10 +46,6 @@ const SELO_ESTILO: Record<Selo, string> = {
   prejuizo: "bg-red-100 text-red-700", acima: "bg-emerald-100 text-emerald-800", abaixo: "bg-amber-100 text-amber-800", "sem-receita": "bg-gray-100 text-gray-600", "sem-custo": "bg-gray-100 text-gray-500",
 };
 const TOM_ESTILO: Record<Insight["tom"], string> = { bom: "bg-emerald-500", atencao: "bg-amber-500", alerta: "bg-red-500", info: "bg-sky-500" };
-
-function Chip({ ativo, onClick, children, titulo }: { ativo: boolean; onClick: () => void; children: React.ReactNode; titulo?: string }) {
-  return <button type="button" title={titulo} aria-pressed={ativo} onClick={onClick} className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition ${ativo ? "border-brand bg-brand text-white" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}>{children}</button>;
-}
 
 const centavos = (v: number) => Math.round(v * 100) / 100 || 0;
 const COR_IMPOSTO = "#c0507a";
@@ -171,16 +167,6 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   }
 
   const mudarPeriodo = (d: string, a: string) => mudarUrl({ de: d, ate: a });
-  const seletorMes = (valor: string, aoMudar: (m: string) => void, rotulo: string) => (
-    <select value={valor} onChange={(e) => aoMudar(e.target.value)} aria-label={rotulo} className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[13.5px] focus:border-brand focus:outline-none">{meses.map((m) => <option key={m} value={m}>{mesLongo(m).replace(" de ", " ")}{m === mesParcial ? " (em andamento)" : ""}</option>)}</select>
-  );
-  const n = meses.length;
-  const atalhos: { rotulo: string; de: string; ate: string }[] = [
-    { rotulo: "Último mês fechado", de: ultimoFechado, ate: ultimoFechado },
-    ...(n >= 4 ? [{ rotulo: "Últimos 3 meses", de: meses[Math.max(0, meses.indexOf(ultimoFechado) - 2)], ate: ultimoFechado }] : []),
-    { rotulo: `Ano ${meses[0]?.slice(0, 4)} (até o último fechado)`, de: meses[0], ate: ultimoFechado },
-    { rotulo: "Tudo, com o mês em andamento", de: meses[0], ate: meses[n - 1] },
-  ];
 
   // filtro de contratos do topo (cookie) ou de cliente: o resultado deixa de ser "da empresa" e passa a ser so' dos centros escolhidos
   const selecaoAtiva = !ccuFixo ? dados.selecaoAtiva ?? null : null;
@@ -464,46 +450,16 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   // ---------------------------------------------------------------- pecas internas
   function Filtros() {
     return (
-      <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-soft" aria-label="Filtros do resultado">
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-          <div>
-            <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Período</p>
-            <div className="flex flex-wrap items-center gap-2 text-[13px] text-gray-500">{seletorMes(de, (m) => mudarPeriodo(m, ate < m ? m : ate), "Mês inicial")} até {seletorMes(ate, (m) => mudarPeriodo(de > m ? m : de, m), "Mês final")}</div>
-          </div>
-          {!ccuFixo && (
-            <div>
-              <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Contratos</p>
-              <FiltroContratos />
-            </div>
-          )}
-          {!ccuFixo && clientes.length > 1 && (
-            <div>
-              <p className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Cliente</p>
-              <select value={cliente} onChange={(e) => mudarUrl({ cli: e.target.value || null })} aria-label="Filtrar por cliente" className="h-[38px] max-w-[16rem] rounded-lg border border-gray-200 bg-white px-2.5 text-[13.5px] focus:border-brand focus:outline-none">
-                <option value="">Todos os clientes</option>
-                {clientes.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-          )}
-          <div className="flex flex-wrap gap-1.5">{atalhos.map((a) => <Chip key={a.rotulo} ativo={a.de === de && a.ate === ate} onClick={() => mudarPeriodo(a.de, a.ate)}>{a.rotulo}</Chip>)}</div>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-gray-100 pt-3">
-          {!ccuFixo && (
-            <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Visão</span>{VISOES.map((v) => <Chip key={v.id} titulo={v.ajuda} ativo={visao === v.id} onClick={() => mudarUrl({ vis: v.id === "empresa" ? null : v.id })}>{v.rotulo}</Chip>)}</div>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Receita</span><Chip titulo="Resultado sobre a receita depois das retenções (como o Rito de Gestão)" ativo={liquida} onClick={() => mudarUrl({ rec: null })}>Líquida (após retenções)</Chip><Chip titulo="Resultado sobre a receita bruta, sem tirar as retenções" ativo={!liquida} onClick={() => mudarUrl({ rec: "bruta" })}>Bruta</Chip></div>
-          <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Custos</span><Chip ativo={tipo === "todos"} onClick={() => mudarUrl({ tipo: null })}>Todos</Chip><Chip ativo={tipo === "proprio"} onClick={() => mudarUrl({ tipo: "proprio" })}>Próprios</Chip><Chip titulo="Contas de reembolsável: o cliente repõe por nota de débito" ativo={tipo === "reembolsavel"} onClick={() => mudarUrl({ tipo: "reembolsavel" })}>Reembolsáveis</Chip></div>
-          {temCompetencia && <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Custo por</span><Chip ativo={base === "pagamento"} onClick={() => mudarUrl({ base: null })}>Data de pagamento</Chip><Chip ativo={base === "competencia"} onClick={() => mudarUrl({ base: "competencia" })}>Competência</Chip></div>}
-          {dados!.podePessoal && <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Pessoal</span><Chip ativo={comPessoal} onClick={() => mudarUrl({ pes: null })}>Incluir</Chip><Chip ativo={!comPessoal} onClick={() => mudarUrl({ pes: "0" })}>Antes do pessoal</Chip></div>}
-          {dados!.impostosEmpresa?.ativo && tipo !== "reembolsavel" && (
-            <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Impostos da empresa</span><Chip titulo="PIS e COFINS divididos entre os contratos pela receita bruta de cada mês; os demais impostos vão para o ADM Financeiro" ativo={impNosContratos} onClick={() => mudarUrl({ imp: null })}>Nos contratos</Chip><Chip titulo="Cada imposto fica no centro de custo em que foi lançado no Senior" ativo={!impNosContratos} onClick={() => mudarUrl({ imp: "0" })}>Onde foram lançados</Chip></div>
-          )}
-          {dados!.podePessoal && dados!.rateioAdm?.ativo && <FiltroRateioAdm com={rateioAdmNos} onMudar={(com) => mudarUrl({ rad: com ? null : "0" })} />}
-          {todasLinhas.some((l) => l.codccu === CENTROS_JUNTOS.codigo) || (todasLinhas.some((l) => l.codccu === "210") && todasLinhas.some((l) => l.codccu === "230")) || !juntar ? (
-            <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">210 + 230</span><Chip titulo="O custo do 3687 está no 210 e a receita do 3687 está no 230: juntos mostram o resultado real" ativo={juntar} onClick={() => mudarUrl({ junto: null })}>Juntos</Chip><Chip ativo={!juntar} onClick={() => mudarUrl({ junto: "0" })}>Separados</Chip></div>
-          ) : null}
-        </div>
-      </section>
+      <FiltrosDoResultado
+        emContrato={!!ccuFixo} meses={meses} mesParcial={mesParcial} ultimoFechado={ultimoFechado} padraoAte={padraoAte} de={de} ate={ate} onPeriodo={mudarPeriodo}
+        visao={visao} visoes={VISOES} clientes={clientes} cliente={cliente}
+        liquida={liquida} tipo={tipo} base={base} temCompetencia={temCompetencia}
+        podePessoal={!!dados!.podePessoal} comPessoal={comPessoal}
+        mostrarImpostos={!!dados!.impostosEmpresa?.ativo && tipo !== "reembolsavel"} impNosContratos={impNosContratos}
+        mostrarRateioAdm={!!dados!.podePessoal && !!dados!.rateioAdm?.ativo} rateioAdmNos={rateioAdmNos}
+        mostrarJuntar={todasLinhas.some((l) => l.codccu === CENTROS_JUNTOS.codigo) || (todasLinhas.some((l) => l.codccu === "210") && todasLinhas.some((l) => l.codccu === "230")) || !juntar} juntar={juntar}
+        mudarUrl={mudarUrl}
+      />
     );
   }
 
