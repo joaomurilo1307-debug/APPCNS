@@ -29,6 +29,9 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
   const acumPeriodo = (() => { let a = 0; return idx.map((i) => (a = Math.round((a + mensal[i].resultado) * 100) / 100)); })();
   const margens = idx.map((i) => mensal[i].margem);
   const comPessoal = opcoes.comPessoal && !!linha.pessoal;
+  // quanto do Pessoal do periodo veio do rateio ADM: positivo = contrato que recebeu parte do custo dos nucleos ADM; negativo = nucleo ADM cujo custo foi para os contratos
+  const rateioAdmPeriodo = comPessoal ? Math.round(idx.reduce((s, i) => s + (linha.rateioAdm?.[i] ?? 0), 0) * 100) / 100 : 0;
+  const textoRateioAdm = Math.abs(rateioAdmPeriodo) < 0.005 ? "" : rateioAdmPeriodo > 0 ? ` · inclui ${moedaCompacta(rateioAdmPeriodo)} do rateio ADM` : ` · ${moedaCompacta(-rateioAdmPeriodo)} foram para os contratos (rateio ADM)`;
 
   // prazo do contrato e quanto do valor contratado ja virou receita (receita bruta acumulada desde jan/26, so' o que o sistema leu)
   const prazo = (() => {
@@ -42,7 +45,7 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
     const linhas: (string | number | null)[][] = [["Mês", "Receita bruta", "Retenções", "Receita líquida", "Custos", "Pessoal", "Resultado", "Margem", "Resultado acumulado"]];
     idx.forEach((i, k) => linhas.push([mesCurto(meses[i]), mensal[i].receita, mensal[i].retencoes, mensal[i].receitaLiquida, mensal[i].custo, mensal[i].pessoal, mensal[i].resultado, mensal[i].margem, acumPeriodo[k]]));
     linhas.push(["TOTAL", r.receita, r.retencoes, r.receitaLiquida, r.custo, r.pessoal, r.resultado, r.margem, acumPeriodo[acumPeriodo.length - 1] ?? 0]);
-    return [abaDeLinhas("Resultado mês a mês", linhas, `${linha.nome} · CCU ${linha.codccu} · ${mesLongo(de)} a ${mesLongo(ate)} · resultado ${opcoes.liquida ? "sobre a receita líquida (após retenções)" : "sobre a receita bruta"}${comPessoal ? ", com custo de pessoal" : ", antes do custo de pessoal"}`, true, { Margem: "percentual" })];
+    return [abaDeLinhas("Resultado mês a mês", linhas, `${linha.nome} · CCU ${linha.codccu} · ${mesLongo(de)} a ${mesLongo(ate)} · resultado ${opcoes.liquida ? "sobre a receita líquida (após retenções)" : "sobre a receita bruta"}${comPessoal ? ", com custo de pessoal" : ", antes do custo de pessoal"}${textoRateioAdm}`, true, { Margem: "percentual" })];
   };
 
   return (
@@ -79,7 +82,7 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={`líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe="Senior, pago no período" />
-        <Kpi rotulo="Custo de pessoal" valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? "folha CLT, encargos, provisões e PJ da sede" : linha.pessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo="Custo de pessoal" valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? `folha CLT, encargos, provisões e PJ da sede${textoRateioAdm}` : linha.pessoal ? "desligado nas opções" : "acesso restrito"} />
       </div>
 
       <Cartao titulo="Mês a mês" subtitulo="Receita, custos e resultado de cada mês · o mês em andamento (*) aparece hachurado" acao={<LegendaMensal comPessoal={comPessoal} />}>

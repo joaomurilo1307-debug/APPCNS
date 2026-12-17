@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  centavosDaFolha, gruposZerados, GRUPOS_RATEIO, montarRateioAdm, PESO_PESSOAS_PADRAO, ratearAdm, somaDosGrupos,
+  centavosDaFolha, gruposZerados, GRUPOS_RATEIO, montarRateioAdm, movimentosDoRateioAdm, PESO_PESSOAS_PADRAO, ratearAdm, somaDosGrupos,
   type BaseContrato, type CentroDaFicha, type EntradaRateioAdm, type ValoresPorGrupo,
 } from "../src/lib/rateioAdm/calculo";
 import { zerar, type Componentes } from "../src/lib/custoPessoal/componentes";
@@ -290,4 +290,67 @@ test("montarRateioAdm: centro sem ficha conta como contrato (recebe) e a linha d
   assert.equal(meses.length, 1);
   assert.deepEqual(meses[0].contratos.map((c) => [c.codccu, c.nome, c.valor]), [["999", "CCU 999", 1000]]);
   assert.equal(meses[0].pool.total, 1000, "janeiro de 2027 nao esta na lista de meses");
+});
+
+// ---------------------------------------------------------------- movimentosDoRateioAdm: o que o Resultado Operacional aplica (sai dos nucleos, entra nos contratos, soma zero)
+
+const centavosDos = (xs: ReadonlyArray<{ valor: number }>) => xs.reduce((s, x) => s + Math.round(x.valor * 100), 0);
+
+test("movimentosDoRateioAdm: o custo sai dos nucleos e entra nos contratos, e a soma de cada mes e' exatamente zero centavos", () => {
+  const mov = movimentosDoRateioAdm(montarRateioAdm(entrada()));
+  const ago = mov.filter((m) => m.mes === "2026-08");
+  assert.deepEqual(ago.map((m) => [m.codccu, m.valor]), [["13", -2600.5], ["14", -1700.25], ["100", 2236.39], ["200", 2064.36]]);
+  assert.equal(centavosDos(ago), 0);
+  const set = mov.filter((m) => m.mes === "2026-09");
+  assert.deepEqual(set.map((m) => [m.codccu, m.valor]), [["13", -1000], ["100", 600], ["200", 400]]);
+  assert.equal(centavosDos(set), 0);
+  assert.equal(mov.some((m) => m.mes === "2026-10"), false, "mes sem folha nao tem movimento");
+  assert.ok(mov.every((m) => m.valor !== 0), "valor zero nao vira movimento");
+  assert.ok(!mov.some((m) => m.codccu === "300"), "administrativo fora dos nucleos nao perde nem recebe");
+});
+
+test("movimentosDoRateioAdm: mes em que nenhum contrato pode receber nao move nada (o custo fica nos nucleos) e lista vazia nao gera movimento", () => {
+  const sem = montarRateioAdm({ ...entrada(), faturamento: new Map(), clt: [clt("13", "2026-08", { liquido: 1000 })], pj: [] });
+  assert.equal(sem[0].diferenca, 1000, "a aba avisa que nada foi dividido");
+  assert.deepEqual(movimentosDoRateioAdm(sem), []);
+  assert.deepEqual(movimentosDoRateioAdm([]), []);
+});
+
+test("movimentosDoRateioAdm: se o que sai e o que entra nao fecham ao centavo, o mes nao move nada (o total da empresa nunca muda)", () => {
+  const [ago] = montarRateioAdm(entrada());
+  const quebrado = { ...ago, contratos: ago.contratos.map((c, i) => (i === 0 ? { ...c, valor: c.valor + 0.01 } : c)) };
+  assert.deepEqual(movimentosDoRateioAdm([quebrado]), []);
+  assert.ok(movimentosDoRateioAdm([ago]).length > 0, "o mesmo mes, sem o centavo a mais, move");
+});
+
+test("movimentosDoRateioAdm: em muitos cenarios a soma dos movimentos de cada mes e' exatamente zero e o que sai e' o custo dos nucleos", () => {
+  let estado = 5; // gerador deterministico (mulberry32): o teste repete sempre igual
+  const aleatorio = () => {
+    estado = (estado + 0x6d2b79f5) | 0;
+    let t = Math.imul(estado ^ (estado >>> 15), 1 | estado);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const codigos = ["13", "14", "100", "200", "300", "999"];
+  const dinheiro = (maximo: number) => Math.round(aleatorio() * maximo * 100) / 100; // R$ com centavos exatos
+  let comMovimento = 0;
+  for (let i = 0; i < 400; i++) {
+    const folha: CltEntrada[] = Array.from({ length: Math.floor(aleatorio() * 14) }, () =>
+      clt(codigos[Math.floor(aleatorio() * codigos.length)], MESES[Math.floor(aleatorio() * MESES.length)], { liquido: dinheiro(50_000), inss: dinheiro(5_000), provFerias: dinheiro(2_500), proLabore: aleatorio() < 0.2 ? dinheiro(30_000) : 0 }, aleatorio() < 0.3 ? 0.5 : null),
+    );
+    const pjs: PjEntrada[] = Array.from({ length: Math.floor(aleatorio() * 5) }, () => pjl(codigos[Math.floor(aleatorio() * codigos.length)], MESES[Math.floor(aleatorio() * MESES.length)], dinheiro(40_000)));
+    const faturamento = new Map<string, number[]>(["100", "200", "999"].map((c): [string, number[]] => [c, MESES.map(() => (aleatorio() < 0.3 ? 0 : dinheiro(1_000_000)))]));
+    const rateios = montarRateioAdm({ ...entrada(), clt: folha, pj: pjs, faturamento, pesoPessoas: [0, 0.3, 0.6, 1][i % 4] });
+    const mov = movimentosDoRateioAdm(rateios);
+    for (const m of rateios) {
+      const doMes = mov.filter((x) => x.mes === m.mes);
+      assert.equal(centavosDos(doMes), 0, `soma de ${m.mes} no cenario ${i}`);
+      if (doMes.length > 0) {
+        assert.equal(-centavosDos(doMes.filter((x) => x.valor < 0)), Math.round(m.pool.total * 100), `o que sai dos nucleos em ${m.mes} no cenario ${i}`);
+        assert.ok(doMes.every((x) => (x.codccu === "13" || x.codccu === "14" ? x.valor < 0 : x.valor > 0)), `so' os nucleos perdem e so' os contratos recebem no cenario ${i}`);
+      }
+    }
+    if (mov.length > 0) comMovimento++;
+  }
+  assert.ok(comMovimento > 100, `o teste exercitou meses com movimento (${comMovimento} cenarios)`);
 });

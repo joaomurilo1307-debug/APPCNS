@@ -33,6 +33,8 @@ export type SeriesDoCentro = {
   custo: number[];
   pessoal: number[] | null;
   semNota?: number[];
+  /** Quanto do `pessoal` do mes veio do rateio ADM (negativo no nucleo ADM que perdeu o custo, positivo no contrato que recebeu). So' informa: o `pessoal` ja inclui. */
+  rateioAdm?: number[] | null;
 };
 
 export type LinhaDoResultado = FichaDoCentro & SeriesDoCentro;
@@ -81,7 +83,7 @@ export function somarSeries(linhas: ReadonlyArray<SeriesDoCentro>, nMeses: numbe
   const temPessoal = linhas.some((l) => l.pessoal);
   const soma1 = (f: (l: SeriesDoCentro) => number[] | null | undefined) =>
     Array.from({ length: nMeses }, (_, i) => arred(linhas.reduce((s, l) => s + (f(l)?.[i] ?? 0), 0)));
-  return { receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota) };
+  return { receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota), rateioAdm: soma1((l) => l.rateioAdm) };
 }
 
 /** Resultado mes a mes de um conjunto de centros (ja somados): resultado, margem e acumulado. */

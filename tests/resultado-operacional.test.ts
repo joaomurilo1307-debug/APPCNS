@@ -175,3 +175,19 @@ test("210 + 230 juntos: soma receita, custo e retencoes; so' junta quando as dua
   // retencoes somadas: 200 em jan e 400 em fev; resultado = (1400 - 200 - 500) + (1400 - 400 - 500) = 700 + 500
   assert.equal(resumir([m], [0, 1], SEM_PESSOAL).resultado, 1200);
 });
+
+test("rateio ADM: a serie acompanha o centro, a soma da empresa nao muda (o que entra nos contratos e' o que sai dos nucleos) e segue no 210 + 230 juntos", () => {
+  const nucleo = serie({ pessoal: [100, 100], rateioAdm: [-300, -100] }); // o nucleo ADM perdeu o custo que foi para os contratos
+  const contratoA = serie({ pessoal: [500, 600], rateioAdm: [200, 60] });
+  const contratoB = serie({ pessoal: [50, 50], rateioAdm: [100, 40] });
+  const s = somarSeries([nucleo, contratoA, contratoB], 2);
+  assert.deepEqual(s.rateioAdm, [0, 0], "o rateio so' muda o centro onde o custo aparece, nunca o total");
+  assert.deepEqual(s.pessoal, [650, 750]);
+  assert.deepEqual(somarSeries([serie()], 2).rateioAdm, [0, 0], "sem rateio: zeros");
+  // a linha do centro leva a serie do rateio; o 210 + 230 juntos soma as duas partes
+  const custos = [custoDe("210", [conta("Frota", [400, 400])]), custoDe("230", [conta("Frota", [100, 100])])];
+  const linhas = montarLinhas([centro("210", { pessoal: [50, 50], rateioAdm: [10, 20] }), centro("230", { pessoal: [30, 30], rateioAdm: [5, 5] })], custos, MESES, { base: "pagamento", tipo: "todos" });
+  assert.deepEqual(linhas.find((l) => l.codccu === "210")!.rateioAdm, [10, 20]);
+  const m = juntarCentros(linhas).find((l) => l.codccu === "210+230")!;
+  assert.deepEqual([m.pessoal, m.rateioAdm], [[80, 80], [15, 25]]);
+});

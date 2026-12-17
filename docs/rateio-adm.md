@@ -2,7 +2,7 @@
 
 Pedido do João (16/12/2026). Hoje o custo de pessoal dos **núcleos ADM** fica em cada centro de custo próprio. A regra pedida é **dividi-lo entre os contratos**, mês a mês, por um peso: **60% pelo número de pessoas** e **40% pelo faturamento bruto**.
 
-> **Estado:** esta etapa entrega só as duas abas de **conferência** em Custo de pessoal (**Rateio timesheet** e **Rateio ADM**). O rateio ADM **ainda não entra** nos valores do Custo de pessoal por centro nem no Resultado Operacional: isso só muda depois que o João conferir e autorizar.
+> **Estado:** as duas abas de **conferência** em Custo de pessoal (**Rateio timesheet** e **Rateio ADM**) estão no ar desde 16/12/2026 (PR #121). Depois da conferência, o João autorizou ("pode ligar") e o rateio ADM **já entra em Pessoal no Resultado Operacional** (ver "Onde entra no Resultado Operacional"). A aba **Custo por centro** e `/api/custo-pessoal` **não mudam**: continuam mostrando o custo no centro onde a pessoa está.
 
 ## A regra (`src/lib/rateioAdm/calculo.ts`, puro)
 
@@ -25,20 +25,34 @@ Pedido do João (16/12/2026). Hoje o custo de pessoal dos **núcleos ADM** fica 
 
 **Acesso:** as duas exigem o módulo restrito `custo_pessoal`; a do ADM exige também `medicao` e **ver todos os centros de custo** (o peso de um contrato depende de todos os outros). Nenhuma devolve nome de pessoa, exceto a lista pessoa a pessoa do timesheet, que é auditada.
 
+## Onde entra no Resultado Operacional
+
+`GET /api/resultado-operacional` (só para quem tem o módulo `custo_pessoal`) aplica o rateio sobre o Pessoal de cada centro (`src/app/api/resultado-operacional/route.ts`):
+
+- Usa **sempre os pesos padrão** (60% pessoas + 40% faturamento bruto, com o medido ainda sem nota); mudar os pesos na aba **só simula** e a aba avisa isso.
+- `movimentosDoRateioAdm` (`src/lib/rateioAdm/calculo.ts`) transforma cada mês do rateio em movimentos de R$: **negativo nos núcleos ADM** (o custo sai) e **positivo nos contratos** (o custo entra). A soma dos movimentos de cada mês é **exatamente zero centavos**: o total da empresa (e a linha "Resultado da empresa") **não muda**; só passa da estrutura administrativa para os contratos. Mês em que o que sai e o que entra não fecham ao centavo (por exemplo, nenhum contrato pode receber) **não move nada** e o custo fica nos núcleos.
+- A conta usa **todos os contratos** (o peso de um contrato depende dos outros), mas o movimento só é aplicado aos centros que a pessoa **pode ver**. Quem vê todos (o caso do rateio) fecha a soma da empresa; quem tem acesso a poucos centros vê só o que cai neles.
+- `centros[].rateioAdm` informa, por centro e mês, quanto do `pessoal` veio do rateio (positivo no contrato que recebeu, negativo no núcleo que perdeu). O `pessoal` **já inclui** esse valor; a informação só serve para a tela explicar ("inclui R$ X do rateio ADM", na aba Resultado do contrato). O topo da resposta traz `rateioAdm: { ativo, pesoPessoas, comSemNota, erro? }` para os avisos da tela.
+- Se o cálculo do rateio falhar, o custo fica nos núcleos (como antes), `rateioAdm.erro` é `true` e a tela avisa. Nada mais depende dele.
+- **O que aparece diferente:** no Resultado Operacional, o Pessoal dos núcleos ADM cai para o que não entrou no rateio e o Pessoal dos contratos sobe; as visões "Só contratos", Engenharia e Ambiental agora **carregam a parte do ADM**; "Estrutura administrativa" fica só com os custos do Senior desses centros e com o pessoal dos centros administrativos fora dos núcleos. A aba **Custo por centro** não muda.
+
 ## Dados
 
 Nada novo é gravado: as duas abas só leem (`CustoPessoalMes`, `PjCustoMes`, timesheet, medição, faturamento e fichas dos contratos). Nenhum nome, valor ou CNPJ de pessoa fica no código, nos testes ou aqui (repositório público).
 
 ## Decisões em aberto
 
-- Ativar o rateio ADM no Custo de pessoal por centro e no Resultado Operacional (hoje só conferência).
-- Faturamento com ou sem o medido ainda sem nota (hoje com, como na receita bruta; dá para simular na aba).
+- Mostrar o rateio ADM também no Custo de pessoal por centro (hoje só no Resultado Operacional; a tela por centro continua com o custo onde a pessoa está).
+- Faturamento com ou sem o medido ainda sem nota (hoje com, como na receita bruta; dá para simular na aba, mas o Resultado usa sempre com).
 - Centros administrativos fora dos núcleos (hoje ficam como estão) e o que sobra no núcleo de quem faz timesheet (hoje entra no rateio).
 
 ## Testes
 
-`tests/rateio-adm.test.ts` (exemplo dos 16%, soma idêntica ao centavo em 2.000 cenários, parcelas ausentes, pesos fora do intervalo, mês montado à mão) e `tests/timesheet-conferencia.test.ts` (antes × depois, enviou × recebeu, pessoa a pessoa, diferença detectada). Dados inventados.
+`tests/rateio-adm.test.ts` (exemplo dos 16%, soma idêntica ao centavo em 2.000 cenários, parcelas ausentes, pesos fora do intervalo, mês montado à mão, e os **movimentos do Resultado**: sai dos núcleos, entra nos contratos, soma zero em cada mês em 400 cenários, mês que não fecha não move nada), `tests/resultado-operacional.test.ts` (a série do rateio acompanha o centro, soma zero na empresa e segue no 210 + 230) e `tests/timesheet-conferencia.test.ts` (antes × depois, enviou × recebeu, pessoa a pessoa, diferença detectada). Dados inventados.
 
 ## Rollback
 
-Reverter o PR: as duas abas somem e o Custo de pessoal volta a ter só a visão por centro. Nada é gravado, então não há dado a desfazer.
+- **Desligar só a ligação com o Resultado Operacional:** reverter o PR que a ligou (16/12/2026). O Resultado volta a mostrar o custo dos núcleos ADM na estrutura administrativa; as duas abas de conferência continuam.
+- **Remover também as abas:** reverter o PR #121.
+
+Nada é gravado, então não há dado a desfazer. Depois de reverter, esperar os dois builds do merge e rodar o `update` do projeto na Hostinger (POST sem corpo).
