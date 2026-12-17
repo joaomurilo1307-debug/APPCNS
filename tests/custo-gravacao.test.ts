@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gravarDetalhe, gravarItens } from "../src/lib/custos/atualizacaoCusto";
 import type { ItemCusto, LinhaDetalheCusto } from "../src/lib/custos/motorCustoContrato";
-import { NOME_OFICIAL_DO_CENTRO, nomeDoCentroNaTela } from "../src/lib/custos/nomeCentro";
+import { alinharNomesDosContratos, nomeDoCentroNaTela, nomeOficialDoCentro, nomesDeContratoATrocar } from "../src/lib/custos/nomeCentro";
+import { NOMES_DE_EXIBICAO } from "../src/lib/contratos/nomesDeExibicao";
 import { CENTROS } from "../src/lib/areas";
 
 // Banco em memoria so' com o que a gravacao usa (nada de Postgres): confere o que e' criado, atualizado e REMOVIDO.
@@ -109,47 +110,108 @@ test("gravarDetalhe: substitui tudo e preenche fornecedor/datas pelo titulo", as
   assert.equal(gravado[1].dataPagamento, null);
 });
 
-// ---- nome do centro (17/12/2026): o 1120 (ADM DIRETORIA no Senior) aparecia como "ADM ECC MRN" e o 1130 (ADM ECC MRN) como "ADM Geral (brindes/diversos)"
-test("nomeDoCentroNaTela: 1120 e 1130 usam sempre o nome oficial do Senior, mesmo com o nome trocado guardado", () => {
+// ---- nome do centro (17/12/2026): vale o nome do cadastro do Senior (E044CCU); so' 210 e 230 tem nome de exibicao (decisao da diretoria, nomesDeExibicao.ts)
+const SENIOR = new Map([
+  ["1120", "ADM DIRETORIA"],
+  ["1130", "ADM ECC MRN"],
+  ["102325", "MACFROTAS CT 4336/2026"],
+  ["70", "ALCOA PR 100/2022"],
+  ["190", "MRN CT 3748/2023"],
+  ["210", "MRN CT 3686/2023"],
+  ["230", "MRN CT 3687/2023"],
+]);
+const oficial = (ccu: string) => nomeOficialDoCentro(ccu, SENIOR.get(ccu));
+
+test("nomeDoCentroNaTela: o nome do Senior vale para todos os centros; 210 e 230 ficam com o nome de exibicao", () => {
   assert.equal(nomeDoCentroNaTela("1120", "ADM ECC MRN", "ADM DIRETORIA"), "ADM DIRETORIA");
   assert.equal(nomeDoCentroNaTela("1130", "ADM Geral (brindes/diversos)", "ADM ECC MRN"), "ADM ECC MRN");
-  assert.equal(nomeDoCentroNaTela("1120", undefined, undefined), "ADM DIRETORIA", "mesmo sem nome guardado e sem descricao do Senior");
-  assert.equal(nomeDoCentroNaTela("1130", "", "qualquer outra descricao"), "ADM ECC MRN");
+  assert.equal(nomeDoCentroNaTela("102325", "ADM Frota (manutencao de veiculos)", "MACFROTAS CT 4336/2026"), "MACFROTAS CT 4336/2026");
+  assert.equal(nomeDoCentroNaTela("70", "ALCOA JURUTI PR 100/2022", "  ALCOA PR 100/2022 "), "ALCOA PR 100/2022", "espacos sobrando saem");
+  assert.equal(nomeDoCentroNaTela("210", "MRN CT 3686/2023", "MRN CT 3686/2023"), "MRN CT 3686 + 3687");
+  assert.equal(nomeDoCentroNaTela("230", "MRN CT 3687 LT", "MRN CT 3687/2023"), "MRN CT 3687 LT");
 });
 
-test("nomeDoCentroNaTela: os demais centros nao mudam (nome guardado vence; centro novo usa a descricao do Senior)", () => {
-  assert.equal(nomeDoCentroNaTela("230", "MRN CT 3687 LT", "MRN CT 3687/2023"), "MRN CT 3687 LT", "apelido de proposito continua");
-  assert.equal(nomeDoCentroNaTela("102315", "ADM Estrutura/Sede (aluguel, IPTU, juridico, contabil)", "ADM SEDE"), "ADM Estrutura/Sede (aluguel, IPTU, juridico, contabil)");
-  assert.equal(nomeDoCentroNaTela("102510", undefined, "  NOVO CONTRATO CT 1/2027 "), "102510 - NOVO CONTRATO CT 1/2027");
-  assert.equal(nomeDoCentroNaTela("102510", undefined, undefined), "CCU 102510");
-  assert.equal(nomeDoCentroNaTela("102510", "", "   "), "CCU 102510");
+test("nomeDoCentroNaTela: sem descricao do Senior fica o nome gravado; sem nada, CCU n", () => {
+  assert.equal(nomeDoCentroNaTela("999", "Nome gravado", undefined), "Nome gravado");
+  assert.equal(nomeDoCentroNaTela("999", "Nome gravado", "   "), "Nome gravado");
+  assert.equal(nomeDoCentroNaTela("999", undefined, null), "CCU 999");
+  assert.equal(nomeDoCentroNaTela("999", "", ""), "CCU 999");
+  assert.equal(nomeOficialDoCentro("999", undefined), null);
+  assert.equal(nomeOficialDoCentro("210", undefined), "MRN CT 3686 + 3687", "o nome de exibicao nao depende do Senior");
 });
 
-test("nomeDoCentroNaTela: o nome oficial e' o mesmo do catalogo de centros (areas.ts) e nenhum nome se repete", () => {
-  for (const [ccu, nome] of NOME_OFICIAL_DO_CENTRO) assert.equal(CENTROS.find((c) => c.ccu === ccu)?.nome, nome, `CC ${ccu}`);
-  assert.equal(new Set(NOME_OFICIAL_DO_CENTRO.values()).size, NOME_OFICIAL_DO_CENTRO.size);
+test("nomeDoCentroNaTela: o nome de exibicao de 210 e 230 e' o mesmo do catalogo de centros (areas.ts)", () => {
+  for (const [ccu, nome] of Object.entries(NOMES_DE_EXIBICAO)) assert.equal(CENTROS.find((c) => c.ccu === ccu)?.nome, nome, `CC ${ccu}`);
 });
 
-test("gravarItens: o nome trocado do 1120 e do 1130 e' corrigido na gravacao, sem mexer em valor, e a segunda rodada nao muda mais nada", async () => {
+test("gravarItens: os nomes dos centros passam a ser os do Senior, sem mexer em valor, e a segunda rodada nao muda mais nada", async () => {
   const banco = bancoFalso([
     { id: "a", codccu: "1120", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 100, contrato: "ADM ECC MRN", teamId: null },
     { id: "b", codccu: "1120", contaFinanceira: "Internet", competencia: d("2026-02"), valor: 80, contrato: "ADM ECC MRN", teamId: null },
     { id: "c", codccu: "1130", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 7, contrato: "ADM Geral (brindes/diversos)", teamId: null },
-    { id: "e", codccu: "230", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 5, contrato: "MRN CT 3687 LT", teamId: null },
+    { id: "e", codccu: "102325", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 9, contrato: "ADM Frota (manutencao de veiculos)", teamId: null },
+    { id: "f", codccu: "70", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 4, contrato: "ALCOA JURUTI PR 100/2022", teamId: null },
+    { id: "g", codccu: "190", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 3, contrato: "MRN CT 3748/2023", teamId: null },
+    { id: "h", codccu: "210", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 2, contrato: "MRN CT 3686 + 3687", teamId: null },
+    { id: "i", codccu: "230", contaFinanceira: "Internet", competencia: d("2026-01"), valor: 1, contrato: "MRN CT 3687 LT", teamId: null },
   ]);
-  const guardado = new Map([
-    ["1120", "ADM ECC MRN"],
-    ["1130", "ADM Geral (brindes/diversos)"],
-    ["230", "MRN CT 3687 LT"],
-  ]);
-  const nome = (c: string) => nomeDoCentroNaTela(c, guardado.get(c), undefined);
-  const itens = [item("1120", "Internet", "2026-01", 100), item("1120", "Internet", "2026-02", 80), item("1130", "Internet", "2026-01", 7), item("230", "Internet", "2026-01", 5)];
-  const r1 = await gravarItens(banco.api, itens, nome);
-  assert.deepEqual(r1, { criadas: 0, atualizadas: 3, removidas: 0 });
-  const resumo = banco.contas.map((c) => `${c.codccu}|${c.competencia.toISOString().slice(0, 7)}|${c.valor}|${c.contrato}`).sort();
-  assert.deepEqual(resumo, ["1120|2026-01|100|ADM DIRETORIA", "1120|2026-02|80|ADM DIRETORIA", "1130|2026-01|7|ADM ECC MRN", "230|2026-01|5|MRN CT 3687 LT"]);
-  // segunda rodada: o nome guardado agora e' o novo e nada mais muda
+  const guardado = new Map<string, string>();
   for (const c of banco.contas) guardado.set(c.codccu, c.contrato);
+  const nome = (c: string) => nomeDoCentroNaTela(c, guardado.get(c), SENIOR.get(c));
+  const itens = banco.contas.map((c) => item(c.codccu, c.contaFinanceira, c.competencia.toISOString().slice(0, 7), c.valor));
+  const r1 = await gravarItens(banco.api, itens, nome);
+  assert.deepEqual(r1, { criadas: 0, atualizadas: 5, removidas: 0 }, "1120 (2 linhas), 1130, 102325 e 70; 190, 210 e 230 ja estavam certos");
+  const resumo = banco.contas.map((c) => `${c.codccu}|${c.competencia.toISOString().slice(0, 7)}|${c.valor}|${c.contrato}`).sort();
+  assert.deepEqual(resumo, [
+    "102325|2026-01|9|MACFROTAS CT 4336/2026",
+    "1120|2026-01|100|ADM DIRETORIA",
+    "1120|2026-02|80|ADM DIRETORIA",
+    "1130|2026-01|7|ADM ECC MRN",
+    "190|2026-01|3|MRN CT 3748/2023",
+    "210|2026-01|2|MRN CT 3686 + 3687",
+    "230|2026-01|1|MRN CT 3687 LT",
+    "70|2026-01|4|ALCOA PR 100/2022",
+  ]);
+  for (const c of banco.contas) guardado.set(c.codccu, c.contrato); // segunda rodada: o nome gravado agora e' o novo
   const r2 = await gravarItens(banco.api, itens, nome);
   assert.deepEqual(r2, { criadas: 0, atualizadas: 0, removidas: 0 });
+});
+
+test("nomesDeContratoATrocar: so' renomeia contrato que o administrador nunca editou e cujo nome difere do oficial", () => {
+  const t = (h: number) => new Date(Date.UTC(2026, 11, 1, 12, 0, 0) + h * 3_600_000);
+  const c = (id: string, codccu: string, nome: string, editado = false) => ({ id, codccu, nome, createdAt: t(0), updatedAt: editado ? t(48) : t(0) });
+  const trocas = nomesDeContratoATrocar(
+    [
+      c("a", "1120", "ADM ECC MRN"), // errado e nunca editado: troca
+      c("b", "1130", "ADM Geral (brindes/diversos)"),
+      c("c", "102325", "ADM Frota (manutencao de veiculos)"),
+      c("d", "70", "ALCOA JURUTI PR 100/2022", true), // o administrador ja mexeu na ficha: fica
+      c("e", "210", "MRN CT 3686 + 3687", true), // nome de exibicao da diretoria (ficha editada): fica
+      c("f", "190", "MRN CT 3748/2023"), // ja igual ao Senior: nada
+      c("g", "999", "Centro sem descricao no Senior"), // sem nome oficial: nada
+      c("h", "230", "MRN CT 3687/2023"), // nunca editado e ainda com o nome do Senior: vai para o nome de exibicao
+    ],
+    oficial
+  );
+  assert.deepEqual(trocas.map((x) => `${x.id}|${x.nome}`), ["a|ADM DIRETORIA", "b|ADM ECC MRN", "c|MACFROTAS CT 4336/2026", "h|MRN CT 3687 LT"]);
+  assert.ok(trocas.every((x) => x.updatedAt.getTime() === t(0).getTime()), "a data de edicao nao muda");
+});
+
+test("alinharNomesDosContratos: grava so' as trocas, preserva a data de edicao e a segunda rodada nao troca nada", async () => {
+  const criado = new Date("2026-12-01T12:00:00.000Z");
+  const linhas = [
+    { id: "a", codccu: "1120", nome: "ADM ECC MRN", createdAt: criado, updatedAt: criado },
+    { id: "b", codccu: "70", nome: "ALCOA JURUTI PR 100/2022", createdAt: criado, updatedAt: new Date("2026-12-09T12:00:00.000Z") },
+  ];
+  const db: any = {
+    contrato: {
+      findMany: async () => linhas.map((l) => ({ ...l })),
+      update: async ({ where, data }: any) => Object.assign(linhas.find((l) => l.id === where.id)!, data),
+    },
+  };
+  assert.equal(await alinharNomesDosContratos(db, oficial), 1);
+  assert.equal(linhas[0].nome, "ADM DIRETORIA");
+  assert.equal(linhas[0].updatedAt.getTime(), criado.getTime(), "renomear sozinho nao conta como edicao");
+  assert.equal(linhas[1].nome, "ALCOA JURUTI PR 100/2022", "ficha editada pelo administrador fica como esta");
+  assert.equal(await alinharNomesDosContratos(db, oficial), 0);
 });

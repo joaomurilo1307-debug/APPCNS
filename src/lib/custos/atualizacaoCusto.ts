@@ -22,7 +22,7 @@ import {
   type ItemCusto,
   type LinhaDetalheCusto,
 } from "./motorCustoContrato";
-import { nomeDoCentroNaTela } from "./nomeCentro";
+import { alinharNomesDosContratos, nomeDoCentroNaTela, nomeOficialDoCentro } from "./nomeCentro";
 
 export const TEMPO_MAXIMO_EXECUCAO_MS = 25 * 60_000; // execucao "EXECUTANDO" mais antiga que isso morreu (reinicio do container)
 export const INTERVALO_MINIMO_MS = 2 * 60_000; // nao refaz a leitura se acabou de terminar
@@ -125,7 +125,7 @@ async function executar(id: string) {
       throw new Error(`O cálculo gerou ${itens.length} linhas contra ${antes} já gravadas (menos da metade) — suspeita de leitura incompleta do Senior, nada foi alterado.`);
     }
 
-    // ---- nomes de contrato: mantem o que ja aparece na tela; CCU novo usa a descricao do Senior; 1120 e 1130 usam o nome oficial (ver nomeCentro.ts)
+    // ---- nomes de contrato: o do cadastro do Senior para todos os centros (210 e 230: nome de exibicao da diretoria); sem descricao do Senior, mantem o que ja aparece (ver nomeCentro.ts)
     const nomesAtuais = await prisma.custoContaFinanceira.findMany({ distinct: ["codccu"], select: { codccu: true, contrato: true } });
     const nomePorCcu = new Map(nomesAtuais.map((n) => [n.codccu, n.contrato]));
     const ccusNovos: string[] = [];
@@ -145,6 +145,14 @@ async function executar(id: string) {
     const backupRegraV2 = await criarBackupRegraV2();
     const resultadoGravacao = await gravarItens(prisma, itens, nomeContrato);
     await gravarDetalhe(prisma, detalhe, info);
+
+    // ---- a ficha de cada contrato acompanha o nome oficial do centro (so' as que o administrador nunca editou). Separado do custo: se falhar, o custo ja gravado vale.
+    let contratosRenomeados: number | { erro: string } = 0;
+    try {
+      contratosRenomeados = await alinharNomesDosContratos(prisma, (codccu) => nomeOficialDoCentro(codccu, dados.ccus.get(codccu)));
+    } catch (e) {
+      contratosRenomeados = { erro: (e instanceof Error ? e.message : String(e)).slice(0, 300) };
+    }
 
     // ---- rateio de cada titulo (entrada + previsoes): alimenta Previsao e Ao vivo. Separado do custo: se falhar, o custo ja gravado vale e a atualizacao segue OK.
     let rateioDosTitulos: unknown = null;
@@ -170,6 +178,7 @@ async function executar(id: string) {
       atualizadas: resultadoGravacao.atualizadas,
       removidas: resultadoGravacao.removidas,
       ccusNovos,
+      contratosRenomeados,
       contasNovas,
       descartadas,
       adiantamentos: detalhe.filter((d) => d.baixa === "ADIANTAMENTO").length,
