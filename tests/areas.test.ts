@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AREAS, AREA_POR_CCU, CENTROS, areaDoCentro, ccusDaArea, filtrarTitulosPorSelecao, gravarSelecao, lerArea, lerSelecao } from "../src/lib/areas";
+import { AREAS, AREA_POR_CCU, CENTROS, admDeArea, areaDoCentro, ccusDaArea, filtrarTitulosPorSelecao, gravarSelecao, lerArea, lerSelecao } from "../src/lib/areas";
 import { aplicarSelecaoAoEscopo, escopoDeCustos, escopoDeVisao, limparCacheDeAcompanhamento, montarEscopo, podeVerCcu } from "../src/lib/custos/acesso";
 import { lerCentrosDoSenior, nomesDosCentros } from "../src/lib/acesso/contratosDisponiveis";
 import { MODULOS_POR_CENTRO_DE_CUSTO, modulosVisiveisNoMenu, type ModuloId } from "../src/lib/acesso/catalogo";
@@ -33,10 +33,19 @@ test("areas: 107 centros de custo com nome, cada um em uma area so'; centro desc
   assert.equal(Object.keys(AREA_POR_CCU).length, 107);
   for (const a of AREAS) assert.ok(ccusDaArea(a.valor).length > 0, a.valor);
   assert.equal(AREAS.reduce((s, a) => s + ccusDaArea(a.valor).length, 0), 107);
-  assert.equal(CENTROS.filter((c) => c.area === "ADMINISTRATIVO").length, 21); // os ADM aparecem na lista para marcar
+  assert.equal(CENTROS.filter((c) => c.area === "ADMINISTRATIVO").length, 20); // os ADM aparecem na lista para marcar (os 3 ADM de area ficam na area deles)
   assert.equal(areaDoCentro("999999"), null);
   assert.equal(areaDoCentro(null), null);
   assert.equal(areaDoCentro(" 190 "), "AMBIENTAL");
+});
+
+test("areas: ADM de area (17/12/2026) - ADM Engenharia em Engenharia; ADM Meio Ambiente e ADM Desenvolvimento Humano e Social em Ambiental", () => {
+  assert.equal(admDeArea("102295"), "ENGENHARIA");
+  assert.equal(admDeArea("102285"), "AMBIENTAL");
+  assert.equal(admDeArea(" 102305 "), "AMBIENTAL");
+  assert.equal(admDeArea("13"), null, "ADM da empresa nao e' ADM de area");
+  assert.equal(admDeArea(null), null);
+  for (const cc of ["102295", "102285", "102305"]) assert.equal(areaDoCentro(cc), admDeArea(cc), `o ADM de area ${cc} esta na area dele no cadastro`);
 });
 
 test("areas: lerArea e lerSelecao aceitam so' o que e' valido; o resto e' sem filtro", () => {

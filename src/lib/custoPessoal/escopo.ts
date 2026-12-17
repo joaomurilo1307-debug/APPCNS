@@ -3,7 +3,7 @@
 // Os nomes sao os da lotacao da "LISTAGEM DE ATIVOS" (os mesmos dos nucleos ADM). Os codigos do HCM (folha) e do ERP (sistema) sao diferentes
 // para alguns centros: ADM MARKETING e' o 21 no HCM e o 17 no ERP (o 17 do HCM e' um contrato). `codccu` e' sempre o do SISTEMA.
 
-import { areaDoCentro, CENTROS } from "../areas";
+import { admDeArea, areaDoCentro, CENTROS } from "../areas";
 
 export type NucleoAdm = { codccu: string; ccuHcm: string; nome: string };
 
@@ -37,9 +37,13 @@ export const GRUPOS_CENTRO: ReadonlyArray<{ id: GrupoCentro; rotulo: string }> =
   { id: "OUTROS", rotulo: "Outros" },
 ];
 
-/** Grupo do centro de custo (codigo do SISTEMA): nucleo ADM, area do contrato ou "Outros" (sem area definida ou administrativo fora dos nucleos). */
+/**
+ * Grupo do centro de custo (codigo do SISTEMA): nucleo ADM, area do contrato ou "Outros" (sem area definida ou administrativo fora dos nucleos).
+ * O ADM DE AREA (ADM Engenharia; ADM Meio Ambiente; ADM Desenvolvimento Humano e Social) fica no grupo da area dele, nao entre os nucleos ADM da empresa (Joao, 17/12/2026);
+ * o custo dos dois que sao nucleos continua saindo no rateio ADM, so' que para os contratos da propria area.
+ */
 export function grupoDoCentro(codccu: string): GrupoCentro {
-  if (CCUS_ADM.has(codccu)) return "NUCLEO_ADM";
+  if (CCUS_ADM.has(codccu) && !admDeArea(codccu)) return "NUCLEO_ADM";
   const area = areaDoCentro(codccu);
   return area === "ENGENHARIA" ? "ENGENHARIA" : area === "AMBIENTAL" ? "AMBIENTAL" : "OUTROS";
 }

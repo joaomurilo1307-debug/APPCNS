@@ -5,6 +5,8 @@
 // O Senior NAO guarda gestor nem coordenador por contrato: a area vem desta tabela, nao de pessoas. Centro de custo que nao esta aqui (contrato novo) aparece so' sem filtro
 // ate ser acrescentado. Para mudar: editar a linha do centro de custo e publicar.
 // Acrescentados em 09/12/2026 (contratos novos no Senior, pelas mesmas regras do Joao): Jaguar 102475, 102485 e 102495 = Engenharia; MRN 4430 (102455), ALCOA 3263855 (102465) e AMG 709 (102505) = Ambiental.
+// 17/12/2026 (Joao): tres centros "ADM" pertencem a uma area de negocio e nao ao administrativo da empresa -- ADM ENGENHARIA (102295) = Engenharia; ADM MEIO AMBIENTE E SUSTENTABILIDADE (102285) e
+// ADM DESENVOLVIMENTO HUMANO E SOCIAL (102305) = Ambiental (o 102305 estava em Administrativo). Ver `ADM_DE_AREA` abaixo.
 
 export type Area = "ENGENHARIA" | "AMBIENTAL" | "ADMINISTRATIVO";
 export type Centro = { ccu: string; nome: string; area: Area };
@@ -106,7 +108,7 @@ export const CENTROS: ReadonlyArray<Centro> = [
   { ccu: "1100", nome: "ADM COMERCIAL", area: "ADMINISTRATIVO" },
   { ccu: "13", nome: "ADM DEPARTAMENTO PESSOAL", area: "ADMINISTRATIVO" },
   { ccu: "19", nome: "ADM DESENVOLVIMENTO E INOVACAO", area: "ADMINISTRATIVO" },
-  { ccu: "102305", nome: "ADM DESENVOLVIMENTO HUMANO E SOCIAL", area: "ADMINISTRATIVO" },
+  { ccu: "102305", nome: "ADM DESENVOLVIMENTO HUMANO E SOCIAL", area: "AMBIENTAL" },
   { ccu: "1120", nome: "ADM DIRETORIA", area: "ADMINISTRATIVO" },
   { ccu: "1130", nome: "ADM ECC MRN", area: "ADMINISTRATIVO" },
   { ccu: "102265", nome: "ADM FINANCEIRO", area: "ADMINISTRATIVO" },
@@ -133,6 +135,15 @@ export const COOKIE_VISAO = "visao_ccus";
 
 /** Area de um centro de custo; null = ainda sem area definida (aparece so' sem filtro). */
 export const areaDoCentro = (codccu: string | null | undefined): Area | null => AREA_POR_CCU[String(codccu ?? "").trim()] ?? null;
+
+/**
+ * ADM DE AREA (Joao, 17/12/2026): centros "ADM" que pertencem a uma area de negocio, nao ao administrativo da empresa. Seguem como estrutura administrativa (tipo ADMINISTRATIVO),
+ * mas aparecem na area deles (nao na lista dos administrativos), entram no resultado dessa area e, os que sao nucleos do rateio ADM, so' dividem o custo entre os contratos da propria area.
+ */
+export const ADM_DE_AREA: Readonly<Record<string, Area | undefined>> = { "102295": "ENGENHARIA", "102285": "AMBIENTAL", "102305": "AMBIENTAL" };
+
+/** Area a que o centro pertence quando e' um ADM de area (Engenharia ou Ambiental); null = nao e'. */
+export const admDeArea = (codccu: string | null | undefined): Area | null => ADM_DE_AREA[String(codccu ?? "").trim()] ?? null;
 
 /** "ENGENHARIA" -> area (qualquer outra coisa = null). */
 export function lerArea(valor: string | null | undefined): Area | null {

@@ -12,12 +12,19 @@ import { Sparkline } from "@/components/custos/graficos";
 import BotaoExcel from "@/components/BotaoExcel";
 import GerenciarContratosAtivos from "@/components/contratos/GerenciarContratosAtivos";
 import type { AbaExcel } from "@/lib/exportarExcel";
+import { admDeArea, AREAS } from "@/lib/areas";
 
 type Ficha = { id: string; codccu: string; nome: string; tipo: string; status: string; acompanharResultados: boolean; cliente: string | null; numero: string | null; vigenciaInicio: string | null; vigenciaFim: string | null; valor: number | null };
 type Resp = { contratos: ContratoCusto[]; meses: string[]; mesCorrente: string };
 
 const soma = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const dataBr = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+// ADM de area (ADM Engenharia, ADM Meio Ambiente, ADM Desenvolvimento Humano e Social) pertence a area dele: aparece entre os contratos, nao entre os administrativos da empresa (Joao, 17/12/2026)
+const grupoDoTipo = (f: Ficha): "CONTRATO" | "ADMINISTRATIVO" => (f.tipo === "ADMINISTRATIVO" && !admDeArea(f.codccu) ? "ADMINISTRATIVO" : "CONTRATO");
+const rotuloAdm = (codccu: string): string => {
+  const a = admDeArea(codccu);
+  return a ? `ADM · ${AREAS.find((x) => x.valor === a)?.rotulo ?? a}` : "Administrativo";
+};
 
 export default function ContratosPage() {
   const [fichas, setFichas] = useState<Ficha[] | null>(null);
@@ -83,7 +90,7 @@ export default function ContratosPage() {
 
   const filtradas = useMemo(() => {
     const t = busca.trim().toLowerCase();
-    const l = linhas.filter(({ ficha: f }) => (tipo === "todos" || f.tipo === tipo) && (status === "todos" || f.status === status) && (!t || `${f.codccu} ${f.nome} ${f.cliente ?? ""} ${f.numero ?? ""}`.toLowerCase().includes(t)));
+    const l = linhas.filter(({ ficha: f }) => (tipo === "todos" || grupoDoTipo(f) === tipo) && (status === "todos" || f.status === status) && (!t || `${f.codccu} ${f.nome} ${f.cliente ?? ""} ${f.numero ?? ""}`.toLowerCase().includes(t)));
     return l.sort((a, b) => (ordem === "custo" ? b.total - a.total : ordem === "nome" ? a.ficha.nome.localeCompare(b.ficha.nome, "pt-BR") : a.ficha.codccu.localeCompare(b.ficha.codccu, undefined, { numeric: true })));
   }, [linhas, busca, tipo, status, ordem]);
 
@@ -103,7 +110,7 @@ export default function ContratosPage() {
         ...mesesAsc.map((m) => ({ titulo: mesCurto(m), tipo: "moeda" as const })),
       ],
       linhas: filtradas.map(({ ficha: f, total, serie }) => [
-        f.codccu, f.nome, f.tipo === "CONTRATO" ? "Contrato" : "Administrativo", f.status === "ATIVO" ? "Ativo" : "Encerrado", f.acompanharResultados ? "Incluído" : "Fora dos resultados", f.cliente ?? "", f.numero ?? "",
+        f.codccu, f.nome, f.tipo === "CONTRATO" ? "Contrato" : rotuloAdm(f.codccu), f.status === "ATIVO" ? "Ativo" : "Encerrado", f.acompanharResultados ? "Incluído" : "Fora dos resultados", f.cliente ?? "", f.numero ?? "",
         f.vigenciaInicio, f.vigenciaFim, f.valor, total, ...mesesAsc.map((_, i) => serie[i] ?? 0),
       ]),
     }];
@@ -185,7 +192,7 @@ export default function ContratosPage() {
                   <Link key={f.id} href={`/contratos/${f.codccu}`} className="group block rounded-2xl border border-gray-100 bg-white p-5 shadow-soft transition hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-md">
                     <div className="flex items-center gap-2">
                       <span className="rounded-md bg-teal-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-teal-800">CCU {f.codccu}</span>
-                      {f.tipo === "ADMINISTRATIVO" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Administrativo</span>}
+                      {f.tipo === "ADMINISTRATIVO" && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">{rotuloAdm(f.codccu)}</span>}
                       {f.status === "ENCERRADO" && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">Encerrado</span>}
                       {!f.acompanharResultados && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Fora dos resultados</span>}
                       <span className="ml-auto text-gray-300 transition group-hover:text-brand">→</span>
