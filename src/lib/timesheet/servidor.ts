@@ -3,7 +3,7 @@
 // Qualquer falha na leitura do timesheet devolve o custo SEM rateio (a tela segue como antes) e conta no `info.erro`.
 
 import type { prisma as prismaReal } from "@/lib/prisma";
-import { IDS_COMPONENTES, type ComponenteId, type Componentes } from "@/lib/custoPessoal/componentes";
+import { folhaDeCentavos, folhaEmCentavos, type Componentes } from "@/lib/custoPessoal/componentes";
 import { chavePessoa } from "@/lib/pjs/mesclar";
 import { chaveContrato, ligarChaves, montarPlanos, ratearLinhas, religarPlanos, STATUS_QUE_RATEIA, type HoraTs, type LinhaRateada, type StatusTs } from "./rateio";
 
@@ -35,18 +35,7 @@ export type InfoRateio = {
 
 export type CustoRateado = { clt: LinhaRateada<LinhaClt>[]; pj: LinhaRateada<LinhaPj>[]; info: InfoRateio };
 
-const CAMPOS_CLT: ReadonlyArray<ComponenteId | "salarioBase" | "total"> = [...IDS_COMPONENTES, "salarioBase", "total"];
-
-const escalarClt = (l: LinhaClt, f: number): LinhaClt => {
-  const o: LinhaClt = { ...l };
-  for (const c of CAMPOS_CLT) o[c] = l[c] * f;
-  return o;
-};
-const somarClt = (a: LinhaClt, b: LinhaClt): LinhaClt => {
-  const o: LinhaClt = { ...a };
-  for (const c of CAMPOS_CLT) o[c] = a[c] + b[c];
-  return o;
-};
+// O rateio divide em centavos inteiros (a soma dos centros e' a mesma de antes, ao centavo): na folha, cada componente e o salario base; o total sai dos componentes.
 const pesoClt = (l: LinhaClt) => l.total + l.proLabore;
 
 const infoVazia = (ativo: boolean, erro?: string): InfoRateio => ({ ativo, pessoasRateadas: { clt: 0, pj: 0 }, porMes: [], semLigacao: [], aproximadas: [], conflitos: 0, homonimos: 0, contratosSemCentro: [], ...(erro ? { erro } : {}) });
@@ -103,11 +92,11 @@ export async function custoRateado(db: typeof prismaReal): Promise<CustoRateado>
 
     const rClt = ratearLinhas(clt, planos, {
       chave: (l) => chavePessoa(l.nome), mes: (l) => l.mes, codccu: (l) => l.codccu, peso: pesoClt,
-      comCentro: (l, codccu) => ({ ...l, codccu, nomeCentro: null, origemCc: "timesheet" }), escalar: escalarClt, somar: somarClt,
+      comCentro: (l, codccu) => ({ ...l, codccu, nomeCentro: null, origemCc: "timesheet" }), emCentavos: folhaEmCentavos, deCentavos: folhaDeCentavos,
     });
     const rPj = ratearLinhas(pj, planos, {
       chave: (l) => chavePessoa(l.pessoa), mes: (l) => l.mes, codccu: (l) => l.codccu, peso: (l) => l.valor,
-      comCentro: (l, codccu) => ({ ...l, codccu }), escalar: (l, f) => ({ ...l, valor: l.valor * f }), somar: (a, b) => ({ ...a, valor: a.valor + b.valor }),
+      comCentro: (l, codccu) => ({ ...l, codccu }), emCentavos: (l) => [Math.round(l.valor * 100)], deCentavos: (l, c) => ({ ...l, valor: c[0] / 100 }),
     });
 
     const porMes = new Map<string, { pessoas: number; custo: number }>();

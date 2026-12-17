@@ -4,7 +4,7 @@
 // Regras:
 // - So' "Aprovado" ratea. Aberto, pendente, reprovado ou sem lancamento: o custo fica no centro de custo de origem (o da folha, ou o da tabela do DP para PJ).
 // - Horas em contrato que nao tem centro de custo proprio (ferias, ausencias, atestado...) ficam no centro de origem: a pessoa continua com essa fatia onde ja estava.
-// - O total da pessoa no mes NAO muda: so' passa a ser dividido (a soma dos centros e' sempre igual ao que era).
+// - O total da pessoa no mes NAO muda: so' passa a ser dividido (a soma dos centros e' sempre igual ao que era, ao centavo: a divisao e' em centavos inteiros).
 // - A pessoa do timesheet e a da folha/PJ sao ligadas pelo nome (sem acento e sem caixa); sem ligacao segura, nada e' movido (nunca se adivinha).
 
 import { chavePessoa } from "../pjs/mesclar";
@@ -127,6 +127,29 @@ export function religarPlanos(planos: ReadonlyMap<string, PlanoRateio>, ligacoes
 
 // ---------------------------------------------------------------- aplicar o plano as linhas de custo
 
+// ---- dividir o dinheiro em centavos inteiros (ratear nao muda o total, nem por um centavo)
+
+/** Abaixo disto uma cota e' tratada como inteira (ruido do ponto flutuante: as cotas de verdade diferem de um inteiro por muito mais que isso). */
+const EPS_CENTAVO = 1e-6;
+
+/**
+ * Divide `total` (centavos INTEIROS; pode ser negativo) entre partes, cada uma com a sua cota ideal (em centavos, com fracao). Cada parte leva o piso da sua cota e os centavos que
+ * sobram vao, um a um, para as maiores sobras (empate: quem vem primeiro). A soma do resultado e' SEMPRE exatamente `total`: dividir nao cria nem perde um centavo.
+ */
+export function repartirCentavos(total: number, cotas: ReadonlyArray<number>): number[] {
+  const n = cotas.length;
+  if (n === 0) return [];
+  const pisos = cotas.map((c) => Math.floor(c + EPS_CENTAVO));
+  const sobras = cotas.map((c, i) => Math.round(Math.max(0, c - pisos[i]) * 1e6));
+  let resta = total - pisos.reduce((s, p) => s + p, 0);
+  const base = Math.floor(resta / n); // 0 quando as cotas fecham no total (o normal); so' corrige cotas que nao fecham
+  resta -= base * n;
+  const ordem = cotas.map((_, i) => i).sort((a, b) => sobras[b] - sobras[a] || a - b);
+  const saida = pisos.map((p) => p + base);
+  for (let k = 0; k < resta; k++) saida[ordem[k]] += 1;
+  return saida;
+}
+
 export type OpcoesRateio<T> = {
   /** Chave da pessoa (chavePessoa do nome). */
   chave: (l: T) => string;
@@ -136,9 +159,13 @@ export type OpcoesRateio<T> = {
   /** O que pesa no custo da linha (total da folha com pro-labore; valor do PJ): so' para saber a parcela de cada centro. */
   peso: (l: T) => number;
   comCentro: (l: T, codccu: string) => T;
-  escalar: (l: T, fator: number) => T;
-  somar: (a: T, b: T) => T;
+  /** Os valores da linha que se dividem, em CENTAVOS INTEIROS e sempre na mesma ordem (ex.: cada componente da folha; o valor do PJ). */
+  emCentavos: (l: T) => number[];
+  /** A linha com esses valores (centavos inteiros, na ordem de `emCentavos`). O que deriva deles (como o total da folha) e' refeito aqui. */
+  deCentavos: (l: T, centavos: number[]) => T;
 };
+/** Uma fatia do custo da pessoa: o centro, a linha que serve de base (atributos) e a cota ideal de cada valor, em centavos. */
+type FatiaRateio<T> = { codccu: string; base: T; cotas: number[] };
 /** `pct` = parcela do custo da pessoa neste centro no mes (0 a 1); null = linha que nao foi rateada. */
 export type LinhaRateada<T> = { linha: T; pct: number | null };
 /** `porMes`: quantas pessoas foram divididas em cada mes e quanto custo (soma dos pesos) passou pela divisao. */
@@ -146,7 +173,8 @@ export type ResultadoRateio<T> = { linhas: LinhaRateada<T>[]; pessoasRateadas: n
 
 /**
  * Aplica os planos. Pessoa sem plano passa igual. Pessoa com plano: tudo o que ela tem no mes (em qualquer centro de origem) e' somado e dividido -
- * as partes vao para os centros dos contratos e a fatia sem contrato fica em cada centro de origem, na proporcao de antes. A soma dos centros continua igual ao total de antes.
+ * as partes vao para os centros dos contratos e a fatia sem contrato fica em cada centro de origem, na proporcao de antes.
+ * O dinheiro e' dividido em CENTAVOS INTEIROS (maior resto, `repartirCentavos`), valor a valor: a soma dos centros e' EXATAMENTE a de antes, ao centavo, em qualquer tela que some.
  * Linhas da mesma pessoa no mesmo centro se juntam numa so'. Sem custo na pessoa (peso <= 0), nada e' dividido.
  */
 export function ratearLinhas<T>(linhas: ReadonlyArray<T>, planos: ReadonlyMap<string, PlanoRateio>, o: OpcoesRateio<T>): ResultadoRateio<T> {
@@ -172,17 +200,28 @@ export function ratearLinhas<T>(linhas: ReadonlyArray<T>, planos: ReadonlyMap<st
     acum.pessoas++;
     acum.peso += pesoTotal;
     meses.set(plano.mes, acum);
-    let total = g[0];
-    for (let i = 1; i < g.length; i++) total = o.somar(total, g[i]);
 
-    const porCentro = new Map<string, T>();
-    const juntar = (codccu: string, linha: T) => {
-      const ja = porCentro.get(codccu);
-      porCentro.set(codccu, ja ? o.somar(ja, linha) : linha);
-    };
-    if (plano.fracaoOrigem > 0) for (const l of g) juntar(o.codccu(l), o.escalar(l, plano.fracaoOrigem));
-    for (const p of plano.partes) juntar(p.codccu, o.comCentro(o.escalar(total, p.fracao), p.codccu));
-    for (const [, linha] of porCentro) saida.push({ linha, pct: o.peso(linha) / pesoTotal });
+    // fatias: a que fica em cada centro de origem (na proporcao de antes) e uma por centro de contrato; a ordem fixa desempata os centavos
+    const origem = g.map((l) => o.emCentavos(l));
+    const totais = origem[0].map((_, c) => origem.reduce((s, v) => s + v[c], 0));
+    const fatias: FatiaRateio<T>[] = [];
+    if (plano.fracaoOrigem > 0) g.forEach((l, i) => fatias.push({ codccu: o.codccu(l), base: l, cotas: origem[i].map((v) => v * plano.fracaoOrigem) }));
+    for (const p of plano.partes) fatias.push({ codccu: p.codccu, base: o.comCentro(g[0], p.codccu), cotas: totais.map((t) => t * p.fracao) });
+
+    // cada valor e' dividido em centavos inteiros (maior resto): a soma das fatias e' EXATAMENTE a de antes, valor a valor
+    const centavos = fatias.map(() => new Array<number>(totais.length).fill(0));
+    totais.forEach((t, c) => repartirCentavos(t, fatias.map((f) => f.cotas[c])).forEach((v, i) => { centavos[i][c] = v; }));
+
+    const porCentro = new Map<string, { base: T; centavos: number[] }>();
+    fatias.forEach((f, i) => {
+      const ja = porCentro.get(f.codccu);
+      if (ja) ja.centavos = ja.centavos.map((v, c) => v + centavos[i][c]);
+      else porCentro.set(f.codccu, { base: f.base, centavos: centavos[i] });
+    });
+    for (const [, x] of porCentro) {
+      const linha = o.deCentavos(x.base, x.centavos);
+      saida.push({ linha, pct: o.peso(linha) / pesoTotal });
+    }
   }
   return { linhas: saida, pessoasRateadas, porMes: Array.from(meses.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([mes, v]) => ({ mes, pessoas: v.pessoas, peso: v.peso })) };
 }

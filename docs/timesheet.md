@@ -10,7 +10,7 @@ Pedido do João (16/12/2026): quem tem o timesheet **aprovado** no mês tem o **
 2. O que se divide é o **custo todo do mês**: na folha CLT, o total do Rito com as provisões (e o pró-labore, quando houver); no PJ, o valor lançado pelo DP.
 3. A divisão é pelas **horas** lançadas em cada contrato. Cada contrato do Vindula aponta para um centro de custo (mapa abaixo); contratos do mesmo centro se somam.
 4. **Horas em contrato sem centro de custo** (férias, atestado, ausências, treinamentos, tempo ocioso, atividades administrativas, proposta, licitação...) **ficam no centro de origem** da pessoa, na mesma proporção de antes: a pessoa continua com essa fatia onde já estava.
-5. **O total da pessoa no mês nunca muda**: a soma dos centros é igual ao que era antes. É só uma divisão, feita **na leitura**: as linhas gravadas e os meses fechados do Custo de pessoal não são tocados.
+5. **O total da pessoa no mês nunca muda, nem por um centavo**: a divisão é feita em **centavos inteiros** (maior resto: cada componente da folha e o valor do PJ é repartido sem perder nem criar centavo; o total da linha sai da soma dos componentes), então a soma dos centros é **idêntica** ao que era antes, em qualquer tela que some. É só uma divisão, feita **na leitura**: as linhas gravadas e os meses fechados do Custo de pessoal não são tocados.
 6. A pessoa do timesheet e a da folha/PJ são ligadas **pelo nome** (sem acento, sem diferença de caixa). Se não houver igual, só liga por aproximação quando há **um único** candidato com o mesmo primeiro e o mesmo último nome (e todos os nomes de um lado estão no outro). Ambíguo, sem candidato ou **nome com mais de uma matrícula** (homônimo): **nada é movido**. Nunca se adivinha.
 7. Qualquer falha ao ler o timesheet devolve o custo **sem divisão** (a tela segue como antes).
 
@@ -44,7 +44,7 @@ Pedido do João (16/12/2026): quem tem o timesheet **aprovado** no mês tem o **
 
 - `src/lib/timesheet/rateio.ts` (planos de rateio, ligação de nomes, aplicação às linhas; puro), `src/lib/timesheet/servidor.ts` (lê o banco e entrega a folha e o PJ já divididos), `src/app/api/senior/timesheet/route.ts` (carga e conferência).
 - Consumidores: `src/app/api/custo-pessoal/route.ts`, `.../custo-pessoal/pessoas/route.ts`, `.../custo-pessoal/pj/route.ts`, `src/app/api/resultado-operacional/route.ts`; telas `CustoPessoalView`, `FolhaDoCentro`, `PjNoCustoPessoal`, `ResultadoOperacionalView`.
-- Testes: `tests/timesheet-rateio.test.ts` (só Aprovado divide, hora sem centro fica na origem, ligação de nomes, o total da pessoa não muda em muitos casos, PJ). Dados inventados.
+- Testes: `tests/timesheet-rateio.test.ts` (só Aprovado divide, hora sem centro fica na origem, ligação de nomes, o total da pessoa não muda em muitos casos, PJ; soma idêntica ao centavo por pessoa, por mês e nas duas telas que somam). Dados inventados.
 
 ## Rollback
 

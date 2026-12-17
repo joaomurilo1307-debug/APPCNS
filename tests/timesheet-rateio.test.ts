@@ -4,11 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  chaveContrato, chaveDoPlano, ligarChaves, MAX_MINUTOS_NO_MES, MES_TS, montarPlanos, ratearLinhas, religarPlanos,
+  chaveContrato, chaveDoPlano, ligarChaves, MAX_MINUTOS_NO_MES, MES_TS, montarPlanos, ratearLinhas, religarPlanos, repartirCentavos,
   type ContratoTs, type HoraTs, type OpcoesRateio, type PlanoRateio, type StatusTs,
 } from "../src/lib/timesheet/rateio";
 import { chavePessoa } from "../src/lib/pjs/mesclar";
 import { percentualTimesheet, pessoasTexto } from "../src/lib/custoPessoal/formato";
+import { folhaDeCentavos, folhaEmCentavos, IDS_COMPONENTES, totalComProLabore, totalDoRito, zerar, type Componentes } from "../src/lib/custoPessoal/componentes";
 
 const perto = (a: number, b: number, msg?: string) => assert.ok(Math.abs(a - b) < 1e-6, `${msg ?? ""} ${a} != ${b}`);
 
@@ -114,8 +115,8 @@ const opc: OpcoesRateio<L> = {
   codccu: (l) => l.codccu,
   peso: (l) => l.valor,
   comCentro: (l, codccu) => ({ ...l, codccu, origem: "timesheet" }),
-  escalar: (l, f) => ({ ...l, valor: l.valor * f }),
-  somar: (a, b) => ({ ...a, valor: a.valor + b.valor }),
+  emCentavos: (l) => [Math.round(l.valor * 100)],
+  deCentavos: (l, c) => ({ ...l, valor: c[0] / 100 }),
 };
 const planoDe = (chave: string, mes: string, partes: [string, number][], fracaoOrigem: number): [string, PlanoRateio] => [
   chaveDoPlano(chave, mes),
@@ -227,7 +228,7 @@ test("PJ: o mesmo mecanismo vale para o valor do PJ (peso = valor)", () => {
   type P = { pessoa: string; mes: string; codccu: string; valor: number; semNota: boolean };
   const o: OpcoesRateio<P> = {
     chave: (l) => chavePessoa(l.pessoa), mes: (l) => l.mes, codccu: (l) => l.codccu, peso: (l) => l.valor,
-    comCentro: (l, codccu) => ({ ...l, codccu }), escalar: (l, f) => ({ ...l, valor: l.valor * f }), somar: (a, b) => ({ ...a, valor: a.valor + b.valor }),
+    comCentro: (l, codccu) => ({ ...l, codccu }), emCentavos: (l) => [Math.round(l.valor * 100)], deCentavos: (l, c) => ({ ...l, valor: c[0] / 100 }),
   };
   const planos = new Map([planoDe("kleber", "2026-10", [["100", 0.6], ["200", 0.4]], 0)]);
   const r = ratearLinhas<P>([{ pessoa: "Kleber", mes: "2026-10", codccu: "13", valor: 8000, semNota: true }], planos, o);
@@ -243,4 +244,166 @@ test("chaveContrato casa sem acento, caixa e espaco; percentualTimesheet e pesso
   assert.equal(pessoasTexto(12.04), "12");
   assert.equal(pessoasTexto(12.5), "12,5");
   assert.equal(pessoasTexto(0), "0");
+});
+
+// ---------------------------------------------------------------- centavos: ratear nao muda o total, nem por um centavo (pedido do Joao, 16/12/2026)
+
+const gerador = (semente: number) => {
+  let estado = semente; // mulberry32: deterministico, o teste repete sempre igual
+  return () => {
+    estado = (estado + 0x6d2b79f5) | 0;
+    let t = Math.imul(estado ^ (estado >>> 15), 1 | estado);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const emCents = (v: number) => Math.round(v * 100);
+const ehCentavo = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+/** Plano sorteado: horas em alguns centros (as vezes tambem no centro de origem) e uma fatia sem contrato que fica na origem (as vezes zero). */
+const sortearPlano = (aleatorio: () => number, nome: string, mes: string, centros: string[]): [string, PlanoRateio] | null => {
+  const usados = centros.filter(() => aleatorio() < 0.5);
+  if (usados.length === 0) return null;
+  const minutos = usados.map(() => 1 + Math.floor(aleatorio() * 5000));
+  const sem = aleatorio() < 0.3 ? 0 : Math.floor(aleatorio() * 3000);
+  const total = minutos.reduce((s, m) => s + m, 0) + sem;
+  return planoDe(chavePessoa(nome), mes, usados.map((c, i) => [c, minutos[i] / total] as [string, number]), sem / total);
+};
+
+test("repartirCentavos: a soma e' sempre o total (maior resto, empate pela ordem); negativo e cotas que nao fecham tambem conservam", () => {
+  assert.deepEqual(repartirCentavos(1000001, [1000001 / 3, 1000001 / 3, 1000001 / 3]), [333334, 333334, 333333], "10.000,01 em 3 partes iguais: os 2 centavos de sobra vao para as duas primeiras");
+  assert.deepEqual(repartirCentavos(10, [3.1, 3.2, 3.7]), [3, 3, 4], "a sobra vai para a maior fracao, nao para quem vem primeiro");
+  assert.deepEqual(repartirCentavos(-5, [-5 / 3, -5 / 3, -5 / 3]), [-1, -2, -2], "negativo: a soma e' -5");
+  assert.deepEqual(repartirCentavos(300, [100.00000000000001, 99.99999999999999, 100]), [100, 100, 100], "ruido de ponto flutuante nao desloca centavo");
+  assert.deepEqual(repartirCentavos(0, []), []);
+  assert.deepEqual(repartirCentavos(7, [7]), [7]);
+  assert.equal(repartirCentavos(10, [2, 2]).reduce((s, v) => s + v, 0), 10, "cotas que nao fecham: o total continua igual");
+  assert.equal(repartirCentavos(1, [1, 1]).reduce((s, v) => s + v, 0), 1);
+  const aleatorio = gerador(16122026);
+  for (let i = 0; i < 3000; i++) {
+    const n = 1 + Math.floor(aleatorio() * 6);
+    const pesos = Array.from({ length: n }, () => aleatorio() + 0.001);
+    const soma = pesos.reduce((s, p) => s + p, 0);
+    const total = Math.floor((aleatorio() - 0.3) * 10_000_000);
+    const cotas = pesos.map((p) => (p / soma) * total);
+    const r = repartirCentavos(total, cotas);
+    assert.equal(r.reduce((s, v) => s + v, 0), total, `soma de ${total} em ${n} partes`);
+    r.forEach((v, k) => {
+      assert.ok(Number.isInteger(v), "centavo inteiro");
+      assert.ok(Math.abs(v - cotas[k]) <= 1 + 1e-6, `a parte ${k} fica a menos de 1 centavo da cota`);
+    });
+  }
+});
+
+test("ratearLinhas: 10.000,01 em tres partes iguais: os 2 centavos de sobra vao para as duas primeiras e a soma e' exatamente 10.000,01", () => {
+  const planos = new Map([planoDe("ana", "2026-08", [["100", 1 / 3], ["200", 1 / 3], ["300", 1 / 3]], 0)]);
+  const r = ratearLinhas<L>([{ nome: "Ana", mes: "2026-08", codccu: "13", valor: 10000.01 }], planos, opc);
+  assert.deepEqual(r.linhas.map((x) => [x.linha.codccu, x.linha.valor]), [["100", 3333.34], ["200", 3333.34], ["300", 3333.33]]);
+  assert.equal(r.linhas.reduce((s, x) => s + emCents(x.linha.valor), 0), emCents(10000.01));
+});
+
+test("ratearLinhas: em muitas pessoas, meses e centros a soma por pessoa e mes, por mes e no total e' IDENTICA a de antes, em centavos inteiros", () => {
+  const aleatorio = gerador(20261216);
+  const centros = ["10", "11", "100", "200", "300", "400"]; // "10" e "11" tambem sao centros de origem: a fatia dos contratos se junta a da origem
+  const linhas: L[] = [];
+  const planos = new Map<string, PlanoRateio>();
+  for (let p = 0; p < 80; p++) {
+    for (const mes of ["2026-01", "2026-02", "2026-03", "2026-04"]) {
+      const nome = `Pessoa ${p}`;
+      const origens = 1 + Math.floor(aleatorio() * 2);
+      for (let k = 0; k < origens; k++) linhas.push({ nome, mes, codccu: `${10 + k}`, valor: (1 + Math.floor(aleatorio() * 3_000_000)) / 100 });
+      if (aleatorio() < 0.75) {
+        const plano = sortearPlano(aleatorio, nome, mes, centros);
+        if (plano) planos.set(plano[0], plano[1]);
+      }
+    }
+  }
+  const r = ratearLinhas<L>(linhas, planos, opc);
+  assert.ok(r.pessoasRateadas > 100, "o teste exercitou o rateio");
+  const antes = new Map<string, number>();
+  const depois = new Map<string, number>();
+  const acumular = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
+  for (const l of linhas) {
+    acumular(antes, `${l.mes}|${l.nome}`, emCents(l.valor));
+    acumular(antes, `${l.mes}|*`, emCents(l.valor));
+  }
+  for (const x of r.linhas) {
+    assert.ok(ehCentavo(x.linha.valor), `valor em centavos inteiros: ${x.linha.valor}`);
+    acumular(depois, `${x.linha.mes}|${x.linha.nome}`, emCents(x.linha.valor));
+    acumular(depois, `${x.linha.mes}|*`, emCents(x.linha.valor));
+  }
+  assert.equal(depois.size, antes.size);
+  for (const [k, v] of antes) assert.equal(depois.get(k), v, `soma de ${k}`);
+});
+
+test("folha CLT: dividida em centavos, cada componente, o total e o pro-labore batem ao centavo com o de antes, nas duas telas que somam", () => {
+  type Clt = Componentes & { nome: string; mes: string; codccu: string; salarioBase: number; total: number };
+  const op: OpcoesRateio<Clt> = {
+    chave: (l) => chavePessoa(l.nome), mes: (l) => l.mes, codccu: (l) => l.codccu, peso: (l) => l.total + l.proLabore,
+    comCentro: (l, codccu) => ({ ...l, codccu }), emCentavos: folhaEmCentavos, deCentavos: folhaDeCentavos,
+  };
+  const aleatorio = gerador(77);
+  const reais = (max: number) => Math.round(aleatorio() * max * 100) / 100;
+  const centros = ["10", "11", "12", "100", "200", "300"];
+  const linhas: Clt[] = [];
+  const planos = new Map<string, PlanoRateio>();
+  for (let p = 0; p < 60; p++) {
+    for (const mes of ["2026-01", "2026-02", "2026-03"]) {
+      const nome = `Pessoa ${p}`;
+      const c: Componentes = {
+        ...zerar(), liquido: reais(9000), inss: reais(900), fgts: reais(700), irrf: reais(300) * (aleatorio() < 0.1 ? -1 : 1),
+        provFerias: reais(800), provTerco: reais(300), prov13: reais(800), provInss: reais(400), provFgts: reais(130),
+        rescisao: aleatorio() < 0.1 ? reais(20000) : 0, proLabore: p % 17 === 0 ? reais(30000) : 0,
+      };
+      linhas.push({ ...c, nome, mes, codccu: `${10 + (p % 3)}`, salarioBase: reais(9000), total: totalDoRito(c) });
+      if (aleatorio() < 0.8) {
+        const plano = sortearPlano(aleatorio, nome, mes, centros);
+        if (plano) planos.set(plano[0], plano[1]);
+      }
+    }
+  }
+  const r = ratearLinhas<Clt>(linhas, planos, op);
+  assert.ok(r.pessoasRateadas > 80, "o teste exercitou o rateio");
+
+  // 1) cada valor (componentes e salario base) de cada pessoa e mes: a soma em centavos inteiros e' a de antes
+  const porPessoaMes = (ls: Clt[]) => {
+    const m = new Map<string, number[]>();
+    for (const l of ls) {
+      const v = folhaEmCentavos(l);
+      const k = `${l.mes}|${l.nome}`;
+      m.set(k, (m.get(k) ?? v.map(() => 0)).map((x, i) => x + v[i]));
+    }
+    return m;
+  };
+  const antesPessoa = porPessoaMes(linhas);
+  const depoisPessoa = porPessoaMes(r.linhas.map((x) => x.linha));
+  assert.equal(depoisPessoa.size, antesPessoa.size);
+  for (const [k, v] of antesPessoa) assert.deepEqual(depoisPessoa.get(k), v, `componentes de ${k}`);
+
+  // 2) cada linha confere: o total e' a regra do Rito sobre os componentes dela
+  for (const x of r.linhas) assert.equal(x.linha.total, totalDoRito(x.linha), "o total e' a soma dos componentes");
+
+  // 3) as duas telas que somam (Custo de pessoal: cada componente por centro e mes; Resultado Operacional: total + pro-labore por centro e mes) concordam entre si e com o de antes
+  const arred = (v: number) => Math.round(v * 100) / 100;
+  const custo = new Map<string, Componentes>();
+  const resultado = new Map<string, number>();
+  for (const x of r.linhas) {
+    const l = x.linha;
+    const k = `${l.codccu}|${l.mes}`;
+    const a = custo.get(k) ?? zerar();
+    for (const id of IDS_COMPONENTES) a[id] += l[id];
+    custo.set(k, a);
+    resultado.set(k, (resultado.get(k) ?? 0) + l.total + l.proLabore);
+  }
+  const porMes = new Map<string, number>();
+  for (const [k, a] of custo) {
+    const celula = Object.fromEntries(IDS_COMPONENTES.map((id) => [id, arred(a[id])])) as Componentes;
+    const daTelaDeCusto = emCents(totalComProLabore(celula));
+    assert.equal(daTelaDeCusto, emCents(resultado.get(k) ?? NaN), `as duas telas concordam em ${k}`);
+    const mes = k.split("|")[1];
+    porMes.set(mes, (porMes.get(mes) ?? 0) + daTelaDeCusto);
+  }
+  const mesAntes = new Map<string, number>();
+  for (const l of linhas) mesAntes.set(l.mes, (mesAntes.get(l.mes) ?? 0) + emCents(l.total) + emCents(l.proLabore));
+  assert.equal(porMes.size, mesAntes.size);
+  for (const [mes, v] of mesAntes) assert.equal(porMes.get(mes), v, `a soma de ${mes} e' a de antes, ao centavo`);
 });

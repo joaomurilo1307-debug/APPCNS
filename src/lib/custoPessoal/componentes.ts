@@ -55,3 +55,22 @@ export function totalComProLabore(c: Partial<Componentes>): number {
 export function totalDoGrupo(c: Partial<Componentes>, grupo: GrupoComponente): number {
   return centavos(COMPONENTES.filter((d) => d.grupo === grupo).reduce((s, d) => s + (c[d.id] ?? 0), 0));
 }
+
+// ---- rateio em centavos inteiros (src/lib/timesheet): o que se divide numa linha da folha
+
+/** Valores da folha que se dividem no rateio, nesta ordem: cada componente e o salario base. O `total` nao entra: sai dos componentes (regra do Rito), entao a linha sempre confere. */
+export const CAMPOS_DIVISIVEIS: ReadonlyArray<ComponenteId | "salarioBase"> = [...IDS_COMPONENTES, "salarioBase"];
+export type LinhaDivisivel = Componentes & { salarioBase: number; total: number };
+
+/** Os valores divisiveis da linha em centavos INTEIROS (na ordem de CAMPOS_DIVISIVEIS). */
+export const folhaEmCentavos = (l: LinhaDivisivel): number[] => CAMPOS_DIVISIVEIS.map((c) => Math.round(l[c] * 100));
+
+/** A linha com esses valores (centavos inteiros) e o total refeito dos componentes: o total que se mostra e' sempre a soma exata dos componentes que se mostram. */
+export function folhaDeCentavos<L extends LinhaDivisivel>(l: L, centavos: ReadonlyArray<number>): L {
+  const o = { ...l } as LinhaDivisivel;
+  CAMPOS_DIVISIVEIS.forEach((c, i) => {
+    o[c] = centavos[i] / 100;
+  });
+  o.total = totalDoRito(o);
+  return o as L;
+}
