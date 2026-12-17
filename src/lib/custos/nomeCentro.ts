@@ -7,11 +7,23 @@
 import type { prisma as prismaReal } from "@/lib/prisma";
 import { NOMES_DE_EXIBICAO } from "../contratos/nomesDeExibicao";
 
-/** Nome oficial do centro: o de exibicao da diretoria (210 e 230) ou a descricao do cadastro do Senior; null = nao ha como saber. */
+/**
+ * A descricao do Senior as vezes vem suja: o travessao do Windows chega como caractere de controle (U+0096, caso do 102415, que ficava com um
+ * caractere invisivel no lugar do hifen) e ha espacos repetidos (102455). Troca o travessao por hifen, tira os demais controles e junta os espacos.
+ */
+export function limparNomeDoSenior(nome: string): string {
+  return nome
+    .replace(/[\u0096\u0097]/g, "-")
+    .replace(/[\u0080-\u009f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Nome oficial do centro: o de exibicao da diretoria (210 e 230) ou a descricao do cadastro do Senior (limpa); null = nao ha como saber. */
 export function nomeOficialDoCentro(codccu: string, descricaoSenior: string | null | undefined): string | null {
   const exibicao = NOMES_DE_EXIBICAO[codccu];
   if (exibicao) return exibicao;
-  const desc = (descricaoSenior ?? "").trim();
+  const desc = limparNomeDoSenior(descricaoSenior ?? "");
   return desc || null;
 }
 
