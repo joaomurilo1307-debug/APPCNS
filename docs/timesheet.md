@@ -20,6 +20,10 @@ Pedido do João (16/12/2026): quem tem o timesheet **aprovado** no mês tem o **
 - **Resultado Operacional**: `pessoal` de cada centro já vem dividido (a soma continua igual), e a legenda diz "dividido pelo timesheet aprovado". O PJ continua contando uma vez só (a nota do fornecedor ligado sai de Custos).
 - Quem não tem o módulo `custo_pessoal` não vê nada disso (mesma regra da folha).
 
+## Aba de conferência
+
+Em Custo de pessoal, a aba **Rateio timesheet** mostra mês a mês quantas pessoas (CLT e PJ) foram divididas, quanto custo, o total **antes e depois** (a diferença tem que ser 0,00), o que cada centro enviou e recebeu e, sob demanda, pessoa a pessoa (auditado: `custo_pessoal.ver_rateio_timesheet`). Lista também o que ficou sem dividir. Código: `src/lib/timesheet/conferencia.ts` (puro) e `src/app/api/custo-pessoal/rateio-timesheet/`. O custo dos núcleos ADM de quem **não** faz timesheet tem outra regra: `docs/rateio-adm.md`.
+
 ## Dados (só no banco: o repositório é público)
 
 - `TimesheetHoras` (mês, pessoa, contrato, rateio, minutos) · `TimesheetStatus` (mês, pessoa, situação, quem avaliou) · `TimesheetContrato` (contrato do Vindula → `codccu`; vazio = sem centro). Nenhum nome, hora ou valor fica no código, nos testes ou na documentação.

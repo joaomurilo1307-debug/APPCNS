@@ -62,8 +62,9 @@ export async function carregarLinhasSemRateio(db: typeof prismaReal): Promise<{ 
  * A folha CLT e o PJ com o rateio do timesheet aplicado. `pct` (0 a 1) = parcela do custo da pessoa neste centro; null = linha como veio (sem timesheet aprovado).
  * Sem timesheet carregado ou com qualquer erro nele, devolve tudo sem rateio.
  */
-export async function custoRateado(db: typeof prismaReal): Promise<CustoRateado> {
-  const { clt, pj } = await carregarLinhasSemRateio(db);
+export async function custoRateado(db: typeof prismaReal, jaCarregadas?: { clt: LinhaClt[]; pj: LinhaPj[] }): Promise<CustoRateado> {
+  // `jaCarregadas`: quem ja leu a folha e o PJ (como a aba de conferencia, que compara antes e depois) passa as linhas e evita ler de novo
+  const { clt, pj } = jaCarregadas ?? (await carregarLinhasSemRateio(db));
   const semRateio = (info: InfoRateio): CustoRateado => ({ clt: clt.map((linha) => ({ linha, pct: null })), pj: pj.map((linha) => ({ linha, pct: null })), info });
   try {
     const [horasBanco, statusBanco, contratosBanco] = await Promise.all([db.timesheetHoras.findMany(), db.timesheetStatus.findMany(), db.timesheetContrato.findMany()]);
