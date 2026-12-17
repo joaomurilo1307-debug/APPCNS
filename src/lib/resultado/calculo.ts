@@ -35,6 +35,10 @@ export type SeriesDoCentro = {
   semNota?: number[];
   /** Quanto do `pessoal` do mes veio do rateio ADM (negativo no nucleo ADM que perdeu o custo, positivo no contrato que recebeu). So' informa: o `pessoal` ja inclui. */
   rateioAdm?: number[] | null;
+  /** Quanto do `pessoal` do mes veio da divisao pelo timesheet (negativo no centro que perdeu custo para outros contratos, positivo no que recebeu). So' informa: o `pessoal` ja inclui. */
+  timesheet?: number[] | null;
+  /** Quanto do `custo` do mes e' imposto da empresa (PIS, COFINS, IRPJ...), na regra escolhida na tela. So' informa: o `custo` ja inclui. Ausente = a tela nao tem a informacao. */
+  impostos?: number[];
 };
 
 export type LinhaDoResultado = FichaDoCentro & SeriesDoCentro;
@@ -83,7 +87,17 @@ export function somarSeries(linhas: ReadonlyArray<SeriesDoCentro>, nMeses: numbe
   const temPessoal = linhas.some((l) => l.pessoal);
   const soma1 = (f: (l: SeriesDoCentro) => number[] | null | undefined) =>
     Array.from({ length: nMeses }, (_, i) => arred(linhas.reduce((s, l) => s + (f(l)?.[i] ?? 0), 0)));
-  return { receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota), rateioAdm: soma1((l) => l.rateioAdm) };
+  return {
+    receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota),
+    rateioAdm: soma1((l) => l.rateioAdm), timesheet: soma1((l) => l.timesheet), ...(linhas.some((l) => l.impostos) ? { impostos: soma1((l) => l.impostos) } : {}),
+  };
+}
+
+/** Soma, nos meses `indices`, de uma das series informativas (timesheet, rateio ADM ou impostos) de varios centros. */
+export function somaInformativa(linhas: ReadonlyArray<SeriesDoCentro>, indices: ReadonlyArray<number>, campo: "timesheet" | "rateioAdm" | "impostos"): number {
+  let t = 0;
+  for (const l of linhas) for (const i of indices) t += l[campo]?.[i] ?? 0;
+  return arred(t);
 }
 
 /** Resultado mes a mes de um conjunto de centros (ja somados): resultado, margem e acumulado. */

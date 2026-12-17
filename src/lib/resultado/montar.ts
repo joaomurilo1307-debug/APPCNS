@@ -5,21 +5,63 @@ import { chaveMes, contratosNaBase, type BaseMes, type ContratoCusto, type TipoC
 import { serieDeCustoContrato } from "../contratos/curvas";
 import { areaDoCentro } from "../areas";
 import type { FichaDoCentro, LinhaDoResultado } from "./calculo";
+import type { ImpostosDoCentro } from "./impostos";
 
-export type CentroDaApi = FichaDoCentro & { receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null };
+/** Impostos da empresa de um centro, nas duas bases do custo (o navegador escolhe a da tela). */
+export type ImpostosApi = Partial<Record<BaseMes, ImpostosDoCentro>>;
 
-const centavos = (v: number) => Math.round(v * 100) / 100;
+export type CentroDaApi = FichaDoCentro & {
+  receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null; timesheet?: number[] | null; impostosEmpresa?: ImpostosApi | null;
+};
+
+/** Escolhas da tela que mudam onde cada custo cai (nenhuma muda a soma da empresa). */
+export type OpcoesDeMontagem = {
+  base: BaseMes;
+  tipo: TipoCusto;
+  /** PIS e COFINS divididos entre os contratos e demais impostos no ADM Financeiro (padrao); false = cada imposto fica no centro onde foi lancado no Senior. */
+  impostosNosContratos?: boolean;
+  /** Custo dos nucleos ADM dividido entre os contratos (padrao); false = fica nos nucleos. */
+  rateioAdmNosContratos?: boolean;
+};
+
+const centavos = (v: number) => Math.round(v * 100) / 100 || 0;
 
 export function montarLinhas(
   centros: ReadonlyArray<CentroDaApi>,
   contratosCusto: ReadonlyArray<ContratoCusto>,
   meses: ReadonlyArray<string>,
-  f: { base: BaseMes; tipo: TipoCusto },
+  f: OpcoesDeMontagem,
 ): LinhaDoResultado[] {
   const custos = new Map(contratosNaBase(contratosCusto, f.base).map((c) => [c.codccu, c]));
   const filtros = { de: meses[0] ?? "", ate: meses[meses.length - 1] ?? "", tipo: f.tipo, grupo: "todos" };
   const serie = (c: ContratoCusto | undefined) => (c ? serieDeCustoContrato(c, filtros, meses).map(centavos) : meses.map(() => 0));
-  const linhas: LinhaDoResultado[] = centros.map((c) => ({ ...c, custo: serie(custos.get(c.codccu)) }));
+  const nosContratos = f.impostosNosContratos !== false;
+  const rateioAdmNosContratos = f.rateioAdmNosContratos !== false;
+  const linhas: LinhaDoResultado[] = centros.map((c) => {
+    const { impostosEmpresa, ...resto } = c;
+    let custo = serie(custos.get(c.codccu));
+    // impostos da empresa: so' contam nas contas proprias (os impostos nao sao reembolsaveis); a soma dos centros nao muda
+    const imp = f.tipo === "reembolsavel" ? undefined : impostosEmpresa?.[f.base];
+    let impostos: number[] | undefined;
+    if (imp && imp.lancado.length === meses.length && imp.rateado.length === meses.length) {
+      if (nosContratos) {
+        const antes = custo;
+        custo = antes.map((v, i) => centavos(v - imp.lancado[i] + imp.rateado[i]));
+        impostos = imp.rateado.map(centavos);
+      } else {
+        impostos = imp.lancado.map(centavos);
+      }
+    }
+    // rateio ADM nos nucleos: tira do pessoal dos contratos o que veio dos nucleos (o dos nucleos volta a ter o custo)
+    let pessoal = c.pessoal;
+    let rateioAdm = c.rateioAdm;
+    if (!rateioAdmNosContratos && c.pessoal && c.rateioAdm) {
+      const rateio = c.rateioAdm;
+      pessoal = c.pessoal.map((v, i) => centavos(v - (rateio[i] ?? 0)));
+      rateioAdm = meses.map(() => 0);
+    }
+    return { ...resto, pessoal, rateioAdm, custo, ...(impostos ? { impostos } : {}) };
+  });
   // centro que so' tem custo (sem ficha, sem receita, sem folha): aparece mesmo assim, para o custo nao sumir do total
   const conhecidos = new Set(centros.map((c) => c.codccu));
   for (const [codccu, contrato] of custos) {
