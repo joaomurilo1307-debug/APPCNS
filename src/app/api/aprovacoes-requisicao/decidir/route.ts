@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const s = await getServerSession(authOptions);
   if (!s) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   const u = s.user as { id: string; role: string };
-  const negado = await negarSemModulo(u, "aprovacoes_oc", "aprovacoes_oc_todas");
+  const negado = await negarSemModulo(u, "aprovacoes_requisicao");
   if (negado) return negado;
   const p = corpo.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: "Pedido inválido." }, { status: 400 });

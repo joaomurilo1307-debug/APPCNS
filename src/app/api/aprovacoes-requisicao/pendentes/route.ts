@@ -12,7 +12,7 @@ export async function GET() {
   const s = await getServerSession(authOptions);
   if (!s) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   const u = s.user as { id: string; role: string };
-  const negado = await negarSemModulo(u, "aprovacoes_oc", "aprovacoes_oc_todas");
+  const negado = await negarSemModulo(u, "aprovacoes_requisicao");
   if (negado) return negado;
 
   const codigos = await codigosSeniorDe(u.id);

@@ -29,7 +29,7 @@ export async function GET() {
     usuario: { id: "", name: "", email: "", role: papelInicial, active: true, escopoProjetos: "PROPRIOS", verTodosCustos: false, nucleoId: null },
     papeis: PAPEIS_DO_SISTEMA,
     grupos: GRUPOS,
-    modulos: MODULOS.map((m) => ({ id: m.id, label: m.label, grupo: m.grupo, restrito: m.restrito, descricao: m.descricao })),
+    modulos: MODULOS.map((m) => ({ id: m.id, label: m.label, grupo: m.grupo, restrito: m.restrito, exclusivo: !!m.exclusivo, origem: m.origem ?? [], descricao: m.descricao })),
     perfis: PERFIS_PRONTOS,
     acessos: acessosEfetivos(papelInicial, new Map(), new Map()),
     projetos: { disponiveis: projetos.map((p) => ({ id: p.id, name: p.name, status: p.status, equipe: p.team?.name ?? null })), liberados: [] },
