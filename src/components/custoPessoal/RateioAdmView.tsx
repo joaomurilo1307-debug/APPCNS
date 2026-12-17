@@ -2,7 +2,7 @@
 
 // Aba "Rateio ADM" do custo de pessoal (CONFERENCIA): o custo de pessoal que fica nos nucleos ADM (CLT e PJ que nao fazem timesheet) dividido entre os contratos, mes a mes.
 // Peso do contrato = 60% x parcela de pessoas + 40% x parcela do faturamento bruto (src/lib/rateioAdm). A soma dos contratos e' igual ao custo dos nucleos, ao centavo.
-// Ainda nao entra no Resultado Operacional nem nas outras telas: serve para o time conferir antes.
+// Ja entra em Pessoal no Resultado Operacional (ligado em 16/12/2026, sempre com os pesos padrao 60/40 e o medido sem nota); mudar os pesos aqui so' simula. A aba Custo por centro nao muda.
 
 import { useEffect, useMemo, useState } from "react";
 import { Cartao, Kpi } from "@/components/custos/ui";
@@ -94,7 +94,7 @@ export default function RateioAdmView() {
       for (const c of m.contratos) contratos.push([mesCurto(m.mes), c.nome, c.codccu, c.pessoas, c.pctPessoas, c.faturamento, c.pctFaturamento, c.peso, c.folha, c.provisoes, c.prolabore, c.pj, c.valor]);
       for (const o of m.origens) origens.push([mesCurto(m.mes), o.nome, o.codccu, o.folha, o.provisoes, o.prolabore, o.pj, o.total]);
     }
-    const regra = `Rateio ADM · peso pessoas ${pp}% + peso faturamento ${pf}% · ${dados.opcoes.comSemNota ? "faturamento = receita bruta (com o medido ainda sem nota)" : "faturamento = só o que já tem nota"}. Conferência: ainda não entra no Resultado Operacional.`;
+    const regra = `Rateio ADM · peso pessoas ${pp}% + peso faturamento ${pf}% · ${dados.opcoes.comSemNota ? "faturamento = receita bruta (com o medido ainda sem nota)" : "faturamento = só o que já tem nota"}. O Resultado Operacional usa sempre 60% pessoas + 40% faturamento (com o medido ainda sem nota); mudar os pesos aqui só simula.`;
     return [
       abaDeLinhas("Resumo por mês", resumo, regra),
       abaDeLinhas("Contratos por mês", contratos, regra),
@@ -106,7 +106,7 @@ export default function RateioAdmView() {
     <div className="space-y-5">
       <Cartao
         titulo="Rateio ADM"
-        subtitulo="Conferência: o custo de pessoal que fica nos núcleos ADM, dividido entre os contratos. Ainda não entra no Resultado Operacional."
+        subtitulo="Conferência: o custo de pessoal que fica nos núcleos ADM, dividido entre os contratos. Já entra em Pessoal no Resultado Operacional."
         acao={<BotaoExcel arquivo="rateio-adm-custo-de-pessoal" gerar={abasExcel} />}
       >
         <div className="space-y-3 text-[13.5px] leading-relaxed text-gray-700">
@@ -116,6 +116,10 @@ export default function RateioAdmView() {
           <p>
             <b>Como é dividido:</b> mês a mês, entre os contratos. O peso do contrato é <b>{pp}% × sua parcela das pessoas</b> (CLT em tempo integral) + <b>{pf}% × sua parcela do faturamento bruto</b>. Um contrato com 20% das pessoas e 10% do faturamento fica com {n2(pp / 100)} × 20% + {n2(pf / 100)} × 10% = <b>{percentual((pp / 100) * 0.2 + (pf / 100) * 0.1, 1)}</b> do custo do mês. A soma das parcelas é feita só entre os contratos, então os pesos fecham em 100% e o custo todo é distribuído.
           </p>
+          <p>
+            <b>Onde entra:</b> este rateio já está em <b>Pessoal</b> no Resultado Operacional: o custo sai dos núcleos ADM e entra nos contratos, e a soma da empresa não muda. O Resultado usa sempre os pesos padrão (60% pessoas e 40% faturamento, com o medido ainda sem nota); mudar os pesos aqui só simula. A aba <b>Custo por centro</b> continua mostrando o custo no centro onde a pessoa está.
+          </p>
+          {(pp !== 60 || !comSemNota) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">Você está simulando outros pesos: o Resultado Operacional continua com 60% pessoas, 40% faturamento e o medido ainda sem nota.</p>}
         </div>
         <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 border-t border-gray-100 pt-4">
           <label className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">

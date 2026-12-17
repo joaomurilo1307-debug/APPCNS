@@ -263,3 +263,27 @@ export function montarRateioAdm(e: EntradaRateioAdm): MesDoRateioAdm[] {
   });
   return saida;
 }
+
+// ---------------------------------------------------------------- do rateio as telas que somam o custo por centro (Resultado Operacional)
+
+/** Um movimento de custo de pessoal de um centro em um mes (R$): negativo = o custo SAI do centro (nucleo ADM); positivo = ENTRA no centro (contrato). */
+export type MovimentoRateioAdm = { codccu: string; mes: string; valor: number };
+
+/**
+ * Os movimentos que o rateio faz no custo de pessoal de cada centro, para as telas que somam o custo por centro (Resultado Operacional, ligado em 16/12/2026):
+ * o custo dos nucleos ADM SAI deles e ENTRA nos contratos, mes a mes. A soma dos movimentos de cada mes e' exatamente ZERO centavos: o total da empresa nunca muda.
+ * So' gera movimento o mes em que o que sai dos nucleos e o que entra nos contratos fecham ao centavo; mes sem contrato que possa receber (a aba avisa) nao move nada
+ * e o custo fica nos nucleos. Valores em R$, em centavos exatos.
+ */
+export function movimentosDoRateioAdm(meses: ReadonlyArray<MesDoRateioAdm>): MovimentoRateioAdm[] {
+  const cent = (v: number) => Math.round(v * 100);
+  const saida: MovimentoRateioAdm[] = [];
+  for (const m of meses) {
+    const sai = m.origens.reduce((s, o) => s + cent(o.total), 0);
+    const entra = m.contratos.reduce((s, c) => s + cent(c.valor), 0);
+    if (sai !== entra) continue;
+    for (const o of m.origens) if (cent(o.total) !== 0) saida.push({ codccu: o.codccu, mes: m.mes, valor: -cent(o.total) / 100 });
+    for (const c of m.contratos) if (cent(c.valor) !== 0) saida.push({ codccu: c.codccu, mes: m.mes, valor: cent(c.valor) / 100 });
+  }
+  return saida;
+}

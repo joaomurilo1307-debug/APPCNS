@@ -10,7 +10,7 @@ Tela **Resultado Operacional** (`/resultado-operacional`, menu "Resultado Operac
 | (−) Retenções | impostos retidos pelo cliente nas notas (PIS, COFINS, CSLL, IRRF, ISS…): NF bruta − NF líquida; ND não tem | mesma conciliação (`retencoes`) |
 | = Receita líquida | | |
 | (−) Custos | custo realizado do CC no Senior (baixas 90550 + 90558; sem as contas de pessoal e imposto) | Custo por Centro de Custo (`/api/custos-conta`, mesmos filtros e base pagamento/competência) |
-| (−) Custo de pessoal | folha CLT + encargos + provisões (+ pró-labore da diretoria) **+ PJ da sede** (lançados pelo DP na aba PJs, no centro que o DP indicou) | `CustoPessoalMes` e `PjCustoMes`, **só com o módulo restrito `custo_pessoal`** |
+| (−) Custo de pessoal | folha CLT + encargos + provisões (+ pró-labore da diretoria) **+ PJ da sede** (lançados pelo DP na aba PJs, no centro que o DP indicou); o custo dos **núcleos ADM** fica **dividido entre os contratos** (rateio ADM, abaixo) | `CustoPessoalMes` e `PjCustoMes`, **só com o módulo restrito `custo_pessoal`** |
 | = **Resultado operacional** | margem = resultado ÷ receita considerada | |
 
 - **PJ da sede conta uma vez só** (pedido do João, 16/12/2026). O custo do PJ entra em Pessoal, no centro de custo do DP; a nota dele no Senior (contas de honorário: Serviços Terceiros PJ 84 e PF 83, e as "R - ..." delas) **sai de Custos**, nos meses do primeiro ao último lançamento do DP para aquela pessoa, e só para quem tem o fornecedor ligado (aba PJs > "Pessoas e fornecedor no Senior"). Quem não tem o módulo `custo_pessoal` não recebe esse ajuste: vê Custos como na tela Custo por Centro de Custo. Regra e testes em `src/lib/pjs/mesclar.ts` e `tests/pjs-mesclar.test.ts`. A tela Custo por Centro de Custo continua mostrando as notas (podem aparecer ali); ela não soma pessoal.
@@ -29,6 +29,7 @@ O Rito (`rito_financeiro.resultado_por_ccu`) calcula **margem real = (faturament
 - **Custo de pessoal** só vai para quem tem o módulo exclusivo `custo_pessoal` (`podePessoal`); sem ele o campo `pessoal` vai `null` e o resultado é "antes do pessoal", com aviso na tela.
 
 - **Pessoal dividido pelo timesheet** (16/12/2026): o custo de quem tem o timesheet aprovado no mês (Vindula) já chega dividido entre os centros dos contratos, pelas horas; a soma continua igual e `rateioTimesheet` diz se há divisão. Ver `docs/timesheet.md`.
+- **Rateio ADM** (ligado em 16/12/2026, com autorização do João): o custo de pessoal que fica nos núcleos ADM (CLT e PJ da sede que **não** fazem timesheet) **sai dos núcleos e entra nos contratos**, mês a mês, **60% pelo número de pessoas + 40% pelo faturamento bruto** (com o medido ainda sem nota). Os movimentos de cada mês somam **zero centavos**: o total da empresa e o "Resultado da empresa" **não mudam**; o que muda é onde o custo aparece (as visões "Só contratos", Engenharia, Ambiental e a aba Resultado de cada contrato agora carregam a parte do ADM; a "Estrutura administrativa" perde o pessoal dos núcleos). `centros[].rateioAdm` informa quanto do Pessoal veio do rateio e `rateioAdm` (topo) alimenta os avisos; se o rateio falhar, o custo fica nos núcleos e a tela avisa. A tela **Custo por centro** não muda. Regra, conferência e rollback em `docs/rateio-adm.md`.
 
 ## O que a tela traz
 
@@ -44,4 +45,4 @@ As leituras só afirmam o que os números mostram e comparam com a própria cart
 
 ## Rollback
 
-Reverter o PR. Nada é gravado: só lê dados locais já sincronizados com o Senior.
+Reverter o PR. Nada é gravado: só lê dados locais já sincronizados com o Senior. Para desligar só o rateio ADM, reverter o PR que o ligou (o custo dos núcleos volta para a estrutura administrativa); ver `docs/rateio-adm.md`.

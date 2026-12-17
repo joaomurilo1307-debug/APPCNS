@@ -1,6 +1,7 @@
 // Rateio ADM (so' leitura): le o banco local e monta o rateio de cada mes (calculo.ts). Nao escreve nada, nao fala com o Senior nem com o Vindula.
 // Entradas: o custo de pessoal JA dividido pelo timesheet (src/lib/timesheet), a ficha de cada centro e o faturamento bruto de cada centro pela MESMA conciliacao da tela de
-// Resultado Operacional (receita bruta = notas fiscais + notas de debito + medido ainda sem nota). Esta aba e' de conferencia: o resultado ainda nao entra nas outras telas.
+// Resultado Operacional (receita bruta = notas fiscais + notas de debito + medido ainda sem nota). Alimenta a aba Rateio ADM (conferencia) e, com os pesos padrao (60% pessoas
+// + 40% faturamento, com o medido sem nota), o custo de pessoal do Resultado Operacional (ligado em 16/12/2026; `movimentosDoRateioAdm` em ./calculo.ts).
 
 import type { prisma as prismaReal } from "@/lib/prisma";
 import { COMPETENCIA_PISO } from "@/lib/custos/motorCustoContrato";
@@ -10,7 +11,7 @@ import type { DocConc } from "@/lib/medicao/conciliacao";
 import { alinharAosMeses, receitaPorCentro } from "@/lib/resultado/receitaPorCentro";
 import { NUCLEOS_ADM } from "@/lib/custoPessoal/escopo";
 import { nomesDosCentros } from "@/lib/contratos/aoVivoServidor";
-import { custoRateado } from "@/lib/timesheet/servidor";
+import { custoRateado, type CustoRateado } from "@/lib/timesheet/servidor";
 import { montarRateioAdm, type CentroDaFicha, type MesDoRateioAdm } from "./calculo";
 
 export type OpcoesRateioAdm = {
@@ -34,7 +35,8 @@ export type RespostaRateioAdm = {
 const MES_ISO_DIA = (d: Date) => d.toISOString().slice(0, 10);
 const centavos = (v: number) => Math.round(v * 100) / 100;
 
-export async function rateioAdmDoBanco(db: typeof prismaReal, opcoes: OpcoesRateioAdm): Promise<RespostaRateioAdm> {
+/** `jaRateado`: quem ja calculou o custo dividido pelo timesheet (como o Resultado Operacional) passa o resultado e evita calcular de novo. */
+export async function rateioAdmDoBanco(db: typeof prismaReal, opcoes: OpcoesRateioAdm, jaRateado?: CustoRateado): Promise<RespostaRateioAdm> {
   const hoje = hojeBR();
   const mesAtual = hoje.slice(0, 7);
   const de = COMPETENCIA_PISO.slice(0, 7);
@@ -42,7 +44,7 @@ export async function rateioAdmDoBanco(db: typeof prismaReal, opcoes: OpcoesRate
   for (let m = de; m <= mesAtual; m = somaMes(m, 1)) meses.push(m);
 
   // folha CLT e PJ ja divididos pelo timesheet aprovado
-  const rateado = await custoRateado(db);
+  const rateado = jaRateado ?? (await custoRateado(db));
 
   // faturamento bruto por centro (todos os contratos, sem filtro de escopo: o peso de um contrato depende dos outros)
   const contratos = await db.medicaoContrato.findMany({ where: { codccu: { not: null } }, select: { numCtr: true, codccu: true } });

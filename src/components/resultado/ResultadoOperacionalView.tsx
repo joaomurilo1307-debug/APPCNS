@@ -19,7 +19,7 @@ import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import DetalheDoResultado from "./DetalheDoResultado";
 import { BarrasMensais, corDoResultado, COR, Dispersao, LegendaMensal, LinhaSimples, PonteDoResultado, RankingResultado, type PassoPonte, type PontoMensal } from "./graficos";
 
-type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
+type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; rateioAdm?: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean } | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
 type DadosCusto = { contratos: ContratoCusto[]; meses: string[]; temCompetencia?: boolean; atualizacao: { ultimaOk: { finalizadoEm: string | null } | null; emCurso: unknown | null } };
 type Carga<T> = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: T };
 
@@ -181,13 +181,18 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   const maxCalor = Math.max(1, ...ativos.flatMap((x) => idx.map((i) => Math.abs(mesDoCentro(x.l, i, opcoes).resultado))));
   const grupos = agruparPorArea(contratos).filter((g) => g.id !== "ADMINISTRATIVO");
 
+  // rateio ADM ligado: o Pessoal dos contratos inclui a parte do custo dos nucleos ADM (a soma da empresa nao muda)
+  const infoRateioAdm = dados.rateioAdm;
+  const pesoPessoasAdm = infoRateioAdm ? Math.round(infoRateioAdm.pesoPessoas * 100) : 0;
+  const notaRateioAdm = comPessoal && infoRateioAdm?.ativo ? ` (pessoal inclui o rateio dos núcleos ADM: ${pesoPessoasAdm}% pessoas + ${100 - pesoPessoasAdm}% faturamento)` : "";
+
   const exportarTudo = () => {
     const cab = ["Contrato", "CCU", "Cliente", "Área", "Receita bruta", "Retenções", "Receita líquida", "Custos", "Pessoal", "Resultado", "Margem", "Vigência até"];
     const linhas: (string | number | null)[][] = [cab, ...linhasTabela.map((x) => [x.l.nome, x.l.codccu, x.l.cliente, x.l.area ?? "", x.r.receita, x.r.retencoes, x.r.receitaLiquida, x.r.custo, x.r.pessoal, x.r.resultado, x.r.margem, x.l.vigenciaFim])];
     linhas.push(["TOTAL DOS CONTRATOS", "", "", "", carteira.receita, carteira.retencoes, carteira.receitaLiquida, carteira.custo, carteira.pessoal, carteira.resultado, carteira.margem, ""]);
     const mensal: (string | number | null)[][] = [["Mês", "Receita bruta", "Retenções", "Custos", "Pessoal", "Resultado", "Margem", "Acumulado"]];
     idx.forEach((i, k) => mensal.push([mesCurto(meses[i]), curva.meses[i].receita, curva.meses[i].retencoes, curva.meses[i].custo, curva.meses[i].pessoal, curva.meses[i].resultado, curva.meses[i].margem, acum[k]]));
-    const nota = `${nomeEscopo} · ${mesLongo(de)} a ${mesLongo(ate)} · resultado ${liquida ? "sobre a receita líquida (após retenções)" : "sobre a receita bruta"}${comPessoal ? ", com custo de pessoal" : ", antes do custo de pessoal"} · custo por ${base === "competencia" ? "competência" : "data de pagamento"}`;
+    const nota = `${nomeEscopo} · ${mesLongo(de)} a ${mesLongo(ate)} · resultado ${liquida ? "sobre a receita líquida (após retenções)" : "sobre a receita bruta"}${comPessoal ? ", com custo de pessoal" : ", antes do custo de pessoal"}${notaRateioAdm} · custo por ${base === "competencia" ? "competência" : "data de pagamento"}`;
     return [abaDeLinhas("Contratos", linhas, nota, true, { Margem: "percentual" }), abaDeLinhas(`${nomeEscopo}`.slice(0, 28) + " mês a mês", mensal, nota, false, { Margem: "percentual" })];
   };
 
@@ -238,7 +243,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={anterior && anterior.receita ? <Variacao v={(r.receita - anterior.receita) / anterior.receita} sufixo="vs. antes" /> : `líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções (impostos)" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
         <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe={r.receita ? `${percentual(r.custo / r.receita, 0)} da receita bruta` : "Senior, por " + (base === "competencia" ? "competência" : "pagamento")} />
-        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : `folha CLT, encargos, provisões e PJ da sede${dados.rateioTimesheet?.ativo ? " · dividido pelo timesheet aprovado" : ""}`) : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
+        <Kpi rotulo={visao === "empresa" ? "Pessoal e estrutura" : "Custo de pessoal"} valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? (visao === "empresa" && rEstrutura.custo > 0 ? `estrutura ADM: ${moedaCompacta(rEstrutura.custo + rEstrutura.pessoal)}` : `folha CLT, encargos, provisões e PJ da sede${dados.rateioTimesheet?.ativo ? " · dividido pelo timesheet aprovado" : ""}${dados.rateioAdm?.ativo ? " · núcleos ADM divididos entre os contratos" : ""}`) : dados.podePessoal ? "desligado nas opções" : "acesso restrito"} />
       </section>
 
       {/* ----------------------------------------------------- ponte + leituras */}
@@ -422,6 +427,12 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
     if (!dados!.podePessoal) itens.push({ tom: "info", texto: <>O resultado é <b>antes do custo de pessoal</b>: a folha é dado de remuneração e só aparece para quem tem esse acesso.</> });
     if (mesesSemFolha.length) itens.push({ tom: "atencao", texto: <>A folha de pessoal ainda não está carregada para {mesesSemFolha.map(mesCurto).join(", ")}: nesses meses o resultado fica <b>sem o custo de pessoal</b> (parece melhor do que é). Encurte o período ou desligue o pessoal.</> });
     if (idx.some((i) => meses[i] === mesParcial)) itens.push({ tom: "info", texto: <>O mês em andamento ({mesCurto(mesParcial)}) está no período: custos e medição ainda estão sendo lançados e ele fica fora das comparações.</> });
+    const rateioAdm = dados!.rateioAdm;
+    if (comPessoal && rateioAdm?.ativo) {
+      const pesoPessoas = Math.round(rateioAdm.pesoPessoas * 100);
+      itens.push({ tom: "info", texto: <>O custo de pessoal dos <b>núcleos ADM</b> (CLT e PJ da sede que não fazem timesheet) está <b>dividido entre os contratos</b>: {pesoPessoas}% pelo número de pessoas e {100 - pesoPessoas}% pelo faturamento bruto, mês a mês. A soma da empresa não muda: o custo sai da estrutura administrativa e entra em Pessoal nos contratos. Conferência em Custo de pessoal, aba Rateio ADM.</> });
+    }
+    if (comPessoal && rateioAdm?.erro) itens.push({ tom: "atencao", texto: <>Não foi possível dividir o custo de pessoal dos núcleos ADM entre os contratos agora: ele continua na estrutura administrativa. A soma da empresa está certa, mas os contratos aparecem sem a parte do ADM.</> });
     if (dados!.faturamentoErro) itens.push({ tom: "atencao", texto: <>A leitura das notas fiscais do Senior falhou na última atualização ({dados!.faturamentoErro}): a receita pode estar incompleta.</> });
     if (!ccuFixo && juntar && todasLinhas.some((l) => l.codccu === CENTROS_JUNTOS.codigo)) itens.push({ tom: "info", texto: <>Os centros <b>210 e 230</b> estão somados em uma linha ({CENTROS_JUNTOS.nome}): o custo do 3687 fica no 210 e a receita do 3687 no 230.</> });
     if (!itens.length) return null;
@@ -429,6 +440,8 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   }
 
   function ComoCalcula() {
+    const rateioAdmAtivo = !!dados!.rateioAdm?.ativo;
+    const pesoPessoasAdm = dados!.rateioAdm ? Math.round(dados!.rateioAdm.pesoPessoas * 100) : 0;
     return (
       <details className="rounded-2xl border border-gray-100 bg-white p-5 shadow-soft">
         <summary className="cursor-pointer text-[15px] font-semibold text-gray-900">Como o resultado é calculado e o que não entra</summary>
@@ -436,7 +449,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
           <p><b className="text-gray-800">Receita bruta</b> = medição faturada em nota fiscal + notas de débito + o que foi medido e ainda está sem nota (a mesma da aba Receita e Medição; vale pelos pedidos do contrato).</p>
           <p><b className="text-gray-800">Retenções</b> = impostos retidos pelo cliente nas notas fiscais (PIS, COFINS, CSLL, IRRF, ISS…): valor bruto da nota menos o líquido. Nota de débito não tem retenção. Só existem para notas já emitidas; o medido sem nota ainda não tem retenção.</p>
           <p><b className="text-gray-800">Custos</b> = custo realizado do centro de custo no Senior (baixas 90550 e 90558, pela data de pagamento ou pela competência da compra), sem as contas de pessoal e de imposto, como na tela Custo por Centro de Custo. Para quem tem o acesso ao pessoal, as notas dos PJ da sede (conta Serviços Terceiros PJ) saem daqui nos meses em que o DP lançou o PJ, porque o custo deles entra em Pessoal.</p>
-          <p><b className="text-gray-800">Custo de pessoal</b> = folha dos CLT (líquido, rescisão, INSS, FGTS, IRRF e provisões; pró-labore da diretoria incluído), pela regra do Rito de Gestão, mais os PJ da sede lançados pelo DP (aba PJs), no centro de custo que o DP indicou. Só aparece para quem tem o acesso restrito; a folha CLT só nos meses em que está carregada. Cada PJ conta uma vez só: o valor do DP fica em Pessoal e a nota dele no Senior sai de Custos.</p>
+          <p><b className="text-gray-800">Custo de pessoal</b> = folha dos CLT (líquido, rescisão, INSS, FGTS, IRRF e provisões; pró-labore da diretoria incluído), pela regra do Rito de Gestão, mais os PJ da sede lançados pelo DP (aba PJs), no centro de custo que o DP indicou. Só aparece para quem tem o acesso restrito; a folha CLT só nos meses em que está carregada. Cada PJ conta uma vez só: o valor do DP fica em Pessoal e a nota dele no Senior sai de Custos.{rateioAdmAtivo && <> O custo de pessoal que fica nos núcleos ADM (CLT e PJ da sede que não fazem timesheet; quem faz timesheet já é dividido pelas horas) é dividido entre os contratos, mês a mês, com peso de {pesoPessoasAdm}% pelo número de pessoas e {100 - pesoPessoasAdm}% pelo faturamento bruto de cada contrato: sai da estrutura administrativa e entra em Pessoal nos contratos, sem mudar a soma da empresa. A tela Custo por Centro de Custo continua mostrando o custo no centro onde a pessoa está.</>}</p>
           <p><b className="text-gray-800">Resultado</b> = receita (líquida ou bruta, conforme o filtro) − custos − pessoal. <b className="text-gray-800">Margem</b> = resultado ÷ receita considerada. Na visão Empresa, a <b className="text-gray-800">estrutura administrativa</b> (centros administrativos) é descontada dos contratos.</p>
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><b>Diferença para o Rito de Gestão:</b> o Rito calcula a receita líquida descontando uma alíquota de imposto sobre <i>todo</i> o faturamento (no CT 3748 o líquido do Rito é 77,85% do bruto em todos os meses), e não só as retenções das notas. Por isso o resultado desta tela é maior que a “margem real” do Rito. Para ver o resultado sem desconto algum de imposto, use <b>Receita: Bruta</b>; para chegar ao número do Rito, falta definir com o financeiro qual alíquota entra aqui.</p>
           <p><b className="text-gray-800">O que não entra:</b> impostos que a empresa paga por conta própria (fora das retenções), receita de períodos anteriores a {mesLongo(meses[0] ?? "")}, e qualquer lançamento ainda não feito no Senior. O resultado é a visão de gestão do sistema, não a contabilidade.</p>

@@ -14,12 +14,17 @@ import { alinharAosMeses, receitaPorCentro } from "@/lib/resultado/receitaPorCen
 import type { AjusteNotaPj } from "@/lib/pjs/mesclar";
 import { ajustesDeNotasPj } from "@/lib/pjs/mesclarServidor";
 import { custoRateado } from "@/lib/timesheet/servidor";
+import { rateioAdmDoBanco } from "@/lib/rateioAdm/servidor";
+import { movimentosDoRateioAdm, PESO_PESSOAS_PADRAO } from "@/lib/rateioAdm/calculo";
 
 // Resultado operacional: o que e' do lado da RECEITA e do PESSOAL de cada centro de custo (o custo vem da tela de custos, que o navegador junta). So' dados locais:
 // abrir a tela nunca consulta o Senior. Cada pessoa ve os centros que ja pode ver nas telas de receita e custo (mesmo escopo e mesmo filtro de area do topo).
 // O custo de pessoal e' dado de remuneracao: so' vem para quem tem o modulo restrito "custo_pessoal"; sem ele `pessoal` vai null e o resultado e' "antes do pessoal".
 // PJ da sede (aba PJs do DP): conta UMA vez. O valor do DP entra em `pessoal`, no centro de custo que o DP indicou, e `notasPj` traz o que o navegador tira de Custos
 // (as notas desses PJ no Senior, conta Servicos Terceiros PJ) nos meses lancados pelo DP. So' vai para quem tem o modulo "custo_pessoal"; para os demais nada muda.
+// Rateio ADM (ligado em 16/12/2026, pedido do Joao): o custo de pessoal que fica nos nucleos ADM (CLT e PJ da sede que nao fazem timesheet) SAI dos nucleos e ENTRA nos contratos,
+// 60% pelas pessoas e 40% pelo faturamento bruto, mes a mes (src/lib/rateioAdm). Os movimentos de cada mes somam ZERO centavos: o total da empresa nao muda. `centros[].rateioAdm` so'
+// informa quanto do `pessoal` veio do rateio. Se o rateio falhar, o custo fica nos nucleos (como antes) e `rateioAdm.erro` avisa a tela.
 
 const MES_ISO = (m: string) => `${m}-01T00:00:00.000Z`;
 
@@ -73,6 +78,8 @@ export async function GET() {
   let pessoalAtualizadoEm: string | null = null;
   let notasPj: AjusteNotaPj[] = [];
   let rateioTimesheet: { ativo: boolean; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] } | null = null;
+  let rateioAdm: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean } | null = null;
+  const rateioAdmPorCentro = new Map<string, number[]>();
   if (podePessoal) {
     // folha CLT e PJ ja divididos pelo timesheet aprovado (a soma dos centros e' a mesma de antes; sem timesheet aprovado nada muda)
     const rateado = await custoRateado(prisma);
@@ -101,6 +108,25 @@ export async function GET() {
       const i = meses.indexOf(l.mes);
       if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
       somar(l.codccu, i, l.valor);
+    }
+
+    // Rateio ADM: o custo dos nucleos ADM sai deles e entra nos contratos (soma zero em cada mes). Os pesos dependem de TODOS os contratos (a conta e' feita sem filtro de escopo);
+    // so' os centros que a pessoa ve recebem o movimento. Qualquer erro deixa o custo onde esta (os movimentos so' sao aplicados depois de a conta inteira ficar pronta).
+    try {
+      const rat = await rateioAdmDoBanco(prisma, { pesoPessoas: PESO_PESSOAS_PADRAO, comSemNota: true }, rateado);
+      const movimentos = movimentosDoRateioAdm(rat.meses);
+      for (const mv of movimentos) {
+        const i = meses.indexOf(mv.mes);
+        if (i < 0 || !podeVerCcu(visao, mv.codccu)) continue;
+        somar(mv.codccu, i, mv.valor);
+        const serie = rateioAdmPorCentro.get(mv.codccu) ?? meses.map(() => 0);
+        serie[i] = Math.round((serie[i] + mv.valor) * 100) / 100;
+        rateioAdmPorCentro.set(mv.codccu, serie);
+      }
+      rateioAdm = { ativo: true, pesoPessoas: rat.opcoes.pesoPessoas, comSemNota: rat.opcoes.comSemNota };
+    } catch (e) {
+      console.error("[resultado-operacional] rateio ADM falhou:", e instanceof Error ? e.message : e);
+      rateioAdm = { ativo: false, pesoPessoas: PESO_PESSOAS_PADRAO, comSemNota: true, erro: true };
     }
     for (const [codccu, serie] of bruto) pessoal.set(codccu, serie.map((v) => Math.round(v * 100) / 100));
     // ...e as notas desses PJ no Senior saem de Custos (o navegador aplica), para o mesmo gasto nao contar duas vezes
@@ -136,12 +162,13 @@ export async function GET() {
       retencoes: r.retencoes,
       semNota: r.semNota,
       pessoal: podePessoal ? pessoal.get(codccu) ?? meses.map(() => 0) : null,
+      rateioAdm: podePessoal ? rateioAdmPorCentro.get(codccu) ?? meses.map(() => 0) : null,
     };
   });
 
   const resumo = (ultima?.resumo ?? {}) as { faturamentoErro?: string | null };
   return NextResponse.json(
-    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, notasPj, rateioTimesheet, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
+    { hoje, mesAtual, meses, centros, podePessoal, mesesComFolha, pessoalAtualizadoEm, notasPj, rateioTimesheet, rateioAdm, medicaoAtualizadaEm: ultima?.finalizadoEm ?? null, faturamentoErro: resumo.faturamentoErro ?? null },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

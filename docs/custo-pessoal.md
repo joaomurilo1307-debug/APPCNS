@@ -48,7 +48,7 @@ Quem tem o timesheet **aprovado** no mês (Vindula) tem o custo do mês (folha, 
 
 ## Abas de conferência: Rateio timesheet e Rateio ADM
 
-A tela tem três abas (parâmetro `aba` na URL): **Custo por centro** (a visão de sempre), **Rateio timesheet** (confere a divisão pelas horas: antes × depois, enviou × recebeu, pessoa a pessoa) e **Rateio ADM** (o custo dos núcleos ADM dividido entre os contratos, 60% pessoas + 40% faturamento bruto, em centavos exatos). As duas últimas são só **conferência**: o rateio ADM ainda não entra nos valores por centro nem no Resultado Operacional. Regras em `docs/timesheet.md` e `docs/rateio-adm.md`.
+A tela tem três abas (parâmetro `aba` na URL): **Custo por centro** (a visão de sempre), **Rateio timesheet** (confere a divisão pelas horas: antes × depois, enviou × recebeu, pessoa a pessoa) e **Rateio ADM** (o custo dos núcleos ADM dividido entre os contratos, 60% pessoas + 40% faturamento bruto, em centavos exatos). As duas últimas são de **conferência**: o rateio ADM **já entra em Pessoal no Resultado Operacional** (ligado em 16/12/2026, com autorização do João), mas **não muda** os valores por centro desta tela (aqui o custo continua no centro onde a pessoa está; a soma da empresa é a mesma nas duas telas). Regras em `docs/timesheet.md` e `docs/rateio-adm.md`.
 
 ## Acesso (dado de remuneração)
 

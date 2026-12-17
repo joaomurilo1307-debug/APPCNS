@@ -6,7 +6,7 @@ import { serieDeCustoContrato } from "../contratos/curvas";
 import { areaDoCentro } from "../areas";
 import type { FichaDoCentro, LinhaDoResultado } from "./calculo";
 
-export type CentroDaApi = FichaDoCentro & { receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null };
+export type CentroDaApi = FichaDoCentro & { receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null };
 
 const centavos = (v: number) => Math.round(v * 100) / 100;
 
