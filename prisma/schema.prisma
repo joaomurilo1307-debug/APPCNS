@@ -2296,6 +2296,73 @@ model InventarioSubmissao {
 }
 
 // ============================================================================
+// Comercial (17/12/2026): acompanhamento das propostas comerciais e dos documentos externos dos contratos (antes em duas planilhas).
+// A carga inicial vem das planilhas (so' o ADMIN importa, em /comercial) e dai em diante o time edita direto no modulo.
+// Os dados vivem so' no banco. Modulo restrito "comercial" (src/lib/acesso/catalogo.ts). Tabelas novas e independentes: nenhuma outra muda.
+// ============================================================================
+model ComercialProposta {
+  id              String    @id @default(cuid())
+  numero          String // "PR 096 2026"; a planilha antiga repete alguns numeros, entao nao e' unico
+  ano             Int
+  sequencia       Int?
+  cliente         String?
+  objeto          String?
+  contato         String?
+  referencia      String?   @db.Text
+  responsavel     String?
+  setor           String? // AMB | CIV
+  valor           Float?
+  status          String    @default("EM ANDAMENTO") // SIM | NAO | EM ANDAMENTO | COTACAO | CANCELADO | SUSPENSO | NAO ENVIADA | ADITIVO | SEM STATUS (com acento, como em src/lib/comercial/regras.ts)
+  dataSolicitacao DateTime?
+  dataEnvio       DateTime?
+  dataStatus      DateTime?
+  motivo          String?
+  observacao      String?   @db.Text
+  notasMensais    Json? // {"antes": "...", "2026-02": "..."}: o acompanhamento mes a mes da planilha
+  origem          String    @default("modulo") // planilha | modulo
+  editado         Boolean   @default(false) // true depois que alguem altera no modulo: a recarga da planilha fica bloqueada
+  criadoPor       String?
+  atualizadoPor   String?
+  criadoEm        DateTime  @default(now())
+  atualizadoEm    DateTime  @updatedAt
+
+  @@index([ano, status])
+  @@index([numero])
+  @@index([setor])
+}
+
+model ComercialContrato {
+  id                  String    @id @default(cuid())
+  identificacao       String // "PM Contagem 008/2015"
+  item                String // "Contrato Inicial", "1o Termo aditivo"...
+  emissao             DateTime?
+  vigenciaFim         DateTime?
+  area                String? // CIV | AMB
+  objeto              String?   @db.Text
+  cliente             String?
+  contrato            String? // "CT 008/15" ou pedido de compra
+  distribuicao        String?
+  gerente             String?
+  fisicoNaPasta       String? // Sim | Nao | Com pendencia (com acento na tela)
+  digitalNaPasta      String?
+  artPrincipal        String?
+  artEquipe           String?
+  dataLimiteReajuste  DateTime?
+  statusReajuste      String?
+  controleAtualizacao DateTime?
+  observacao          String?   @db.Text
+  origem              String    @default("modulo") // planilha | modulo
+  editado             Boolean   @default(false)
+  criadoPor           String?
+  atualizadoPor       String?
+  criadoEm            DateTime  @default(now())
+  atualizadoEm        DateTime  @updatedAt
+
+  @@index([identificacao])
+  @@index([vigenciaFim])
+}
+
+// ============================================================================
 // Despesas recorrentes (02/12/2026): cadastro no APPCNS + previsao (titulo PRV, transacao 90503) no Senior, que
 // alimenta o fluxo de caixa. Um ciclo por despesa e mes guarda a PRV e, nas fases seguintes, a NF, a OC e o titulo
 // real. Ver src/lib/financeiro/despesasRecorrentes.ts.

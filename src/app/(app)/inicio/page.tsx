@@ -8,7 +8,7 @@ import { modulosParaMenu } from "@/lib/acesso/servidor";
 // Tela inicial: escolhe o modulo. Cada cartao aparece se a pessoa entra em ao menos um modulo do grupo (catalogo de acesso) e
 // abre o primeiro modulo liberado dela.
 const IDS_APROVACAO_OC = ["aprovacoes_oc", "aprovacoes_oc_todas", "aprovacoes_requisicao", "aprovadores_cc"];
-const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs", "diario_obra_svpm"];
+const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs", "diario_obra_svpm", "comercial"];
 const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string; descricao: string; icon: any }[] = [
   {
     grupos: ["gestao"],
@@ -29,6 +29,14 @@ const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string
     titulo: "Aprovações de OC e requisições",
     descricao: "As ordens de compra e as requisições de estoque que aguardam a sua aprovação na Senior, e o painel geral das OCs.",
     icon: IconCheckCircle,
+  },
+  {
+    grupos: [],
+    ids: ["comercial"],
+    href: "/comercial",
+    titulo: "Comercial",
+    descricao: "Propostas comerciais e documentos externos dos contratos: indicadores, status e vigências.",
+    icon: IconBarChart,
   },
   {
     grupos: [],

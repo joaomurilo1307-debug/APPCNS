@@ -27,7 +27,7 @@ import {
   IconClipboard,
 } from "./NavIcons";
 
-export type Modulo = "gestao" | "financeiro" | "aprovacoes_oc" | "diario_obra";
+export type Modulo = "gestao" | "financeiro" | "aprovacoes_oc" | "diario_obra" | "comercial";
 
 // Cada link pertence a um modulo (escolhido em /inicio); "comum" aparece nos dois.
 const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: any; modulos: ModuloId[] }[] = [
@@ -74,6 +74,8 @@ const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: 
   { href: "/p0", module: "financeiro", label: "P0 dos Contratos", icon: IconFolders, modulos: ["p0"] },
   { href: "/contestacoes", module: "financeiro", label: "Contestações", icon: IconCheckCircle, modulos: ["contestacoes_custo", "custos", "contratos"] },
   { href: "/resultado-operacional", module: "financeiro", label: "Resultado Operacional", icon: IconBarChart, modulos: ["resultado_operacional"] },
+  // modulo proprio "Comercial" (17/12/2026): propostas e documentos externos dos contratos; restrito (ADMIN e quem for liberado)
+  { href: "/comercial", module: "comercial", label: "Comercial", icon: IconBarChart, modulos: ["comercial"] },
   { href: "/usuarios", module: "comum", label: "Usuários", icon: IconShieldUser, modulos: ["usuarios"] },
   { href: "/usuarios/senior", module: "comum", label: "Usuários do Senior", icon: IconShieldUser, modulos: ["usuarios_senior"] },
 ];
@@ -258,7 +260,7 @@ export default function Sidebar() {
             >
               <IconHome className="shrink-0" />
               <span className="flex-1 truncate">
-                {modulo === "financeiro" ? "Financeiro" : modulo === "gestao" ? "Projetos e Gestão" : modulo === "aprovacoes_oc" ? "Aprovações de OC e requisições" : modulo === "diario_obra" ? "Diário de Obra SVPM" : "Módulos"}
+                {modulo === "financeiro" ? "Financeiro" : modulo === "gestao" ? "Projetos e Gestão" : modulo === "aprovacoes_oc" ? "Aprovações de OC e requisições" : modulo === "comercial" ? "Comercial" : modulo === "diario_obra" ? "Diário de Obra SVPM" : "Módulos"}
               </span>
               {modulo && <span className="text-[10px] text-gray-400">trocar</span>}
             </Link>
