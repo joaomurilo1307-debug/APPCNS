@@ -2466,3 +2466,57 @@ model TimesheetContrato {
   codccu       String?
   atualizadoEm DateTime @default(now()) @updatedAt
 }
+
+// ============================================================================
+// Diario de Obra SVPM (17/12/2026): o RDO de topografia (modelo DOTP, IT 1.3, rev. 02) preenchido no sistema, UM relatorio por dia.
+// A tela mostra um calendario do mes; cada dia abre o seu relatorio. Listas da folha (equipe, marcos topograficos e pontos de apoio) ficam em Json.
+// Croqui e registro fotografico ficam em DiarioObraSvpmAnexo (arquivo em UPLOAD_DIR/diario-obra-svpm). Regras em src/lib/diarioObra/rdo.ts.
+model DiarioObraSvpm {
+  id                   String   @id @default(cuid())
+  data                 DateTime @unique @db.Date
+  folha                String?
+  cliente              String?
+  obra                 String?
+  empresa              String?
+  tempoManha           String? // BOM | CHUVA_FRACA | CHUVA_FORTE
+  tempoTarde           String? // BOM | CHUVA_FRACA | CHUVA_FORTE
+  inicioEfetivo        String? // HH:MM
+  fimEfetivo           String? // HH:MM
+  equipe               Json // {nome, funcao, horasNormais, horasExtras}[]
+  localTrabalho        String?  @db.Text
+  atividades           String?  @db.Text
+  marcos               Json // {nome, este, norte, cota, datum, fuso}[]
+  cotaUsada            String? // LOCAL | ORTOMETRICA | ELIPSOIDAL
+  pontosApoio          Json // {nome, este, norte, cota, datum, fuso}[]
+  ocorrencias          String?  @db.Text
+  horasNaoTrabalhadas  String? // HH:MM
+  motivoHorasNaoTrab   String?  @db.Text
+  observacoes          String?  @db.Text
+  materialRecebido     String?  @db.Text
+  assinaturaConsominas String?
+  assinaturaCliente    String?
+  criadoPorId          String?
+  criadoPorNome        String?
+  atualizadoPorId      String?
+  atualizadoPorNome    String?
+  criadoEm             DateTime @default(now())
+  atualizadoEm         DateTime @updatedAt
+
+  anexos DiarioObraSvpmAnexo[]
+}
+
+model DiarioObraSvpmAnexo {
+  id            String         @id @default(cuid())
+  diarioId      String
+  diario        DiarioObraSvpm @relation(fields: [diarioId], references: [id], onDelete: Cascade)
+  nome          String // nome original do arquivo
+  tipo          String // application/pdf | image/jpeg | image/png (conferido pelo conteudo)
+  caminho       String // relativo a UPLOAD_DIR
+  bytes         Int
+  legenda       String?
+  criadoPorId   String?
+  criadoPorNome String?
+  criadoEm      DateTime       @default(now())
+
+  @@index([diarioId])
+}

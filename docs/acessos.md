@@ -37,6 +37,10 @@ Cada abertura de folha fica na auditoria. Antes de 17/12/2026 o painel não most
 Módulo restrito desde 17/12/2026 (a página `/inventario` e `/api/inventario/listar` só liam a sessão: qualquer pessoa logada abria e via nome, e-mail e máquinas de todos).
 Não está no menu; abre pelo endereço.
 
+## Diário de Obra SVPM
+Módulo próprio desde 17/12/2026 (grupo `obras`, quadro "Módulo Diário de Obra SVPM" no painel, cartão próprio na tela inicial). Não é restrito: segue o papel
+(todos menos Cliente; Visualizador só consulta). O admin pode bloquear ou deixar "Só ver" por pessoa. Telas e rotas: `/diario-obra-svpm` e `/api/diario-obra-svpm/*`.
+
 ## Para acrescentar uma tela nova
 1. Entrada em `MODULOS` (e em `ModuloId`); se a tela usa dados de outro módulo, preencher `origem`.
 2. `layout.tsx` da pasta com `await exigirModulo("<id>")` e, nas rotas só dela, `negarSemModulo(user, "<id>")`.

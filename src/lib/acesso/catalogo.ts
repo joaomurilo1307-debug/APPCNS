@@ -14,10 +14,10 @@
 // com liberacao/bloqueio gravado vale o gravado, mas so' se a pessoa tambem entra na origem (a tela mostra os dados dela).
 // Este arquivo e' PURO (sem banco): testavel e usado tanto pelo menu quanto pelas rotas.
 
-export type GrupoModulo = "gestao" | "financeiro" | "contratos" | "pessoal" | "admin";
+export type GrupoModulo = "gestao" | "obras" | "financeiro" | "contratos" | "pessoal" | "admin";
 
 export type ModuloId =
-  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs" | "inventario"
+  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs" | "inventario" | "diario_obra_svpm"
   | "programacao_pagamento" | "pagamentos_realizados" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
   | "custo_pessoal" | "pjs_cadastro"
   | "aprovacoes_oc"
@@ -63,6 +63,8 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "minhas_ocs", href: "/minhas-ocs", label: "Minhas OCs", grupo: "gestao", restrito: false, padraoPapeis: TODOS, descricao: "As OCs que a pessoa emitiu na Senior, para anexar documentos aos aprovadores (precisa do vínculo com o usuário do Senior)" },
   // 17/12/2026: a tela existia sem chave (qualquer pessoa logada abria pelo endereco). Fica restrita: so' ADMIN e quem for liberado.
   { id: "inventario", href: "/inventario", label: "Inventário de equipamentos e licenças", grupo: "gestao", restrito: true, padraoPapeis: [], descricao: "Respostas do formulário de inventário (nome, e-mail, máquinas e licenças de cada colaborador). Não está no menu: abre pelo endereço /inventario" },
+  // ---- diario de obra (17/12/2026): o RDO de topografia do contrato SVPM, um relatorio por dia no calendario. Segue o papel (Visualizador so' consulta).
+  { id: "diario_obra_svpm", href: "/diario-obra-svpm", label: "Diário de Obra SVPM", grupo: "obras", restrito: false, padraoPapeis: TODOS, descricao: "RDO de topografia do SVPM: um relatório por dia no calendário (equipe, tempo, atividades, marcos, pontos de apoio, ocorrências e fotos)" },
   // ---- financeiro RESTRITO (so' quem foi liberado, pelo time financeiro)
   { id: "programacao_pagamento", href: "/programacao-pagamento", label: "Programação de pagamento", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Contas a pagar por título" },
   { id: "pagamentos_realizados", href: "/pagamentos-realizados", label: "Pagamentos realizados", grupo: "financeiro", restrito: true, origem: ["programacao_pagamento"], padraoPapeis: [], descricao: "Os pagamentos já feitos (consulta). Precisa também de Programação de pagamento" },
@@ -94,6 +96,7 @@ export const POR_ID: ReadonlyMap<string, ModuloDef> = new Map(MODULOS.map((m) =>
 
 export const GRUPOS: ReadonlyArray<{ id: GrupoModulo; nome: string; ajuda: string }> = [
   { id: "gestao", nome: "Gestão de projetos", ajuda: "Projetos, tarefas, equipes e núcleos" },
+  { id: "obras", nome: "Diário de obra", ajuda: "Relatórios diários de obra (RDO)" },
   { id: "financeiro", nome: "Financeiro restrito", ajuda: "Só o time financeiro: pagamentos, SISPAG, conferência de OC e programação" },
   { id: "contratos", nome: "Contratos e aprovações de OC", ajuda: "Contratos, custo, receita e as OCs em que a pessoa está envolvida" },
   { id: "pessoal", nome: "Custo de pessoal", ajuda: "Remuneração dos colaboradores: só DP, direção e administradores (liberado pessoa a pessoa)" },
@@ -107,6 +110,7 @@ export const GRUPOS: ReadonlyArray<{ id: GrupoModulo; nome: string; ajuda: strin
  */
 export const BLOCOS_DO_PAINEL: ReadonlyArray<{ id: string; nome: string; ajuda: string; grupos: ReadonlyArray<GrupoModulo>; ordem: ReadonlyArray<GrupoModulo>; liberaAdmin?: boolean }> = [
   { id: "gestao", nome: "Módulo Projetos e Gestão", ajuda: "Projetos, tarefas, sprint, Gantt, calendário, metas, PDI e relatórios.", grupos: ["gestao"], ordem: ["gestao"] },
+  { id: "obras", nome: "Módulo Diário de Obra SVPM", ajuda: "RDO de topografia do SVPM, um relatório por dia no calendário.", grupos: ["obras"], ordem: ["obras"] },
   { id: "financeiro", nome: "Módulo Financeiro e Contratos", ajuda: "Contratos, custos, medição, previsão, Aprovações de OC e, só para o time financeiro, os pagamentos.", grupos: ["financeiro", "contratos"], ordem: ["contratos", "financeiro"] },
   { id: "pessoal", nome: "Custo de pessoal (remuneração)", ajuda: "Folha, encargos e PJs. Só entra quem for liberado aqui, mesmo administrador ou diretor. Cada abertura fica registrada na auditoria.", grupos: ["pessoal"], ordem: ["pessoal"], liberaAdmin: true },
 ];
@@ -244,7 +248,7 @@ export type PerfilPronto = {
   verTodosContratos?: boolean;
 };
 
-const GESTAO_IDS: ModuloId[] = ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "chat", "metas", "relatorios", "pdi", "aprovacoes_projetos", "timesheet_auto", "minhas_ocs"];
+const GESTAO_IDS: ModuloId[] = ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "chat", "metas", "relatorios", "pdi", "aprovacoes_projetos", "timesheet_auto", "minhas_ocs", "diario_obra_svpm"];
 const FINANCEIRO_IDS: ModuloId[] = ["programacao_pagamento", "pagamentos_realizados", "pagamentos_itau", "conferencia_oc", "despesas_recorrentes", "alertas_financeiro", "notas_fiscais", "aprovacoes_oc_todas", "contestacoes_custo"];
 const CONTRATOS_IDS: ModuloId[] = ["aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "custos", "medicao", "previsao", "p0", "resultado_operacional"];
 
@@ -252,9 +256,9 @@ export const PERFIS_PRONTOS: ReadonlyArray<PerfilPronto> = [
   { id: "financeiro", nome: "Time financeiro", descricao: "Tudo do financeiro, contratos e todas as aprovações de OC", papel: "APROVADOR", modulos: [...GESTAO_IDS, ...FINANCEIRO_IDS, ...CONTRATOS_IDS], escopoProjetos: "PROPRIOS" },
   { id: "gerente_nucleo", nome: "Gerente de núcleo", descricao: "Gere o núcleo (equipe, demandas e projetos associados a ele) e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos"], escopoProjetos: "PROPRIOS" },
   { id: "coordenador_nucleo", nome: "Coordenador de núcleo", descricao: "Gere tarefas e demandas do núcleo e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos"], escopoProjetos: "PROPRIOS" },
-  { id: "membro_projetos", nome: "Membro de projetos", descricao: "Só acompanha projetos e tarefas; sem financeiro nem contratos", papel: "COLABORADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "calendario", "chat", "metas", "pdi", "timesheet_auto", "minhas_ocs"], escopoProjetos: "PROPRIOS" },
+  { id: "membro_projetos", nome: "Membro de projetos", descricao: "Só acompanha projetos e tarefas; sem financeiro nem contratos", papel: "COLABORADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "calendario", "chat", "metas", "pdi", "timesheet_auto", "minhas_ocs", "diario_obra_svpm"], escopoProjetos: "PROPRIOS" },
   { id: "gestor_contratos", nome: "Gestor de contratos", descricao: "Projetos e gestão, mais contratos, custos, medição e previsão; sem financeiro de pagamento", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "custos", "medicao", "previsao", "p0", "resultado_operacional"], escopoProjetos: "PROPRIOS" },
   { id: "visao_total", nome: "Visão total (sem pagamentos)", descricao: "Vê todas as telas, núcleos e contratos (os projetos continuam particulares); fora só o financeiro de pagamento (SISPAG, programação, conferência de OC...)", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", ...CONTRATOS_IDS], escopoProjetos: "PROPRIOS", verTodosContratos: true },
-  { id: "consulta", nome: "Somente consulta", descricao: "Vê projetos e contratos, sem alterar nada", papel: "VISUALIZADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "metas", "relatorios", "contratos", "custos", "medicao", "resultado_operacional", "previsao", "minhas_ocs"], escopoProjetos: "PROPRIOS", nivel: "VER" },
+  { id: "consulta", nome: "Somente consulta", descricao: "Vê projetos e contratos, sem alterar nada", papel: "VISUALIZADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "metas", "relatorios", "contratos", "custos", "medicao", "resultado_operacional", "previsao", "minhas_ocs", "diario_obra_svpm"], escopoProjetos: "PROPRIOS", nivel: "VER" },
   { id: "aprovador", nome: "Aprovador de OC", descricao: "Vê só as OCs em que está envolvido, mais contratos", papel: "APROVADOR", modulos: ["painel", "chat", "aprovacoes_projetos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "minhas_ocs"], escopoProjetos: "PROPRIOS" },
 ];

@@ -158,3 +158,14 @@ export function IconShieldUser({ className }: IconProps) {
   );
 }
 
+
+/** Prancheta com linhas: Diario de Obra (RDO). */
+export function IconClipboard({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="5" y="4.5" width="14" height="16.5" rx="2" />
+      <path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1" />
+      <path d="M8.5 10h7M8.5 13.5h7M8.5 17h4" />
+    </svg>
+  );
+}

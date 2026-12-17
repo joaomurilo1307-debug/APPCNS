@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { IconFolders, IconBarChart, IconCheckCircle } from "@/components/NavIcons";
+import { IconFolders, IconBarChart, IconCheckCircle, IconClipboard } from "@/components/NavIcons";
 import { MODULOS } from "@/lib/acesso/catalogo";
 import { modulosParaMenu } from "@/lib/acesso/servidor";
 
 // Tela inicial: escolhe o modulo. Cada cartao aparece se a pessoa entra em ao menos um modulo do grupo (catalogo de acesso) e
 // abre o primeiro modulo liberado dela.
 const IDS_APROVACAO_OC = ["aprovacoes_oc", "aprovacoes_oc_todas", "aprovacoes_requisicao", "aprovadores_cc"];
-const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs"];
+const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs", "diario_obra_svpm"];
 const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string; descricao: string; icon: any }[] = [
   {
     grupos: ["gestao"],
@@ -37,6 +37,14 @@ const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string
     titulo: "Minhas OCs",
     descricao: "As ordens de compra que você emitiu na Senior: anexe documentos para os aprovadores.",
     icon: IconFolders,
+  },
+  {
+    grupos: [],
+    ids: ["diario_obra_svpm"],
+    href: "/diario-obra-svpm",
+    titulo: "Diário de Obra SVPM",
+    descricao: "RDO de topografia: um relatório por dia no calendário, com equipe, tempo, atividades, marcos, pontos de apoio e fotos.",
+    icon: IconClipboard,
   },
 ];
 
