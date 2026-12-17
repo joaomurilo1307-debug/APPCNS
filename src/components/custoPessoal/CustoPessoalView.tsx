@@ -21,6 +21,8 @@ import GraficoEmpilhado, { LegendaEmpilhado, type PontoEmpilhado } from "./Grafi
 import FolhaDoCentro, { type PessoaDaFolha } from "./FolhaDoCentro";
 import { pjDeLinhas, type LinhaPjCentroMes } from "@/lib/pjs/pjs";
 import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
+import RateioAdmView from "./RateioAdmView";
+import RateioTimesheetView from "./RateioTimesheetView";
 
 type CentroDaTela = { codccu: string; nome: string; grupo: GrupoCentro };
 type Fechamento = { mes: string; fechadoEm: string; linhas: number; total: number };
@@ -248,6 +250,23 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
     );
   }
 
+  // ---------------------------------------------------------------- abas de conferencia: rateio do timesheet e rateio ADM (ocupam a tela no lugar dos centros)
+  const abaParam = params.get("aba");
+  const aba: Aba = abaParam === "rateio-timesheet" || abaParam === "rateio-adm" ? abaParam : "centros";
+  const mudarAba = (a: Aba) => mudarUrl({ aba: a === "centros" ? null : a });
+  if (aba !== "centros") {
+    return (
+      <div className="space-y-5">
+        <header>
+          <h1 className="text-2xl font-semibold tracking-tight text-gray-900">Custo de pessoal por centro de custo</h1>
+          <p className="mt-1 max-w-3xl text-[14px] text-gray-500">{aba === "rateio-adm" ? "Conferência do rateio do custo de pessoal dos núcleos ADM entre os contratos." : "Conferência do rateio do custo de pessoal pelas horas do timesheet."}</p>
+        </header>
+        <AbasDoCusto aba={aba} onMudar={mudarAba} />
+        {aba === "rateio-adm" ? <RateioAdmView /> : <RateioTimesheetView />}
+      </div>
+    );
+  }
+
   // ---------------------------------------------------------------- visao geral
   const contagemPorGrupo = new Map<GrupoCentro, number>();
   for (const c of dados.centros) if (mapa.has(c.codccu) || c.grupo === "NUCLEO_ADM") contagemPorGrupo.set(c.grupo, (contagemPorGrupo.get(c.grupo) ?? 0) + 1);
@@ -301,6 +320,8 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         </div>
         <div className="flex items-center gap-3 text-xs text-gray-500">{atualizado && <span>{atualizado}</span>}<BotaoExcel arquivo={`custo-de-pessoal-${grupo ? grupo.toLowerCase().replace("_", "-") : "todos"}`} gerar={abasGeral} /></div>
       </header>
+
+      <AbasDoCusto aba={aba} onMudar={mudarAba} />
 
       <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} />
       <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
@@ -395,6 +416,24 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+type Aba = "centros" | "rateio-timesheet" | "rateio-adm";
+const ABAS: ReadonlyArray<{ id: Aba; rotulo: string }> = [
+  { id: "centros", rotulo: "Custo por centro" },
+  { id: "rateio-timesheet", rotulo: "Rateio timesheet" },
+  { id: "rateio-adm", rotulo: "Rateio ADM" },
+];
+
+/** As abas da tela: o custo por centro e as duas de conferencia do rateio (timesheet e ADM). */
+function AbasDoCusto({ aba, onMudar }: { aba: Aba; onMudar: (a: Aba) => void }) {
+  return (
+    <nav aria-label="Seções do custo de pessoal" className="flex flex-wrap gap-1 border-b border-gray-200">
+      {ABAS.map((a) => (
+        <button key={a.id} type="button" onClick={() => onMudar(a.id)} aria-current={aba === a.id ? "page" : undefined} className={`-mb-px rounded-t-lg border-b-2 px-4 py-2 text-[13.5px] font-medium transition ${aba === a.id ? "border-brand text-brand" : "border-transparent text-gray-500 hover:text-gray-800"}`}>{a.rotulo}</button>
+      ))}
+    </nav>
   );
 }
 
