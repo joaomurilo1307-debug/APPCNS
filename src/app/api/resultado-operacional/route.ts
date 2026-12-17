@@ -114,7 +114,7 @@ export async function GET() {
   let pessoalAtualizadoEm: string | null = null;
   let notasPj: AjusteNotaPj[] = [];
   let rateioTimesheet: { ativo: boolean; pessoasRateadas: { clt: number; pj: number }; porMes: { mes: string; pessoas: number; custo: number }[] } | null = null;
-  let rateioAdm: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean } | null = null;
+  let rateioAdm: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean; referencias?: { mes: string; referencia: string }[] } | null = null;
   const rateioAdmPorCentro = new Map<string, number[]>();
   const timesheetPorCentro = new Map<string, number[]>();
   if (podePessoal) {
@@ -184,7 +184,9 @@ export async function GET() {
         serie[i] = Math.round((serie[i] + mv.valor) * 100) / 100;
         rateioAdmPorCentro.set(mv.codccu, serie);
       }
-      rateioAdm = { ativo: true, pesoPessoas: rat.opcoes.pesoPessoas, comSemNota: rat.opcoes.comSemNota };
+      // meses em aberto: a parcela do faturamento usou a proporcao de outro mes (o ultimo fechado); a tela avisa quais
+      const referencias = rat.meses.flatMap((m) => (m.faturamentoDe ? [{ mes: m.mes, referencia: m.faturamentoDe }] : []));
+      rateioAdm = { ativo: true, pesoPessoas: rat.opcoes.pesoPessoas, comSemNota: rat.opcoes.comSemNota, referencias };
     } catch (e) {
       console.error("[resultado-operacional] rateio ADM falhou:", e instanceof Error ? e.message : e);
       rateioAdm = { ativo: false, pesoPessoas: PESO_PESSOAS_PADRAO, comSemNota: true, erro: true };

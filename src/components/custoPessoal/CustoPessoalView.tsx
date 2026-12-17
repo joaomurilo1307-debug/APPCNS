@@ -12,6 +12,7 @@ import { mesCurto, mesLongo, moeda, moedaCompacta, percentual, dataHoraCurta } f
 import { Cartao, Kpi } from "@/components/custos/ui";
 import { estiloCelulaCalor } from "@/components/custos/graficos";
 import BotaoExcel from "@/components/BotaoExcel";
+import FiltroRateioAdm, { comRateioAdmNaUrl } from "@/components/FiltroRateioAdm";
 import { abaDeLinhas } from "@/lib/exportarExcel";
 import { COMPONENTES, GRUPOS_COMPONENTE, totalDoGrupo, type GrupoComponente } from "@/lib/custoPessoal/componentes";
 import { mesesDasLinhas, mesesDoPeriodo, porCentroEMes, porMes, totalDoPeriodo, type Celula, type LinhaCentroMes } from "@/lib/custoPessoal/agregar";
@@ -22,6 +23,7 @@ import FolhaDoCentro, { type PessoaDaFolha } from "./FolhaDoCentro";
 import { pjDeLinhas, type LinhaPjCentroMes } from "@/lib/pjs/pjs";
 import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
 import PessoalNoResultado from "./PessoalNoResultado";
+import PessoalPorContrato from "./PessoalPorContrato";
 import RateioAdmView from "./RateioAdmView";
 import RateioTimesheetView from "./RateioTimesheetView";
 
@@ -33,7 +35,7 @@ type Dados = { centros: CentroDaTela[]; linhas: LinhaCentroMes[]; fechamentos: F
 const pontoDe = (mes: string, c: Celula | undefined): PontoEmpilhado => ({ mes, folha: c ? totalDoGrupo(c, "folha") : 0, provisoes: c ? totalDoGrupo(c, "provisoes") : 0, prolabore: c ? totalDoGrupo(c, "prolabore") : 0 });
 const curto = (v: number) => (v ? moedaCompacta(v).replace("R$ ", "") : "–");
 
-function SeletorPeriodo({ meses, de, ate, onMudar }: { meses: string[]; de: string; ate: string; onMudar: (de: string, ate: string) => void }) {
+function SeletorPeriodo({ meses, de, ate, onMudar, extra }: { meses: string[]; de: string; ate: string; onMudar: (de: string, ate: string) => void; extra?: React.ReactNode }) {
   const n = meses.length;
   const pill = (rotulo: string, a: string, b: string) => (
     <button key={rotulo} type="button" onClick={() => onMudar(a, b)} className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition ${de === a && ate === b ? "border-brand bg-brand text-white" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}>{rotulo}</button>
@@ -57,6 +59,7 @@ function SeletorPeriodo({ meses, de, ate, onMudar }: { meses: string[]; de: stri
         {n >= 6 && pill("Últimos 6 meses", meses[n - 6], meses[n - 1])}
         {pill("Tudo", meses[0], meses[n - 1])}
       </div>
+      {extra}
     </section>
   );
 }
@@ -120,6 +123,9 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
   const mesesFechados = todosMeses.filter((m) => fechadoDoMes.has(m));
   const mesesAbertos = todosMeses.filter((m) => !fechadoDoMes.has(m));
   const atualizado = dados.atualizadoEm ? `Dados do Senior de ${dataHoraCurta(dados.atualizadoEm)}` : null;
+  // botao "Com rateio ADM | Sem rateio ADM": o mesmo do Resultado Operacional (URL `rad`); muda o quadro "Do custo de pessoal ao Resultado" (do centro e de cada contrato), nao as tabelas de folha
+  const comRateioAdm = comRateioAdmNaUrl(params);
+  const botaoRateio = <FiltroRateioAdm com={comRateioAdm} onMudar={(com) => mudarUrl({ rad: com ? null : "0" })} />;
 
   // ---------------------------------------------------------------- detalhe de um centro de custo
   if (ccu) {
@@ -171,16 +177,16 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         )}
         {ccuFixo && <div className="flex items-center justify-end gap-3 text-xs text-gray-500">{atualizado && <span>{atualizado}</span>}<BotaoExcel arquivo={`custo-de-pessoal-${ccu}`} gerar={abasDoCentro} /></div>}
 
-        <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} />
+        <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} extra={botaoRateio} />
         <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
-        <PessoalNoResultado ccu={ccu} meses={mesesJ} />
+        <PessoalNoResultado ccu={ccu} meses={mesesJ} comRateioAdm={comRateioAdm} />
 
         {comDados.length === 0 ? (
           <><Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas aparece no quadro <b>Prestadores PJ</b>, abaixo (lançado pelo DP).</p></Cartao>{pjCartao}</>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi rotulo="Custo de pessoal no período" valor={moedaCompacta(base)} detalhe={`${comDados.length} ${comDados.length === 1 ? "mês" : "meses"} com folha`} destaque />
+              <Kpi rotulo="Folha CLT no período" valor={moedaCompacta(base)} detalhe={`${comDados.length} ${comDados.length === 1 ? "mês" : "meses"} com folha · só CLT, sem PJ nem rateio ADM`} destaque />
               <Kpi rotulo="Média por mês" valor={moedaCompacta(mediaMes)} detalhe="nos meses com folha" />
               <Kpi rotulo={`Pessoas em ${mesCurto(mesFolha)}`} valor={pessoasTexto(celMes?.pessoas ?? 0)} detalhe={dados.rateio?.ativo ? "com folha no mês (quem divide o custo entre contratos conta a parcela)" : "com folha no mês"} />
               <Kpi rotulo="Provisões" valor={tot.provFerias + tot.provTerco + tot.prov13 + tot.provInss + tot.provFgts ? pct(tot.provFerias + tot.provTerco + tot.prov13 + tot.provInss + tot.provFgts) : "sem provisão"} detalhe="do total vira provisão (férias, 1/3, 13º e encargos)" />
@@ -325,7 +331,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
 
       <AbasDoCusto aba={aba} onMudar={mudarAba} />
 
-      <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} />
+      <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} extra={botaoRateio} />
       <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
 
       <nav aria-label="Grupo de centros de custo" className="flex flex-wrap items-center gap-1.5">
@@ -340,7 +346,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
       </nav>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi rotulo="Custo de pessoal no período" valor={moedaCompacta(base)} detalhe={`${mesesComFolha.length} ${mesesComFolha.length === 1 ? "mês" : "meses"} · ${rotuloEscopo}`} destaque />
+        <Kpi rotulo="Folha CLT no período" valor={moedaCompacta(base)} detalhe={`${mesesComFolha.length} ${mesesComFolha.length === 1 ? "mês" : "meses"} · ${rotuloEscopo} · só CLT, sem PJ`} destaque />
         <Kpi rotulo="Média por mês" valor={moedaCompacta(mesesComFolha.length ? base / mesesComFolha.length : 0)} detalhe="nos meses com folha" />
         <Kpi rotulo={`Pessoas em ${mesCurto(ultimoMes)}`} valor={pessoasTexto(totalPorMes.get(ultimoMes)?.pessoas ?? 0)} detalhe="CLT com folha no mês" />
         <Kpi rotulo="Provisões" valor={base ? percentual(provisoes / base, 1) : "–"} detalhe="do total vira provisão (férias, 1/3, 13º e encargos)" />
@@ -350,6 +356,15 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
         <div className="mb-2"><LegendaEmpilhado grupos={temProLabore ? ["folha", "provisoes", "prolabore"] : ["folha", "provisoes"]} /></div>
         <GraficoEmpilhado pontos={pontos} />
       </Cartao>
+
+      <PessoalPorContrato
+        meses={mesesJ}
+        comRateioAdm={comRateioAdm}
+        noEscopo={(cod) => !grupo || (centroPorCodigo.get(cod)?.grupo ?? grupoDoCentro(cod)) === grupo}
+        rotuloEscopo={rotuloEscopo}
+        todos={!grupo}
+        onCentro={(cod) => { if (centroPorCodigo.has(cod)) mudarUrl({ ccu: cod }); }}
+      />
 
       <Cartao titulo="Por centro de custo" subtitulo="Total do mês (folha + provisões) · clique num valor para ver quem compõe · clique no centro para abrir a folha">
         <div className="overflow-x-auto rounded-xl border border-gray-100">

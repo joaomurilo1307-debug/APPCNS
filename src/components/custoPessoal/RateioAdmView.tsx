@@ -86,11 +86,11 @@ export default function RateioAdmView() {
   const maxMatriz = Math.max(1, ...linhasMatriz.flatMap(([, a]) => Array.from(a.porMes.values())));
 
   const abasExcel = () => {
-    const resumo: (string | number)[][] = [["Mês", "Custo dos núcleos ADM", "Folha", "Provisões", "Pró-labore", "PJ", "Distribuído nos contratos", "Diferença", "Pessoas (contratos)", "Faturamento bruto (contratos)", "Peso pessoas (%)", "Peso faturamento (%)"]];
+    const resumo: (string | number)[][] = [["Mês", "Custo dos núcleos ADM", "Folha", "Provisões", "Pró-labore", "PJ", "Distribuído nos contratos", "Diferença", "Pessoas (contratos)", "Faturamento bruto (contratos)", "Peso pessoas (%)", "Peso faturamento (%)", "Faturamento usado de"]];
     const contratos: (string | number)[][] = [["Mês", "Contrato", "CCU", "Pessoas", "% pessoas", "Faturamento bruto", "% faturamento", "Peso final (%)", "Folha", "Provisões", "Pró-labore", "PJ", "Rateio"]];
     const origens: (string | number)[][] = [["Mês", "Núcleo ADM", "CCU", "Folha", "Provisões", "Pró-labore", "PJ", "Total"]];
     for (const m of dados.meses) {
-      resumo.push([mesCurto(m.mes), m.pool.total, m.pool.folha, m.pool.provisoes, m.pool.prolabore, m.pool.pj, m.distribuido, m.diferenca, m.totais.pessoas, m.totais.faturamento, m.pesosUsados.pessoas, m.pesosUsados.faturamento]);
+      resumo.push([mesCurto(m.mes), m.pool.total, m.pool.folha, m.pool.provisoes, m.pool.prolabore, m.pool.pj, m.distribuido, m.diferenca, m.totais.pessoas, m.totais.faturamento, m.pesosUsados.pessoas, m.pesosUsados.faturamento, m.faturamentoDe ? mesCurto(m.faturamentoDe) : "o próprio mês"]);
       for (const c of m.contratos) contratos.push([mesCurto(m.mes), c.nome, c.codccu, c.pessoas, c.pctPessoas, c.faturamento, c.pctFaturamento, c.peso, c.folha, c.provisoes, c.prolabore, c.pj, c.valor]);
       for (const o of m.origens) origens.push([mesCurto(m.mes), o.nome, o.codccu, o.folha, o.provisoes, o.prolabore, o.pj, o.total]);
     }
@@ -148,6 +148,7 @@ export default function RateioAdmView() {
 
       {mes.aviso && <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-[13.5px] text-amber-900">{mes.aviso}</div>}
       {aberto && <div role="status" className="rounded-2xl border border-gray-200 bg-gray-50 px-5 py-3 text-[13px] text-gray-700">{mesLongo(mes.mes)} está em aberto: a folha e o faturamento ainda podem mudar.</div>}
+      {mes.faturamentoDe && <div role="status" className="rounded-2xl border border-sky-100 bg-sky-50/70 px-5 py-3 text-[13px] leading-snug text-sky-900">O faturamento de {mesLongo(mes.mes)} ainda está incompleto (mês em aberto). Para não pesar demais nos contratos que já faturaram, a parte do faturamento usa a proporção de <b>{mesLongo(mes.faturamentoDe)}</b>, o último mês fechado. Quando {mesLongo(mes.mes)} for fechado, passa a valer o faturamento dele. A parte das pessoas é sempre a do próprio mês.</div>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi rotulo={`Custo dos núcleos ADM · ${mesCurto(mes.mes)}`} valor={moedaCompacta(mes.pool.total)} detalhe={moeda(mes.pool.total)} destaque />
@@ -205,7 +206,7 @@ export default function RateioAdmView() {
                     <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left">Contrato</th>
                     <th className="px-2.5 py-2 text-right">Pessoas</th>
                     <th className="px-2.5 py-2 text-right">% pessoas</th>
-                    <th className="px-2.5 py-2 text-right">Faturamento bruto</th>
+                    <th className="px-2.5 py-2 text-right">Faturamento bruto{mes.faturamentoDe ? ` (${mesCurto(mes.faturamentoDe)})` : ""}</th>
                     <th className="px-2.5 py-2 text-right">% fat.</th>
                     <th className="px-2.5 py-2 text-right" title={`${pp}% × % pessoas + ${pf}% × % faturamento`}>Peso final</th>
                     {gruposDoMes.map((g) => <th key={g.id} className="px-2.5 py-2 text-right">{g.rotulo}</th>)}

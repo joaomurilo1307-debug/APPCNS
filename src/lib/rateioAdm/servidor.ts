@@ -93,12 +93,16 @@ export async function rateioAdmDoBanco(db: typeof prismaReal, opcoes: OpcoesRate
     db.custoPessoalFechamento.findMany({ select: { mes: true } }),
     db.custoPessoalMes.aggregate({ _max: { atualizadoEm: true } }),
   ]);
+  const mesesFechados = fechados.map((f) => f.mes).sort();
+  // mes em aberto = depois do ultimo mes fechado (o faturamento dele ainda esta sendo lancado); se nenhum mes foi fechado ainda, nenhum e' tratado como aberto
+  const ultimoFechado = mesesFechados.length ? mesesFechados[mesesFechados.length - 1] : null;
+  const mesesAbertos = ultimoFechado ? meses.filter((m) => m > ultimoFechado) : [];
 
   return {
     opcoes: { pesoPessoas: opcoes.pesoPessoas, pesoFaturamento: 1 - opcoes.pesoPessoas, comSemNota: opcoes.comSemNota },
-    meses: montarRateioAdm({ meses, clt: rateado.clt, pj: rateado.pj, origens, centros, faturamento, pesoPessoas: opcoes.pesoPessoas }),
+    meses: montarRateioAdm({ meses, clt: rateado.clt, pj: rateado.pj, origens, centros, faturamento, pesoPessoas: opcoes.pesoPessoas, mesesAbertos }),
     origensDoRateio: NUCLEOS_ADM.map((n) => ({ codccu: n.codccu, nome: n.nome })),
-    mesesFechados: fechados.map((f) => f.mes).sort(),
+    mesesFechados,
     atualizadoEm: ultima._max.atualizadoEm?.toISOString() ?? null,
     rateioTimesheetAtivo: rateado.info.ativo,
   };

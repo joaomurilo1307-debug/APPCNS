@@ -354,3 +354,74 @@ test("movimentosDoRateioAdm: em muitos cenarios a soma dos movimentos de cada me
   }
   assert.ok(comMovimento > 100, `o teste exercitou meses com movimento (${comMovimento} cenarios)`);
 });
+
+// ---------------------------------------------------------------- mes em aberto: o faturamento incompleto nao distorce a divisao
+
+test("montarRateioAdm: no mes em aberto a parcela do faturamento usa a proporcao do ultimo mes fechado (as pessoas continuam sendo as do proprio mes)", () => {
+  const fechado = montarRateioAdm(entrada())[1];
+  assert.deepEqual(fechado.contratos.map((c) => c.valor), [600, 400], "setembro fechado: pelo faturamento dele (so' C2 faturou)");
+  assert.equal(fechado.faturamentoDe, null);
+  const aberto = montarRateioAdm(entrada({ mesesAbertos: ["2026-09"] }))[1];
+  assert.equal(aberto.faturamentoDe, "2026-08", "a referencia e' agosto, o ultimo mes fechado antes de setembro");
+  // pessoas de setembro: so' C1 (100%); faturamento de agosto: C1 40% e C2 60% -> peso C1 = 0,6 x 100% + 0,4 x 40% = 76% · C2 = 0,4 x 60% = 24%
+  assert.deepEqual(aberto.contratos.map((c) => [c.codccu, c.valor]), [["100", 760], ["200", 240]]);
+  assert.deepEqual(aberto.contratos.map((c) => c.faturamento), [400_000, 600_000], "mostra o faturamento de referencia");
+  perto(aberto.totais.faturamento, 1_000_000);
+  assert.equal(aberto.distribuido, 1000);
+  assert.equal(aberto.diferenca, 0);
+  assert.equal(montarRateioAdm(entrada({ mesesAbertos: ["2026-09"] }))[0].faturamentoDe, null, "o mes fechado nao muda");
+});
+
+test("montarRateioAdm: mes aberto sem mes fechado antes (ou sem faturamento nele) usa o proprio faturamento", () => {
+  const padrao = montarRateioAdm(entrada());
+  const primeiroAberto = montarRateioAdm(entrada({ mesesAbertos: ["2026-08"] }));
+  assert.equal(primeiroAberto[0].faturamentoDe, null, "agosto e' o primeiro mes: nao ha mes anterior");
+  assert.deepEqual(primeiroAberto.map((m) => m.contratos.map((c) => c.valor)), padrao.map((m) => m.contratos.map((c) => c.valor)));
+  const doisAbertos = montarRateioAdm(entrada({ mesesAbertos: ["2026-08", "2026-09"] }));
+  assert.equal(doisAbertos[1].faturamentoDe, null, "agosto tambem esta aberto: nao serve de referencia");
+  assert.deepEqual(doisAbertos[1].contratos.map((c) => c.valor), [600, 400]);
+  const semFaturamentoNaReferencia = montarRateioAdm({ ...entrada({ mesesAbertos: ["2026-09"] }), faturamento: new Map([["100", [0, 500_000, 0]], ["200", [0, 0, 0]]]) });
+  assert.equal(semFaturamentoNaReferencia[1].faturamentoDe, null, "agosto fechado mas sem faturamento nenhum: nao serve de referencia");
+  assert.deepEqual(semFaturamentoNaReferencia[1].contratos.map((c) => [c.codccu, c.faturamento]), [["100", 500_000]]);
+});
+
+test("montarRateioAdm: dois meses em aberto seguidos usam o mesmo mes fechado de referencia", () => {
+  const meses = montarRateioAdm({
+    ...entrada({ mesesAbertos: ["2026-09", "2026-10"] }),
+    clt: [...entrada().clt, clt("13", "2026-10", { liquido: 1000 }), clt("100", "2026-10", { liquido: 700 })],
+  });
+  assert.deepEqual(meses.map((m) => m.mes), ["2026-08", "2026-09", "2026-10"]);
+  assert.deepEqual(meses.map((m) => m.faturamentoDe), [null, "2026-08", "2026-08"], "outubro pula setembro (aberto) e volta a agosto (fechado)");
+  assert.deepEqual(meses[2].contratos.map((c) => [c.codccu, c.valor]), [["100", 760], ["200", 240]]);
+});
+
+test("movimentosDoRateioAdm: com meses em aberto a soma de cada mes continua exatamente zero e o custo dos nucleos e' todo distribuido", () => {
+  let estado = 11;
+  const aleatorio = () => {
+    estado = (estado + 0x6d2b79f5) | 0;
+    let t = Math.imul(estado ^ (estado >>> 15), 1 | estado);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const codigos = ["13", "14", "100", "200", "300", "999"];
+  const dinheiro = (maximo: number) => Math.round(aleatorio() * maximo * 100) / 100;
+  let comReferencia = 0;
+  for (let i = 0; i < 300; i++) {
+    const folha: CltEntrada[] = Array.from({ length: 4 + Math.floor(aleatorio() * 12) }, () =>
+      clt(codigos[Math.floor(aleatorio() * codigos.length)], MESES[Math.floor(aleatorio() * MESES.length)], { liquido: dinheiro(50_000), inss: dinheiro(5_000), provFerias: dinheiro(2_500) }, aleatorio() < 0.3 ? 0.5 : null),
+    );
+    const faturamento = new Map<string, number[]>(["100", "200", "999"].map((c): [string, number[]] => [c, MESES.map(() => (aleatorio() < 0.3 ? 0 : dinheiro(1_000_000)))]));
+    const mesesAbertos = MESES.filter(() => aleatorio() < 0.5);
+    const rateios = montarRateioAdm({ ...entrada(), clt: folha, pj: [], faturamento, mesesAbertos, pesoPessoas: [0.3, 0.6, 1][i % 3] });
+    const mov = movimentosDoRateioAdm(rateios);
+    for (const m of rateios) {
+      assert.equal(centavosDos(mov.filter((x) => x.mes === m.mes)), 0, `soma de ${m.mes} no cenario ${i}`);
+      if (m.faturamentoDe) {
+        comReferencia++;
+        assert.ok(mesesAbertos.includes(m.mes) && !mesesAbertos.includes(m.faturamentoDe) && m.faturamentoDe < m.mes, `referencia de ${m.mes} no cenario ${i}`);
+      }
+      if (m.contratos.length > 0) assert.equal(m.diferenca, 0, `o custo todo e' distribuido em ${m.mes} no cenario ${i}`);
+    }
+  }
+  assert.ok(comReferencia > 50, `o teste exercitou meses com referencia (${comReferencia})`);
+});
