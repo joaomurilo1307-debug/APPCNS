@@ -22,6 +22,7 @@ import {
   type ItemCusto,
   type LinhaDetalheCusto,
 } from "./motorCustoContrato";
+import { nomeDoCentroNaTela } from "./nomeCentro";
 
 export const TEMPO_MAXIMO_EXECUCAO_MS = 25 * 60_000; // execucao "EXECUTANDO" mais antiga que isso morreu (reinicio do container)
 export const INTERVALO_MINIMO_MS = 2 * 60_000; // nao refaz a leitura se acabou de terminar
@@ -124,16 +125,11 @@ async function executar(id: string) {
       throw new Error(`O cálculo gerou ${itens.length} linhas contra ${antes} já gravadas (menos da metade) — suspeita de leitura incompleta do Senior, nada foi alterado.`);
     }
 
-    // ---- nomes de contrato: mantem o que ja aparece na tela; CCU novo usa a descricao do Senior
+    // ---- nomes de contrato: mantem o que ja aparece na tela; CCU novo usa a descricao do Senior; 1120 e 1130 usam o nome oficial (ver nomeCentro.ts)
     const nomesAtuais = await prisma.custoContaFinanceira.findMany({ distinct: ["codccu"], select: { codccu: true, contrato: true } });
     const nomePorCcu = new Map(nomesAtuais.map((n) => [n.codccu, n.contrato]));
     const ccusNovos: string[] = [];
-    const nomeContrato = (codccu: string) => {
-      const atual = nomePorCcu.get(codccu);
-      if (atual) return atual;
-      const desc = dados.ccus.get(codccu);
-      return desc ? `${codccu} - ${desc}` : `CCU ${codccu}`;
-    };
+    const nomeContrato = (codccu: string) => nomeDoCentroNaTela(codccu, nomePorCcu.get(codccu), dados.ccus.get(codccu));
     for (const codccu of new Set(itens.map((i) => i.codccu))) if (!nomePorCcu.has(codccu)) ccusNovos.push(codccu);
 
     // ---- nome do fornecedor e datas por titulo (so' consulta o que ainda nao se sabe)
