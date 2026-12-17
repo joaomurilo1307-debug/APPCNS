@@ -21,6 +21,7 @@ import GraficoEmpilhado, { LegendaEmpilhado, type PontoEmpilhado } from "./Grafi
 import FolhaDoCentro, { type PessoaDaFolha } from "./FolhaDoCentro";
 import { pjDeLinhas, type LinhaPjCentroMes } from "@/lib/pjs/pjs";
 import { PjCartaoDoCentro, PjCartaoGeral, PjDoMes } from "./PjNoCustoPessoal";
+import PessoalNoResultado from "./PessoalNoResultado";
 import RateioAdmView from "./RateioAdmView";
 import RateioTimesheetView from "./RateioTimesheetView";
 
@@ -172,6 +173,7 @@ export default function CustoPessoalView({ ccuFixo }: { ccuFixo?: string }) {
 
         <SeletorPeriodo meses={todosMeses} de={de} ate={ate} onMudar={mudarPeriodo} />
         <FaixaMemoria fechados={mesesFechados} abertos={mesesAbertos} fechadoDoMes={fechadoDoMes} />
+        <PessoalNoResultado ccu={ccu} meses={mesesJ} />
 
         {comDados.length === 0 ? (
           <><Cartao titulo="Sem folha CLT neste centro de custo"><p className="text-sm text-gray-600">Não há folha CLT em {nome} no período. Se as pessoas deste centro são prestadores (PJ), o custo delas aparece no quadro <b>Prestadores PJ</b>, abaixo (lançado pelo DP).</p></Cartao>{pjCartao}</>
