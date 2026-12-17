@@ -78,6 +78,11 @@ test("grupos: nucleo ADM, area do contrato (Engenharia/Ambiental) e Outros; nome
   assert.equal(grupoDoCentro("190"), "AMBIENTAL", "MRN CT 3748/2023");
   assert.equal(grupoDoCentro("90"), "ENGENHARIA", "SUDECAP DJ 029/2022");
   assert.equal(grupoDoCentro("99999"), "OUTROS", "centro novo sem area definida");
+  // ADM de area (Joao, 17/12/2026): fica no grupo da area dele, nao entre os nucleos ADM da empresa; os dois que sao nucleos continuam sendo origem do rateio ADM
+  assert.equal(grupoDoCentro("102295"), "ENGENHARIA", "ADM Engenharia");
+  assert.equal(grupoDoCentro("102285"), "AMBIENTAL", "ADM Meio Ambiente e Sustentabilidade");
+  assert.equal(grupoDoCentro("102305"), "AMBIENTAL", "ADM Desenvolvimento Humano e Social");
+  assert.ok(CCUS_ADM.has("102295") && CCUS_ADM.has("102285"), "continuam sendo origem do rateio ADM");
   assert.equal(nomeDoCentro("102265"), "ADM FINANCEIRO");
   assert.equal(nomeDoCentro("190"), "MRN CT 3748/2023");
   assert.equal(nomeDoCentro("99999", " CONTRATO NOVO "), "CONTRATO NOVO");
