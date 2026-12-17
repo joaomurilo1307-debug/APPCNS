@@ -24,9 +24,10 @@ import {
   IconCheckCircle,
   IconShieldUser,
   IconUsers,
+  IconClipboard,
 } from "./NavIcons";
 
-export type Modulo = "gestao" | "financeiro" | "aprovacoes_oc";
+export type Modulo = "gestao" | "financeiro" | "aprovacoes_oc" | "diario_obra";
 
 // Cada link pertence a um modulo (escolhido em /inicio); "comum" aparece nos dois.
 const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: any; modulos: ModuloId[] }[] = [
@@ -55,6 +56,8 @@ const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: 
   { href: "/aprovacoes/senior", module: "aprovacoes_oc", label: "Painel geral das OCs", icon: IconBarChart, modulos: ["aprovacoes_oc", "aprovacoes_oc_todas"] },
   // Alcada de aprovacao de OC por CC e nivel (Senior F068CNA), so' leitura; mesmo acesso do painel geral das OCs (23/11/2026)
   { href: "/aprovadores-cc", module: "aprovacoes_oc", label: "Aprovadores por CC", icon: IconShieldUser, modulos: ["aprovadores_cc"] },
+  // modulo proprio "Diário de Obra SVPM" (17/12/2026): RDO de topografia, um relatorio por dia no calendario
+  { href: "/diario-obra-svpm", module: "diario_obra", label: "Diário de Obra SVPM", icon: IconClipboard, modulos: ["diario_obra_svpm"] },
   { href: "/programacao-pagamento", module: "financeiro", label: "Programação de Pagamento", icon: IconCheckCircle, modulos: ["programacao_pagamento"] },
   { href: "/pagamentos-realizados", module: "financeiro", label: "Pagamentos realizados", icon: IconCheckCircle, modulos: ["pagamentos_realizados"] },
   { href: "/pagamentos-itau", module: "financeiro", label: "Pagamentos Itaú (SISPAG)", icon: IconBarChart, modulos: ["pagamentos_itau"] },
@@ -255,7 +258,7 @@ export default function Sidebar() {
             >
               <IconHome className="shrink-0" />
               <span className="flex-1 truncate">
-                {modulo === "financeiro" ? "Financeiro" : modulo === "gestao" ? "Projetos e Gestão" : modulo === "aprovacoes_oc" ? "Aprovações de OC e requisições" : "Módulos"}
+                {modulo === "financeiro" ? "Financeiro" : modulo === "gestao" ? "Projetos e Gestão" : modulo === "aprovacoes_oc" ? "Aprovações de OC e requisições" : modulo === "diario_obra" ? "Diário de Obra SVPM" : "Módulos"}
               </span>
               {modulo && <span className="text-[10px] text-gray-400">trocar</span>}
             </Link>
