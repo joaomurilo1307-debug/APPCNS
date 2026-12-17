@@ -17,7 +17,7 @@
 export type GrupoModulo = "gestao" | "obras" | "financeiro" | "contratos" | "pessoal" | "admin";
 
 export type ModuloId =
-  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs" | "inventario" | "diario_obra_svpm"
+  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs" | "inventario" | "comercial" | "diario_obra_svpm"
   | "programacao_pagamento" | "pagamentos_realizados" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
   | "custo_pessoal" | "pjs_cadastro"
   | "aprovacoes_oc"
@@ -63,6 +63,8 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "minhas_ocs", href: "/minhas-ocs", label: "Minhas OCs", grupo: "gestao", restrito: false, padraoPapeis: TODOS, descricao: "As OCs que a pessoa emitiu na Senior, para anexar documentos aos aprovadores (precisa do vínculo com o usuário do Senior)" },
   // 17/12/2026: a tela existia sem chave (qualquer pessoa logada abria pelo endereco). Fica restrita: so' ADMIN e quem for liberado.
   { id: "inventario", href: "/inventario", label: "Inventário de equipamentos e licenças", grupo: "gestao", restrito: true, padraoPapeis: [], descricao: "Respostas do formulário de inventário (nome, e-mail, máquinas e licenças de cada colaborador). Não está no menu: abre pelo endereço /inventario" },
+  // 17/12/2026: modulo Comercial (propostas e documentos externos dos contratos). Restrito: so' ADMIN e quem for liberado (VER consulta, EDITAR atualiza).
+  { id: "comercial", href: "/comercial", label: "Comercial", grupo: "gestao", restrito: true, padraoPapeis: [], descricao: "Acompanhamento das propostas comerciais (indicador de fechamento × meta, status, valores) e dos documentos externos dos contratos (vigências e alertas). Quem tem EDITAR atualiza direto no módulo" },
   // ---- diario de obra (17/12/2026): o RDO de topografia do contrato SVPM, um relatorio por dia no calendario. Segue o papel (Visualizador so' consulta).
   { id: "diario_obra_svpm", href: "/diario-obra-svpm", label: "Diário de Obra SVPM", grupo: "obras", restrito: false, padraoPapeis: TODOS, descricao: "RDO de topografia do SVPM: um relatório por dia no calendário (equipe, tempo, atividades, marcos, pontos de apoio, ocorrências e fotos)" },
   // ---- financeiro RESTRITO (so' quem foi liberado, pelo time financeiro)
