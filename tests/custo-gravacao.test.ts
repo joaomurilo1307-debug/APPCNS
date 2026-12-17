@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gravarDetalhe, gravarItens } from "../src/lib/custos/atualizacaoCusto";
 import type { ItemCusto, LinhaDetalheCusto } from "../src/lib/custos/motorCustoContrato";
-import { alinharNomesDosContratos, nomeDoCentroNaTela, nomeOficialDoCentro, nomesDeContratoATrocar } from "../src/lib/custos/nomeCentro";
+import { alinharNomesDosContratos, limparNomeDoSenior, nomeDoCentroNaTela, nomeOficialDoCentro, nomesDeContratoATrocar } from "../src/lib/custos/nomeCentro";
 import { NOMES_DE_EXIBICAO } from "../src/lib/contratos/nomesDeExibicao";
 import { CENTROS } from "../src/lib/areas";
 
@@ -214,4 +214,15 @@ test("alinharNomesDosContratos: grava so' as trocas, preserva a data de edicao e
   assert.equal(linhas[0].updatedAt.getTime(), criado.getTime(), "renomear sozinho nao conta como edicao");
   assert.equal(linhas[1].nome, "ALCOA JURUTI PR 100/2022", "ficha editada pelo administrador fica como esta");
   assert.equal(await alinharNomesDosContratos(db, oficial), 0);
+});
+
+test("limparNomeDoSenior: troca o travessao do Windows (U+0096) por hifen, tira controles e junta espacos; nome limpo nao muda", () => {
+  assert.equal(limparNomeDoSenior("JAGUAR CT 1396/2026 \u0096 RG"), "JAGUAR CT 1396/2026 - RG", "102415");
+  assert.equal(limparNomeDoSenior("JAGUAR CT 1396/2026\u0096RG"), "JAGUAR CT 1396/2026-RG");
+  assert.equal(limparNomeDoSenior("MRN CT 4430/2026  MONITORAMENTO AMBIENTAL"), "MRN CT 4430/2026 MONITORAMENTO AMBIENTAL", "102455");
+  assert.equal(limparNomeDoSenior("A\u0085B C"), "A B C");
+  assert.equal(limparNomeDoSenior("  ADM DIRETORIA "), "ADM DIRETORIA");
+  for (const limpo of ["AMG CT 20022/2020 - OS 001/2024", "CEMIG 8503/2021 - OS 010 BESS/JUATUBA", "ADM SUSTENTABILIDADE/RITUAL DE GESTAO", "SVPM CT 209_2026"]) assert.equal(limparNomeDoSenior(limpo), limpo);
+  assert.equal(nomeDoCentroNaTela("102415", "JAGUAR CT 1396/2026 - RG", "JAGUAR CT 1396/2026 \u0096 RG"), "JAGUAR CT 1396/2026 - RG");
+  assert.equal(CENTROS.find((c) => c.ccu === "102415")?.nome, "JAGUAR CT 1396/2026 - RG", "o catalogo de areas ja usa o nome limpo");
 });
