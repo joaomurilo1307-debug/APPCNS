@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chaveTexto, dataIso, mudancasEntre, normalizarStatus, numeroBr, paraData, partesDoNome, partesDoNumero, proximoNumero, responsavelPrincipal, situacaoVigencia, validarContrato, validarProposta } from "../src/lib/comercial/regras";
+import { anoDaProposta, chaveTexto, dataIso, ehAditivo, mudancasEntre, normalizarStatus, numeroBr, paraData, partesDoNome, partesDoNumero, proximoNumero, responsavelPrincipal, situacaoVigencia, validarContrato, validarProposta } from "../src/lib/comercial/regras";
 import { lerContratos, lerPropostas, type ContratoImportado } from "../src/lib/comercial/importar";
 import { anosDisponiveis, indicadoresContratos, indicadoresDoAno } from "../src/lib/comercial/indicadores";
 import { apenasCampos, lerMudancas, lerNotaMes, lerNotas } from "../src/lib/comercial/tela";
@@ -116,6 +116,30 @@ test("mudancasEntre: so' o que mudou; texto longo registra apenas que mudou", ()
   ]);
 });
 
+test("validarProposta: um numero com ano impossivel cai no ano da data de solicitacao", () => {
+  const r = validarProposta({ numero: "PR 043/2219", status: "SIM", dataSolicitacao: "2019-08-02" });
+  if (!r.ok) throw new Error(r.erros.join("; "));
+  assert.equal(r.dados.ano, 2019);
+});
+
+test("ehAditivo: reconhece AD no nome ou no numero, mas nao palavras que so' comecam com AD", () => {
+  for (const sim of ["PR 084/2022 - ACME - FAUNA - AD03", "PR 090/2022 - ACME - FLORA - AD 04", "PR 068/2020 - ACME - TOPOGRAFIA - 3º AD", "PR 001/2016_AD01", "Termo aditivo de prazo"]) assert.equal(ehAditivo(sim), true, sim);
+  for (const nao of ["PR 010 2026 - ACME - ADEQUAÇÃO DO GALPÃO", "PR 011 2026 - ACME - ADMINISTRAÇÃO", "PR 012 2026 - ACME - LOTE 12", "", null]) assert.equal(ehAditivo(nao), false, String(nao));
+});
+
+test("anoDaProposta: numero comum, erro de digitacao, aditivo com data, aditivo sem data e sem nenhuma pista", () => {
+  const base = { anoNumero: 2026, anoData: 2026, aditivo: false, anoVizinho: 2026 };
+  assert.equal(anoDaProposta(base), 2026);
+  assert.equal(anoDaProposta({ ...base, anoNumero: 2018, anoData: 2019 }), 2018); // 1 ano de diferenca: vale o numero (virada de ano)
+  assert.equal(anoDaProposta({ ...base, anoNumero: 2023, anoData: 2026 }), 2026); // numero digitado errado
+  assert.equal(anoDaProposta({ ...base, anoNumero: 2219, anoData: 2019 }), 2019); // ano impossivel
+  assert.equal(anoDaProposta({ ...base, anoNumero: 1018, anoData: null, anoVizinho: 2018 }), 2018);
+  assert.equal(anoDaProposta({ anoNumero: 2022, anoData: null, aditivo: true, anoVizinho: 2026 }), 2026); // aditivo sem data segue as linhas ao redor
+  assert.equal(anoDaProposta({ anoNumero: 2022, anoData: 2025, aditivo: true, anoVizinho: 2026 }), 2025); // aditivo com data: o ano em que foi pedido
+  assert.equal(anoDaProposta({ anoNumero: 2022, anoData: null, aditivo: true, anoVizinho: null }), 2022);
+  assert.equal(anoDaProposta({ anoNumero: null, anoData: null, aditivo: false, anoVizinho: null }), null);
+});
+
 // ---------------------------------------------------------------------------------------------------- leitura das planilhas
 
 const CAB_PROP = ["Nome padronizado", "Nº PROPOSTA", "Data solicit.", "Data envio", "Receptor", "Referência", "Responsável", "Valor", "STATUS", "DATA STATUS", "Motivo", "OBS", "Setor", "Contatos diversos anteriores a janeiro/2026", "fev/26", "mar/26"];
@@ -162,6 +186,20 @@ test("lerPropostas: acha o cabecalho pelo texto, le valores, datas e notas mensa
   assert.equal(c.motivo, "sem orçamento");
   assert.ok(r.avisos.some((x) => x.includes("sem status")));
   assert.ok(r.avisos.some((x) => x.includes("ilegíveis")));
+});
+
+test("lerPropostas: o ano segue a planilha (aditivo sem data, numero digitado errado), nao so' o numero", () => {
+  const r = lerPropostas([
+    CAB_PROP,
+    linhaProp({ 0: "PR 001 2026 - ACME - Obra A", 1: "PR 001 2026", 2: serial(2026, 1, 5), 7: 100, 8: "NÃO" }),
+    linhaProp({ 0: "PR 009 2022 - ACME - Obra B - AD 02", 1: "PR 009 2022", 7: 300, 8: "SIM" }),
+    linhaProp({ 0: "PR 032 2023 - BETA - Obra C", 1: "PR 032 2023", 2: serial(2026, 5, 7), 8: "NÃO ENVIADA" }),
+    linhaProp({ 0: "PR 043/2219 - GAMA - Obra D", 1: "PR 043/2219", 2: serial(2019, 8, 2), 7: 50, 8: "SIM" }),
+    linhaProp({ 0: "PR 002 2026 - ACME - Obra E - 3º AD", 1: "PR 002 2026", 2: serial(2025, 12, 1), 7: 70, 8: "SIM" }),
+  ]);
+  if (!r.ok) throw new Error(r.erro);
+  assert.equal(r.linhas.length, 5);
+  assert.deepEqual(r.linhas.map((x) => x.ano), [2026, 2026, 2026, 2019, 2025]);
 });
 
 test("lerPropostas: sem cabecalho ou sem nenhuma linha devolve erro", () => {

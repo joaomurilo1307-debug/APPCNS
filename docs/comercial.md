@@ -12,6 +12,7 @@ Acompanhamento das propostas comerciais e da lista de documentos externos dos co
 
 ## Carga inicial
 1. Escolher o arquivo e **Conferir** (nao grava): mostra linhas lidas, avisos e, por ano e status, quantidade e valor (para bater com a planilha).
+   O ano de cada proposta e' o do numero ("PR 096 2026"); a planilha, porem, apura o ano pelo bloco de linhas, entao: numero com ano impossivel ou 2 anos distante da data de solicitacao vale a data; aditivo ("AD 02", "3o AD") conta no ano em que foi pedido ou, sem data, no ano das linhas ao redor.
 2. **Gravar**. O arquivo e' lido como dados; nenhuma macro e' executada. O cabecalho e' achado pelo texto das colunas, nao pela posicao.
 3. Recarga so' com "Substituir" e **so' se ninguem editou ou criou registros** no modulo; senao a API recusa para nao perder trabalho.
 
