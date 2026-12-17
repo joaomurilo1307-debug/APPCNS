@@ -8,6 +8,8 @@
 // O TOTAL NUNCA MUDA: a divisao e' em centavos inteiros (maior resto, `repartirCentavos`), por grupo (folha, provisoes, pro-labore, PJ); a soma dos contratos e' exatamente
 // o custo dos nucleos ADM, ao centavo.
 // Sem faturamento (ou sem pessoas) em todos os contratos no mes, a divisao usa so' a outra parcela e avisa; sem nenhuma das duas, nada e' dividido (o custo fica nos nucleos).
+// MES EM ABERTO (17/12/2026, pedido do Joao): o faturamento do mes ainda esta sendo lancado e, incompleto, faz o contrato que ja faturou ficar com parte grande demais. No mes aberto
+// a parcela do faturamento usa a proporcao do ultimo mes FECHADO; a das pessoas continua sendo a do proprio mes. Fechado o mes, vale o faturamento dele. Ver `mesesAbertos`.
 
 import { COMPONENTES, type Componentes } from "../custoPessoal/componentes";
 import { repartirCentavos } from "../timesheet/rateio";
@@ -147,6 +149,12 @@ export type EntradaRateioAdm = {
   /** Faturamento bruto de cada centro, mes a mes (alinhado a `meses`). */
   faturamento: ReadonlyMap<string, ReadonlyArray<number>>;
   pesoPessoas?: number;
+  /**
+   * Meses ainda EM ABERTO (depois do ultimo mes fechado): o faturamento deles ainda esta sendo lancado e, incompleto, faria o contrato que ja faturou receber mais do que deve.
+   * Neles a parcela do faturamento usa a proporcao do ULTIMO MES FECHADO; a parcela das pessoas continua sendo a do proprio mes. Sem mes anterior fechado (ou sem faturamento nele)
+   * o mes usa o proprio faturamento.
+   */
+  mesesAbertos?: ReadonlyArray<string>;
 };
 
 export type OrigemDoRateio = { codccu: string; nome: string; folha: number; provisoes: number; prolabore: number; pj: number; total: number };
@@ -180,6 +188,8 @@ export type MesDoRateioAdm = {
   /** Centros administrativos fora dos nucleos com custo de pessoal no mes: ficam onde estao. */
   foraDoRateio: { codccu: string; nome: string; total: number }[];
   aviso: string | null;
+  /** Mes aberto: o mes (fechado) de onde veio a proporcao do faturamento. null = o faturamento e' o do proprio mes. */
+  faturamentoDe: string | null;
 };
 
 const porCodigo = (a: string, b: string) => a.localeCompare(b, "pt-BR", { numeric: true });
@@ -219,6 +229,21 @@ export function montarRateioAdm(e: EntradaRateioAdm): MesDoRateioAdm[] {
     else if (!ehContrato(cc)) somarFora(a, cc, centavos);
   }
 
+  // mes aberto: o faturamento de referencia e' o do ultimo mes anterior que nao esta aberto e tem faturamento nos contratos (senao, o proprio mes)
+  const abertos = new Set<string>(e.mesesAbertos ?? []);
+  const faturamentoDosContratos = (j: number) => {
+    let total = 0;
+    e.faturamento.forEach((serie, cc) => {
+      if (ehContrato(cc)) total += Math.max(0, serie[j] ?? 0);
+    });
+    return total;
+  };
+  const indiceDoFaturamento = (i: number): number => {
+    if (!abertos.has(e.meses[i])) return i;
+    for (let j = i - 1; j >= 0; j--) if (!abertos.has(e.meses[j]) && faturamentoDosContratos(j) > 0) return j;
+    return i;
+  };
+
   const reais = (centavos: number) => centavos / 100;
   const saida: MesDoRateioAdm[] = [];
   e.meses.forEach((mes, i) => {
@@ -227,11 +252,12 @@ export function montarRateioAdm(e: EntradaRateioAdm): MesDoRateioAdm[] {
     for (const v of Array.from(a.origens.values())) for (const g of IDS_GRUPO) pool[g] += v[g];
     if (!a.temFolha && somaDosGrupos(pool) === 0) return; // mes sem folha: nada a dividir
 
+    const j = indiceDoFaturamento(i);
     const codigos = new Set<string>(Array.from(a.pessoas.keys()));
     e.faturamento.forEach((serie, cc) => {
-      if (ehContrato(cc) && (serie[i] ?? 0) > 0) codigos.add(cc);
+      if (ehContrato(cc) && (serie[j] ?? 0) > 0) codigos.add(cc);
     });
-    const base: BaseContrato[] = Array.from(codigos).map((cc) => ({ codccu: cc, pessoas: a.pessoas.get(cc) ?? 0, faturamento: e.faturamento.get(cc)?.[i] ?? 0 }));
+    const base: BaseContrato[] = Array.from(codigos).map((cc) => ({ codccu: cc, pessoas: a.pessoas.get(cc) ?? 0, faturamento: e.faturamento.get(cc)?.[j] ?? 0 }));
     const r = ratearAdm(pool, base, e.pesoPessoas);
 
     const origens: OrigemDoRateio[] = Array.from(a.origens.entries())
@@ -259,6 +285,7 @@ export function montarRateioAdm(e: EntradaRateioAdm): MesDoRateioAdm[] {
       diferenca: reais(r.naoDistribuido),
       foraDoRateio,
       aviso: r.aviso,
+      faturamentoDe: j === i ? null : e.meses[j],
     });
   });
   return saida;

@@ -2,21 +2,24 @@
 
 // Como o custo de pessoal DESTE centro chega ao Resultado Operacional: as pessoas lancadas aqui (folha CLT e PJ da sede), mais ou menos o timesheet (horas em outros contratos) e o rateio ADM
 // (custo dos nucleos ADM dividido entre os contratos). Os numeros vem de /api/resultado-operacional, a mesma fonte da tela de Resultado, entao o total da ultima linha e' o que o resultado usa.
+// O botao "Com rateio ADM | Sem rateio ADM" (URL `rad`) e' o mesmo do Resultado: sem rateio, a linha do rateio some e o total e' o custo do proprio centro.
 // Sem acesso ao resultado ou ao custo de pessoal (403) ou sem nada a mostrar no periodo, o quadro nao aparece.
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Cartao } from "@/components/custos/ui";
 import { mesCurto, moeda, moedaCompacta } from "@/lib/custos/formato";
+import { pessoalDoCentro, temPessoal, type SeriesDePessoal } from "@/lib/custoPessoal/noResultado";
 
-type CentroDoResultado = { codccu: string; pessoal: number[] | null; timesheet?: number[] | null; rateioAdm?: number[] | null };
+type CentroDoResultado = SeriesDePessoal & { codccu: string };
 type RespostaResultado = { meses: string[]; centros: CentroDoResultado[] };
 type Estado = { tipo: "carregando" } | { tipo: "oculto" } | { tipo: "ok"; dados: RespostaResultado };
+type Linha = { id: string; rotulo: string; detalhe: string; valores: number[]; estilo: "normal" | "ajuste" | "subtotal" | "total" };
 
 const arred = (v: number) => Math.round(v * 100) / 100 || 0;
 const curto = (v: number) => (Math.abs(v) < 0.005 ? "–" : moedaCompacta(v).replace("R$ ", ""));
 
-export default function PessoalNoResultado({ ccu, meses }: { ccu: string; meses: string[] }) {
+export default function PessoalNoResultado({ ccu, meses, comRateioAdm }: { ccu: string; meses: string[]; comRateioAdm: boolean }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
 
   useEffect(() => {
@@ -38,26 +41,26 @@ export default function PessoalNoResultado({ ccu, meses }: { ccu: string; meses:
   if (!centro || !centro.pessoal || meses.length === 0) return null;
 
   const pos = meses.map((m) => dados.meses.indexOf(m));
-  const serie = (s: number[] | null | undefined) => pos.map((i) => (i >= 0 ? s?.[i] ?? 0 : 0));
-  const noResultado = serie(centro.pessoal);
-  const timesheet = serie(centro.timesheet);
-  const rateioAdm = serie(centro.rateioAdm);
-  const doCentro = noResultado.map((v, i) => arred(v - rateioAdm[i]));
-  const lancadas = doCentro.map((v, i) => arred(v - timesheet[i]));
-  if (![...noResultado, ...timesheet, ...rateioAdm].some((v) => Math.abs(v) >= 0.005)) return null;
+  // mes a mes, na escolha do botao; o quadro so' some se nao houver nada nem COM o rateio (sem rateio, um contrato so' com rateio fica com o quadro, zerado)
+  const porMes = meses.map((_, k) => pessoalDoCentro(centro, [pos[k]], comRateioAdm));
+  if (!meses.some((_, k) => temPessoal(pessoalDoCentro(centro, [pos[k]], true)))) return null;
 
   const total = (xs: number[]) => arred(xs.reduce((s, v) => s + v, 0));
-  const linhas: { id: string; rotulo: string; detalhe: string; valores: number[]; estilo: "normal" | "ajuste" | "subtotal" | "total" }[] = [
-    { id: "lancadas", rotulo: "Pessoas lançadas neste centro", detalhe: "folha CLT e PJ da sede, antes de dividir por timesheet", valores: lancadas, estilo: "normal" },
-    { id: "timesheet", rotulo: "Timesheet", detalhe: "custo que saiu para outros contratos (−) ou veio de outras equipes (+), pelas horas aprovadas", valores: timesheet, estilo: "ajuste" },
-    { id: "centro", rotulo: "= Custo de pessoal do centro", detalhe: "é a folha e os PJ mostrados nesta tela, já com o timesheet", valores: doCentro, estilo: "subtotal" },
-    { id: "rateio", rotulo: "Rateio ADM", detalhe: "custo dos núcleos ADM dividido entre os contratos: recebido (+) ou enviado (−)", valores: rateioAdm, estilo: "ajuste" },
-    { id: "resultado", rotulo: "= Custo de pessoal no Resultado", detalhe: "o que entra no Resultado Operacional deste centro", valores: noResultado, estilo: "total" },
+  const todas: Linha[] = [
+    { id: "lancadas", rotulo: "Pessoas lançadas neste centro", detalhe: "folha CLT e PJ da sede, antes de dividir por timesheet", valores: porMes.map((p) => p.lancadas), estilo: "normal" },
+    { id: "timesheet", rotulo: "Timesheet", detalhe: "custo que saiu para outros contratos (−) ou veio de outras equipes (+), pelas horas aprovadas", valores: porMes.map((p) => p.timesheet), estilo: "ajuste" },
+    { id: "centro", rotulo: "= Custo de pessoal do centro", detalhe: "é a folha e os PJ mostrados nesta tela, já com o timesheet", valores: porMes.map((p) => p.doCentro), estilo: "subtotal" },
+    { id: "rateio", rotulo: "Rateio ADM", detalhe: "custo dos núcleos ADM dividido entre os contratos: recebido (+) ou enviado (−)", valores: porMes.map((p) => p.rateioAdm), estilo: "ajuste" },
+    { id: "resultado", rotulo: "= Custo de pessoal no Resultado", detalhe: comRateioAdm ? "o que entra no Resultado Operacional deste centro" : "sem rateio ADM: é o custo do próprio centro", valores: porMes.map((p) => p.noResultado), estilo: "total" },
   ];
-  const estiloLinha = (e: (typeof linhas)[number]["estilo"]) => (e === "total" ? "border-t-2 border-gray-300 bg-gray-900 font-semibold text-white" : e === "subtotal" ? "border-t border-gray-200 bg-gray-50 font-semibold text-gray-900" : "border-t border-gray-100 text-gray-800");
+  const linhas = todas.filter((l) => comRateioAdm || l.id !== "rateio");
+  const estiloLinha = (e: Linha["estilo"]) => (e === "total" ? "border-t-2 border-gray-300 bg-gray-900 font-semibold text-white" : e === "subtotal" ? "border-t border-gray-200 bg-gray-50 font-semibold text-gray-900" : "border-t border-gray-100 text-gray-800");
 
   return (
-    <Cartao titulo="Do custo de pessoal ao Resultado" subtitulo="Como o custo de pessoal deste centro vira o Pessoal do Resultado Operacional: timesheet e rateio ADM entram aqui · a soma da empresa não muda">
+    <Cartao
+      titulo="Do custo de pessoal ao Resultado"
+      subtitulo={comRateioAdm ? "Como o custo de pessoal deste centro vira o Pessoal do Resultado Operacional: timesheet e rateio ADM entram aqui · a soma da empresa não muda" : "Sem rateio ADM: o custo dos núcleos ADM fica nos núcleos e o Pessoal do Resultado é o custo do próprio centro · a soma da empresa não muda"}
+    >
       <div className="overflow-x-auto rounded-xl border border-gray-100">
         <table className="w-full text-[13px] tabular-nums" style={{ minWidth: 300 + meses.length * 76 }}>
           <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
@@ -88,7 +91,7 @@ export default function PessoalNoResultado({ ccu, meses }: { ccu: string; meses:
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] font-medium">
         <Link href="/custo-pessoal?aba=rateio-timesheet" className="text-brand hover:text-brand-dark">Conferir o rateio do timesheet →</Link>
         <Link href="/custo-pessoal?aba=rateio-adm" className="text-brand hover:text-brand-dark">Conferir o rateio ADM →</Link>
-        <Link href={`/contratos/${ccu}?aba=resultado`} className="text-brand hover:text-brand-dark">Resultado deste contrato →</Link>
+        <Link href={`/contratos/${ccu}?aba=resultado${comRateioAdm ? "" : "&rad=0"}`} className="text-brand hover:text-brand-dark">Resultado deste contrato →</Link>
       </div>
     </Cartao>
   );

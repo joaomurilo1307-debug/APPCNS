@@ -32,6 +32,12 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
   // quanto do Pessoal do periodo veio do rateio ADM: positivo = contrato que recebeu parte do custo dos nucleos ADM; negativo = nucleo ADM cujo custo foi para os contratos
   const rateioAdmPeriodo = comPessoal ? Math.round(idx.reduce((s, i) => s + (linha.rateioAdm?.[i] ?? 0), 0) * 100) / 100 : 0;
   const textoRateioAdm = Math.abs(rateioAdmPeriodo) < 0.005 ? "" : rateioAdmPeriodo > 0 ? ` · inclui ${moedaCompacta(rateioAdmPeriodo)} do rateio ADM` : ` · ${moedaCompacta(-rateioAdmPeriodo)} foram para os contratos (rateio ADM)`;
+  // quanto do Pessoal de cada mes veio do timesheet e do rateio ADM (a soma da empresa nao muda): so' aparece a coluna que tem algum valor no periodo
+  // (com o botao em "Sem rateio ADM" a serie do rateio e' zero e a coluna some)
+  const temTimesheet = comPessoal && idx.some((i) => Math.abs(linha.timesheet?.[i] ?? 0) >= 0.005);
+  const temRateio = comPessoal && idx.some((i) => Math.abs(linha.rateioAdm?.[i] ?? 0) >= 0.005);
+  const parteDoMes = (serie: number[] | null | undefined, i: number) => { const v = serie?.[i] ?? 0; return Math.abs(v) < 0.005 ? "–" : moeda(v); };
+  const parteDoPeriodo = (serie: number[] | null | undefined) => { const v = Math.round(idx.reduce((s, i) => s + (serie?.[i] ?? 0), 0) * 100) / 100; return Math.abs(v) < 0.005 ? "–" : moeda(v); };
 
   // prazo do contrato e quanto do valor contratado ja virou receita (receita bruta acumulada desde jan/26, so' o que o sistema leu)
   const prazo = (() => {
@@ -100,11 +106,11 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
         </Cartao>
       </div>
 
-      <Cartao titulo="Tabela mês a mês" subtitulo="Os mesmos números do gráfico">
+      <Cartao titulo="Tabela mês a mês" subtitulo={temTimesheet || temRateio ? "Os mesmos números do gráfico · Timesheet e Rateio ADM já estão dentro de Pessoal" : "Os mesmos números do gráfico"}>
         <div className="overflow-x-auto rounded-xl border border-gray-100">
-          <table className="w-full min-w-[820px] text-[13px] tabular-nums">
+          <table className={`w-full ${temTimesheet || temRateio ? "min-w-[1000px]" : "min-w-[820px]"} text-[13px] tabular-nums`}>
             <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
-              <tr><th className="px-3 py-2 text-left">Mês</th><th className="px-3 py-2 text-right">Receita bruta</th><th className="px-3 py-2 text-right">Retenções</th><th className="px-3 py-2 text-right">Custos</th>{comPessoal && <th className="px-3 py-2 text-right">Pessoal</th>}<th className="px-3 py-2 text-right">Resultado</th><th className="px-3 py-2 text-right">Margem</th><th className="px-3 py-2 text-right">Acumulado</th></tr>
+              <tr><th className="px-3 py-2 text-left">Mês</th><th className="px-3 py-2 text-right">Receita bruta</th><th className="px-3 py-2 text-right">Retenções</th><th className="px-3 py-2 text-right">Custos</th>{comPessoal && <th className="px-3 py-2 text-right">Pessoal</th>}{temTimesheet && <th className="px-3 py-2 text-right" title="Quanto do Pessoal do mês veio das horas aprovadas no timesheet: recebido (+) ou enviado (−)">Timesheet</th>}{temRateio && <th className="px-3 py-2 text-right" title="Quanto do Pessoal do mês veio do rateio dos núcleos ADM: recebido (+) ou enviado (−)">Rateio ADM</th>}<th className="px-3 py-2 text-right">Resultado</th><th className="px-3 py-2 text-right">Margem</th><th className="px-3 py-2 text-right">Acumulado</th></tr>
             </thead>
             <tbody>
               {idx.map((i, k) => {
@@ -116,6 +122,8 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
                     <td className="px-3 py-1.5 text-right text-gray-500">{m.retencoes ? moeda(m.retencoes) : "–"}</td>
                     <td className="px-3 py-1.5 text-right">{m.custo ? moeda(m.custo) : "–"}</td>
                     {comPessoal && <td className="px-3 py-1.5 text-right">{m.pessoal ? moeda(m.pessoal) : "–"}</td>}
+                    {temTimesheet && <td className="px-3 py-1.5 text-right text-gray-500">{parteDoMes(linha.timesheet, i)}</td>}
+                    {temRateio && <td className="px-3 py-1.5 text-right text-gray-500">{parteDoMes(linha.rateioAdm, i)}</td>}
                     <td className={`px-3 py-1.5 text-right font-semibold ${m.resultado < 0 ? "text-red-600" : "text-gray-900"}`}>{moeda(m.resultado)}</td>
                     <td className="px-3 py-1.5 text-right text-gray-600">{m.margem === null ? "–" : percentual(m.margem, 1)}</td>
                     <td className={`px-3 py-1.5 text-right ${acumPeriodo[k] < 0 ? "text-red-600" : "text-gray-700"}`}>{moeda(acumPeriodo[k])}</td>
@@ -126,6 +134,8 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
             <tfoot>
               <tr className="border-t-2 border-gray-200 bg-gray-50/80 font-semibold text-gray-900">
                 <td className="px-3 py-2">Total do período</td><td className="px-3 py-2 text-right">{moeda(r.receita)}</td><td className="px-3 py-2 text-right">{moeda(r.retencoes)}</td><td className="px-3 py-2 text-right">{moeda(r.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moeda(r.pessoal)}</td>}
+                {temTimesheet && <td className="px-3 py-2 text-right">{parteDoPeriodo(linha.timesheet)}</td>}
+                {temRateio && <td className="px-3 py-2 text-right">{parteDoPeriodo(linha.rateioAdm)}</td>}
                 <td className={`px-3 py-2 text-right ${r.resultado < 0 ? "text-red-600" : ""}`}>{moeda(r.resultado)}</td><td className="px-3 py-2 text-right">{r.margem === null ? "–" : percentual(r.margem, 1)}</td><td className="px-3 py-2" />
               </tr>
             </tfoot>

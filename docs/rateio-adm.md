@@ -17,6 +17,7 @@ Pedido do João (16/12/2026). Hoje o custo de pessoal dos **núcleos ADM** fica 
 4. **Sem uma das parcelas.** Se nenhum contrato tem faturamento no mês, a divisão usa só as pessoas (e vice-versa), e a tela avisa. Sem pessoas e sem faturamento em todos os contratos, **nada é dividido** (o custo fica nos núcleos) e a tela avisa.
 5. **Soma idêntica ao centavo.** A divisão é feita em **centavos inteiros** (maior resto, `repartirCentavos`, o mesmo do timesheet), grupo a grupo (folha, provisões, pró-labore, PJ): a soma dos contratos é exatamente o custo dos núcleos, e a aba mostra a diferença (tem que ser 0,00). No empate de um centavo vale a ordem numérica do centro de custo.
 6. Mês sem folha não entra. Mês aberto aparece marcado como "em aberto".
+7. **Mês em aberto (17/12/2026).** O faturamento de um mês ainda em lançamento fica incompleto e faria o contrato que já faturou receber uma parte grande demais. Nos meses **depois do último mês fechado** do custo de pessoal, a parcela do **faturamento** usa a proporção do **último mês fechado** (que tenha faturamento nos contratos); a parcela das **pessoas** continua sendo a do próprio mês. Fechado o mês, passa a valer o faturamento dele. Sem mês fechado antes (ou sem faturamento nele) o mês usa o próprio faturamento. A soma continua idêntica ao centavo. A conferência mostra de qual mês veio a proporção (`faturamentoDe`) e o Resultado avisa (`rateioAdm.referencias`).
 
 ## As duas abas (Custo de pessoal)
 
@@ -36,19 +37,26 @@ Pedido do João (16/12/2026). Hoje o custo de pessoal dos **núcleos ADM** fica 
 - Se o cálculo do rateio falhar, o custo fica nos núcleos (como antes), `rateioAdm.erro` é `true` e a tela avisa. Nada mais depende dele.
 - **O que aparece diferente:** no Resultado Operacional, o Pessoal dos núcleos ADM cai para o que não entrou no rateio e o Pessoal dos contratos sobe; as visões "Só contratos", Engenharia e Ambiental agora **carregam a parte do ADM**; "Estrutura administrativa" fica só com os custos do Senior desses centros e com o pessoal dos centros administrativos fora dos núcleos. A aba **Custo por centro** não muda.
 
+## Botão "Com rateio ADM | Sem rateio ADM" (17/12/2026)
+
+- O mesmo botão (`src/components/FiltroRateioAdm.tsx`, URL `rad=0` = sem rateio) está no **Resultado Operacional** (empresa e aba do contrato) e no **Custo de pessoal** (tela da empresa e aba do contrato). Padrão: com rateio. A soma da empresa é a mesma nos dois casos.
+- **Resultado Operacional:** a tabela "Todos os contratos" e a tabela mês a mês do contrato ganham as colunas **Timesheet** e **Rateio ADM** (já estão dentro de Pessoal; a do rateio some com "Sem rateio ADM").
+- **Custo de pessoal:** o quadro "Do custo de pessoal ao Resultado" (aba do contrato) obedece ao botão e a tela da empresa ganha o quadro "Do custo de pessoal ao Resultado, por centro" (pessoas lançadas + timesheet = custo do centro + rateio ADM = Pessoal no Resultado; `src/lib/custoPessoal/noResultado.ts`). Os números vêm de `/api/resultado-operacional`; as tabelas de folha (**Custo por centro**) não mudam.
+- Custos, Ao vivo, Visão geral e P0 não têm botão: não carregam custo de pessoal (ficam de fora dessas telas).
+
 ## Dados
 
 Nada novo é gravado: as duas abas só leem (`CustoPessoalMes`, `PjCustoMes`, timesheet, medição, faturamento e fichas dos contratos). Nenhum nome, valor ou CNPJ de pessoa fica no código, nos testes ou aqui (repositório público).
 
 ## Decisões em aberto
 
-- Mostrar o rateio ADM também no Custo de pessoal por centro (hoje só no Resultado Operacional; a tela por centro continua com o custo onde a pessoa está).
+- Mostrar o rateio ADM dentro das tabelas de folha do Custo de pessoal por centro (hoje elas continuam com o custo onde a pessoa está; o rateio aparece no quadro "Do custo de pessoal ao Resultado").
 - Faturamento com ou sem o medido ainda sem nota (hoje com, como na receita bruta; dá para simular na aba, mas o Resultado usa sempre com).
 - Centros administrativos fora dos núcleos (hoje ficam como estão) e o que sobra no núcleo de quem faz timesheet (hoje entra no rateio).
 
 ## Testes
 
-`tests/rateio-adm.test.ts` (exemplo dos 16%, soma idêntica ao centavo em 2.000 cenários, parcelas ausentes, pesos fora do intervalo, mês montado à mão, e os **movimentos do Resultado**: sai dos núcleos, entra nos contratos, soma zero em cada mês em 400 cenários, mês que não fecha não move nada), `tests/resultado-operacional.test.ts` (a série do rateio acompanha o centro, soma zero na empresa e segue no 210 + 230) e `tests/timesheet-conferencia.test.ts` (antes × depois, enviou × recebeu, pessoa a pessoa, diferença detectada). Dados inventados.
+`tests/rateio-adm.test.ts` (exemplo dos 16%, soma idêntica ao centavo em 2.000 cenários, parcelas ausentes, pesos fora do intervalo, mês montado à mão, os **movimentos do Resultado**: sai dos núcleos, entra nos contratos, soma zero em cada mês em 400 cenários, mês que não fecha não move nada, e o **mês em aberto**: usa o faturamento do último mês fechado, soma zero em 300 cenários), `tests/pessoal-no-resultado.test.ts` (pessoas lançadas + timesheet + rateio ADM = Pessoal no Resultado, com e sem o botão; a soma da empresa não muda), `tests/resultado-operacional.test.ts` (a série do rateio acompanha o centro, soma zero na empresa e segue no 210 + 230) e `tests/timesheet-conferencia.test.ts` (antes × depois, enviou × recebeu, pessoa a pessoa, diferença detectada). Dados inventados.
 
 ## Rollback
 

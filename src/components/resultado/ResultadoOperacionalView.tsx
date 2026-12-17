@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import BotaoExcel from "@/components/BotaoExcel";
 import FiltroContratos from "@/components/FiltroContratos";
+import FiltroRateioAdm, { comRateioAdmNaUrl } from "@/components/FiltroRateioAdm";
 import { Cartao, Kpi, Variacao } from "@/components/custos/ui";
 import { gravarSelecao } from "@/lib/areas";
 import { abaDeLinhas } from "@/lib/exportarExcel";
@@ -22,7 +23,7 @@ import ComposicaoDoResultado from "./ComposicaoDoResultado";
 import DetalheDoResultado from "./DetalheDoResultado";
 import { BarrasMensais, corDoResultado, COR, Dispersao, LegendaMensal, LinhaSimples, PonteDoResultado, RankingResultado, type PassoPonte, type PontoMensal } from "./graficos";
 
-type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; rateioAdm?: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean } | null; impostosEmpresa?: { ativo: boolean; financeiro: string; erro?: boolean } | null; selecaoAtiva?: number | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
+type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; rateioTimesheet?: { ativo: boolean } | null; rateioAdm?: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean; referencias?: { mes: string; referencia: string }[] } | null; impostosEmpresa?: { ativo: boolean; financeiro: string; erro?: boolean } | null; selecaoAtiva?: number | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
 type DadosCusto = { contratos: ContratoCusto[]; meses: string[]; temCompetencia?: boolean; atualizacao: { ultimaOk: { finalizadoEm: string | null } | null; emCurso: unknown | null } };
 type Carga<T> = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: T };
 
@@ -85,7 +86,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   const comPessoal = !!dados?.podePessoal && params.get("pes") !== "0";
   const juntar = params.get("junto") !== "0";
   const impNosContratos = params.get("imp") !== "0"; // impostos da empresa: nos contratos (padrao) ou onde foram lancados
-  const rateioAdmNos = params.get("rad") !== "0"; // rateio ADM: nos contratos (padrao) ou nos nucleos ADM
+  const rateioAdmNos = comRateioAdmNaUrl(params); // "Com rateio ADM" (padrao): o custo dos nucleos ADM e' dividido entre os contratos; "Sem rateio ADM" (rad=0): fica nos nucleos
   const clienteParam = params.get("cli") ?? "";
   const visaoParam = params.get("vis");
   const visao: Visao = (VISOES.find((v) => v.id === visaoParam)?.id ?? "empresa") as Visao;
@@ -214,6 +215,12 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
   const infoRateioAdm = dados.rateioAdm;
   const pesoPessoasAdm = infoRateioAdm ? Math.round(infoRateioAdm.pesoPessoas * 100) : 0;
   const notaRateioAdm = comPessoal && infoRateioAdm?.ativo && rateioAdmNos ? ` (pessoal inclui o rateio dos núcleos ADM: ${pesoPessoasAdm}% pessoas + ${100 - pesoPessoasAdm}% faturamento)` : "";
+
+  // colunas "dentro de Pessoal" da tabela de contratos: quanto do Pessoal veio da divisao pelo timesheet e do rateio ADM (a soma da empresa nao muda); o rateio ADM some com "Sem rateio ADM"
+  const colTimesheet = comPessoal && !!dados.rateioTimesheet?.ativo;
+  const colRateioAdm = comPessoal && !!dados.rateioAdm?.ativo && rateioAdmNos;
+  const parteDoPessoal = (linhas: ReadonlyArray<LinhaDoResultado>, campo: "timesheet" | "rateioAdm") => somaInformativa(linhas, idx, campo);
+  const celulaParte = (v: number, classe: string) => <td className={`${classe} text-right`} title={Math.abs(v) >= 0.005 ? moeda(v) : undefined}>{Math.abs(v) < 0.005 ? "–" : moedaCompacta(v)}</td>;
 
   const exportarTudo = () => {
     const cab = ["Contrato", "CCU", "Cliente", "Área", "Receita bruta", "Retenções", "Receita líquida", "Custos", "Pessoal", "Resultado", "Margem", "Vigência até", "Impostos da empresa (dentro de Custos)", "Timesheet (dentro de Pessoal)", "Rateio ADM (dentro de Pessoal)"];
@@ -379,8 +386,8 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
       {/* ----------------------------------------------------- tabela */}
       <Cartao titulo="Todos os contratos" subtitulo="Clique no nome para abrir o contrato · clique no título da coluna para ordenar" acao={<input type="search" placeholder="Buscar contrato, cliente ou CCU…" defaultValue={params.get("q") ?? ""} onChange={(e) => mudarUrl({ q: e.target.value })} className="w-64 rounded-lg border border-gray-200 px-3 py-1.5 text-[13px] focus:border-brand focus:outline-none" />}>
         <div className="overflow-x-auto rounded-xl border border-gray-100">
-          <table className="w-full min-w-[980px] text-[13px] tabular-nums">
-            <thead className="bg-gray-50 text-[11px] text-gray-500"><tr>{cabecalho("nome", "Contrato", false)}{cabecalho("receita", "Receita bruta")}{cabecalho("retencoes", "Retenções")}{cabecalho("custo", "Custos")}{comPessoal && cabecalho("pessoal", "Pessoal")}{cabecalho("resultado", "Resultado")}{cabecalho("margem", "Margem")}<th className="px-3 py-2 text-left uppercase tracking-wide">Situação</th>{cabecalho("vigencia", "Vigência até")}</tr></thead>
+          <table className={`w-full ${colTimesheet || colRateioAdm ? "min-w-[1180px]" : "min-w-[980px]"} text-[13px] tabular-nums`}>
+            <thead className="bg-gray-50 text-[11px] text-gray-500"><tr>{cabecalho("nome", "Contrato", false)}{cabecalho("receita", "Receita bruta")}{cabecalho("retencoes", "Retenções")}{cabecalho("custo", "Custos")}{comPessoal && cabecalho("pessoal", "Pessoal")}{colTimesheet && <th className="px-3 py-2 text-right uppercase tracking-wide" title="Quanto do Pessoal veio da divisão pelas horas aprovadas no timesheet: recebido (+) ou enviado (−)">Timesheet<span className="block text-[10px] font-normal normal-case tracking-normal text-gray-400">dentro de Pessoal</span></th>}{colRateioAdm && <th className="px-3 py-2 text-right uppercase tracking-wide" title="Quanto do Pessoal veio do rateio dos núcleos ADM: recebido (+) ou enviado (−)">Rateio ADM<span className="block text-[10px] font-normal normal-case tracking-normal text-gray-400">dentro de Pessoal</span></th>}{cabecalho("resultado", "Resultado")}{cabecalho("margem", "Margem")}<th className="px-3 py-2 text-left uppercase tracking-wide">Situação</th>{cabecalho("vigencia", "Vigência até")}</tr></thead>
             <tbody>
               {linhasTabela.map((x) => {
                 const selo = seloDoCentro(x.r, carteira.margem);
@@ -391,6 +398,8 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
                     <td className="px-3 py-1.5 text-right text-gray-500">{x.r.retencoes ? moedaCompacta(x.r.retencoes) : "–"}</td>
                     <td className="px-3 py-1.5 text-right">{x.r.custo ? moedaCompacta(x.r.custo) : "–"}</td>
                     {comPessoal && <td className="px-3 py-1.5 text-right">{x.r.pessoal ? moedaCompacta(x.r.pessoal) : "–"}</td>}
+                    {colTimesheet && celulaParte(parteDoPessoal([x.l], "timesheet"), "px-3 py-1.5 text-gray-500")}
+                    {colRateioAdm && celulaParte(parteDoPessoal([x.l], "rateioAdm"), "px-3 py-1.5 text-gray-500")}
                     <td className={`px-3 py-1.5 text-right font-semibold ${x.r.resultado < 0 ? "text-red-600" : "text-gray-900"}`} title={moeda(x.r.resultado)}>{moedaCompacta(x.r.resultado)}</td>
                     <td className="px-3 py-1.5 text-right">{x.r.margem === null ? "–" : percentual(x.r.margem, 1)}</td>
                     <td className="px-3 py-1.5"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SELO_ESTILO[selo]}`}>{ROTULO_SELO[selo]}</span></td>
@@ -400,12 +409,14 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
               })}
               <tr className="border-t-2 border-gray-200 bg-gray-50/80 font-semibold text-gray-900">
                 <td className="px-3 py-2">Total dos contratos</td><td className="px-3 py-2 text-right">{moedaCompacta(carteira.receita)}</td><td className="px-3 py-2 text-right">{moedaCompacta(carteira.retencoes)}</td><td className="px-3 py-2 text-right">{moedaCompacta(carteira.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(carteira.pessoal)}</td>}
+                {colTimesheet && celulaParte(parteDoPessoal(contratos, "timesheet"), "px-3 py-2")}
+                {colRateioAdm && celulaParte(parteDoPessoal(contratos, "rateioAdm"), "px-3 py-2")}
                 <td className={`px-3 py-2 text-right ${carteira.resultado < 0 ? "text-red-600" : ""}`}>{moedaCompacta(carteira.resultado)}</td><td className="px-3 py-2 text-right">{carteira.margem === null ? "–" : percentual(carteira.margem, 1)}</td><td colSpan={2} />
               </tr>
               {visao === "empresa" && (rEstrutura.custo + rEstrutura.pessoal) > 0 && (
                 <>
-                  <tr className="border-t border-gray-100 text-gray-700"><td className="px-3 py-2">(−) Estrutura administrativa <span className="text-[11px] text-gray-400">centros administrativos: custos{comPessoal ? " e pessoal" : ""}</span></td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.pessoal)}</td>}<td className="px-3 py-2 text-right font-semibold text-red-600">{moedaCompacta(rEstrutura.resultado)}</td><td colSpan={3} /></tr>
-                  <tr className="border-t-2 border-gray-300 bg-gray-900 font-semibold text-white"><td className="px-3 py-2.5">{resultadoDaEmpresa ? "Resultado da empresa" : "Resultado dos centros escolhidos"}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.receita)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.retencoes)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.custo)}</td>{comPessoal && <td className="px-3 py-2.5 text-right">{moedaCompacta(r.pessoal)}</td>}<td className="px-3 py-2.5 text-right">{moedaCompacta(r.resultado)}</td><td className="px-3 py-2.5 text-right">{r.margem === null ? "–" : percentual(r.margem, 1)}</td><td colSpan={2} /></tr>
+                  <tr className="border-t border-gray-100 text-gray-700"><td className="px-3 py-2">(−) Estrutura administrativa <span className="text-[11px] text-gray-400">centros administrativos: custos{comPessoal ? " e pessoal" : ""}</span></td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">–</td><td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.custo)}</td>{comPessoal && <td className="px-3 py-2 text-right">{moedaCompacta(rEstrutura.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(estrutura, "timesheet"), "px-3 py-2")}{colRateioAdm && celulaParte(parteDoPessoal(estrutura, "rateioAdm"), "px-3 py-2")}<td className="px-3 py-2 text-right font-semibold text-red-600">{moedaCompacta(rEstrutura.resultado)}</td><td colSpan={3} /></tr>
+                  <tr className="border-t-2 border-gray-300 bg-gray-900 font-semibold text-white"><td className="px-3 py-2.5">{resultadoDaEmpresa ? "Resultado da empresa" : "Resultado dos centros escolhidos"}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.receita)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.retencoes)}</td><td className="px-3 py-2.5 text-right">{moedaCompacta(r.custo)}</td>{comPessoal && <td className="px-3 py-2.5 text-right">{moedaCompacta(r.pessoal)}</td>}{colTimesheet && celulaParte(parteDoPessoal(escopoLinhas, "timesheet"), "px-3 py-2.5")}{colRateioAdm && celulaParte(parteDoPessoal(escopoLinhas, "rateioAdm"), "px-3 py-2.5")}<td className="px-3 py-2.5 text-right">{moedaCompacta(r.resultado)}</td><td className="px-3 py-2.5 text-right">{r.margem === null ? "–" : percentual(r.margem, 1)}</td><td colSpan={2} /></tr>
                 </>
               )}
             </tbody>
@@ -474,9 +485,7 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
           {dados!.impostosEmpresa?.ativo && tipo !== "reembolsavel" && (
             <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Impostos da empresa</span><Chip titulo="PIS e COFINS divididos entre os contratos pela receita bruta de cada mês; os demais impostos vão para o ADM Financeiro" ativo={impNosContratos} onClick={() => mudarUrl({ imp: null })}>Nos contratos</Chip><Chip titulo="Cada imposto fica no centro de custo em que foi lançado no Senior" ativo={!impNosContratos} onClick={() => mudarUrl({ imp: "0" })}>Onde foram lançados</Chip></div>
           )}
-          {dados!.podePessoal && dados!.rateioAdm?.ativo && (
-            <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Rateio ADM</span><Chip titulo="O custo de pessoal dos núcleos ADM é dividido entre os contratos (60% pessoas, 40% faturamento)" ativo={rateioAdmNos} onClick={() => mudarUrl({ rad: null })}>Nos contratos</Chip><Chip titulo="O custo de pessoal fica nos núcleos ADM, onde as pessoas estão lançadas" ativo={!rateioAdmNos} onClick={() => mudarUrl({ rad: "0" })}>Nos núcleos ADM</Chip></div>
-          )}
+          {dados!.podePessoal && dados!.rateioAdm?.ativo && <FiltroRateioAdm com={rateioAdmNos} onMudar={(com) => mudarUrl({ rad: com ? null : "0" })} />}
           {todasLinhas.some((l) => l.codccu === CENTROS_JUNTOS.codigo) || (todasLinhas.some((l) => l.codccu === "210") && todasLinhas.some((l) => l.codccu === "230")) || !juntar ? (
             <div className="flex flex-wrap items-center gap-1.5"><span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">210 + 230</span><Chip titulo="O custo do 3687 está no 210 e a receita do 3687 está no 230: juntos mostram o resultado real" ativo={juntar} onClick={() => mudarUrl({ junto: null })}>Juntos</Chip><Chip ativo={!juntar} onClick={() => mudarUrl({ junto: "0" })}>Separados</Chip></div>
           ) : null}
@@ -497,7 +506,11 @@ export default function ResultadoOperacionalView({ ccuFixo }: { ccuFixo?: string
       const pesoPessoas = Math.round(rateioAdm.pesoPessoas * 100);
       itens.push({ tom: "info", texto: <>O custo de pessoal dos <b>núcleos ADM</b> (CLT e PJ da sede que não fazem timesheet) está <b>dividido entre os contratos</b>: {pesoPessoas}% pelo número de pessoas e {100 - pesoPessoas}% pelo faturamento bruto, mês a mês. A soma da empresa não muda: o custo sai da estrutura administrativa e entra em Pessoal nos contratos. Veja a parte de cada contrato em “De onde vem o resultado” e a conferência em <a className="font-semibold underline" href="/custo-pessoal?aba=rateio-adm">Custo de pessoal, aba Rateio ADM</a>.</> });
     }
-    if (comPessoal && rateioAdm?.ativo && !rateioAdmNos) itens.push({ tom: "info", texto: <>Rateio ADM <b>desligado nesta tela</b>: o custo de pessoal dos núcleos ADM está nos próprios núcleos, onde as pessoas estão lançadas. <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ rad: null })}>Dividir entre os contratos</button></> });
+    const mesesComReferencia = (rateioAdm?.referencias ?? []).filter((x) => idx.some((i) => meses[i] === x.mes));
+    if (comPessoal && rateioAdm?.ativo && rateioAdmNos && mesesComReferencia.length) {
+      itens.push({ tom: "info", texto: <><b>Mês em aberto no rateio ADM:</b> o faturamento ainda está incompleto, então a parte do faturamento usa a proporção do último mês fechado ({mesesComReferencia.map((x) => `${mesCurto(x.mes)} usa ${mesCurto(x.referencia)}`).join("; ")}). Quando o mês fechar, passa a valer o faturamento dele. A parte das pessoas é sempre a do próprio mês.</> });
+    }
+    if (comPessoal && rateioAdm?.ativo && !rateioAdmNos) itens.push({ tom: "info", texto: <><b>Sem rateio ADM:</b> o custo de pessoal dos núcleos ADM fica nos próprios núcleos, onde as pessoas estão lançadas. <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ rad: null })}>Ligar o rateio ADM</button></> });
     const impostos = dados!.impostosEmpresa;
     if (impostos?.ativo && tipo !== "reembolsavel" && impNosContratos) itens.push({ tom: "info", texto: <>Os <b>impostos que a empresa paga</b> estão nos contratos: o PIS e a COFINS são divididos pela receita bruta de cada mês e os demais (IRPJ, CSLL, IPTU, taxas…) ficam no ADM Financeiro. A soma da empresa não muda. <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ imp: "0" })}>Ver onde foram lançados</button></> });
     if (impostos?.ativo && tipo !== "reembolsavel" && !impNosContratos) itens.push({ tom: "info", texto: <>Os <b>impostos que a empresa paga</b> aparecem onde foram lançados no Senior (a maior parte nos centros administrativos). <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ imp: null })}>Dividir entre os contratos</button></> });
