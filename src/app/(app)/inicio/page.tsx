@@ -7,7 +7,7 @@ import { modulosParaMenu } from "@/lib/acesso/servidor";
 
 // Tela inicial: escolhe o modulo. Cada cartao aparece se a pessoa entra em ao menos um modulo do grupo (catalogo de acesso) e
 // abre o primeiro modulo liberado dela.
-const IDS_APROVACAO_OC = ["aprovacoes_oc", "aprovacoes_oc_todas"];
+const IDS_APROVACAO_OC = ["aprovacoes_oc", "aprovacoes_oc_todas", "aprovacoes_requisicao", "aprovadores_cc"];
 const IDS_COM_CARTAO_PROPRIO = [...IDS_APROVACAO_OC, "minhas_ocs"];
 const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string; descricao: string; icon: any }[] = [
   {
@@ -17,7 +17,7 @@ const CARTOES: { grupos: string[]; ids?: string[]; href?: string; titulo: string
     icon: IconFolders,
   },
   {
-    grupos: ["financeiro", "contratos"],
+    grupos: ["financeiro", "contratos", "pessoal"],
     titulo: "Financeiro e Contratos",
     descricao: "Contratos, custos e medição; para o time financeiro, também conferência de OC, programação de pagamento e SISPAG.",
     icon: IconBarChart,
@@ -47,9 +47,11 @@ export default async function InicioPage() {
   const liberados = new Set(user?.id ? await modulosParaMenu(user) : []);
   const modulos = CARTOES.flatMap((c) => {
     // as aprovacoes de OC e Minhas OCs tem cartao proprio: nao contam para abrir o cartao do Financeiro
-    const primeiro = c.ids
-      ? MODULOS.find((m) => c.ids!.includes(m.id) && liberados.has(m.id))
-      : MODULOS.find((m) => c.grupos.includes(m.grupo) && !IDS_COM_CARTAO_PROPRIO.includes(m.id) && liberados.has(m.id));
+    const candidatos = c.ids
+      ? MODULOS.filter((m) => c.ids!.includes(m.id) && liberados.has(m.id))
+      : MODULOS.filter((m) => c.grupos.includes(m.grupo) && !IDS_COM_CARTAO_PROPRIO.includes(m.id) && liberados.has(m.id));
+    // o Custo de pessoal so' define o destino do cartao de quem nao tem mais nada nele (quem ja entrava por contratos ou financeiro segue entrando por la)
+    const primeiro = candidatos.find((m) => m.grupo !== "pessoal") ?? candidatos[0];
     return primeiro ? [{ ...c, href: c.href ?? primeiro.href }] : [];
   });
 

@@ -34,7 +34,7 @@ function lerDaSenior(): Promise<Guardado> {
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
-  const negado = await negarSemModulo(session?.user as any, "aprovacoes_oc", "aprovacoes_oc_todas");
+  const negado = await negarSemModulo(session?.user as any, "aprovadores_cc");
   if (negado) return negado;
 
   const atualizar = new URL(req.url).searchParams.get("atualizar") === "1";

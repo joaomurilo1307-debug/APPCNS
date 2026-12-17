@@ -65,7 +65,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     usuario: { id: alvo.id, name: alvo.name, email: alvo.email, role: alvo.role, active: alvo.active, escopoProjetos: alvo.escopoProjetos, verTodosCustos: alvo.verTodosCustos, nucleoId: alvo.nucleoId },
     papeis: PAPEIS_DO_SISTEMA,
     grupos: GRUPOS,
-    modulos: MODULOS.map((m) => ({ id: m.id, label: m.label, grupo: m.grupo, restrito: m.restrito, descricao: m.descricao })),
+    modulos: MODULOS.map((m) => ({ id: m.id, label: m.label, grupo: m.grupo, restrito: m.restrito, exclusivo: !!m.exclusivo, origem: m.origem ?? [], descricao: m.descricao })),
     perfis: PERFIS_PRONTOS,
     acessos: acessosEfetivos(alvo.role, sobre, niveis),
     projetos: {

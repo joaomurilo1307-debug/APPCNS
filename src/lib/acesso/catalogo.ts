@@ -9,16 +9,19 @@
 //   2. Se ha uma liberacao/bloqueio gravado para a pessoa naquele modulo, vale ele.
 //   3. Modulo RESTRITO sem liberacao: bloqueado (nao importa o papel).
 //   4. Modulo comum sem liberacao: vale o padrao do papel (o mesmo que o menu ja usava).
+// Tela que nasceu de outro modulo (campo `origem`: Resultado operacional, Pagamentos realizados, Aprovadores por CC, Aprovacoes de requisicao) tem chave propria
+// para o admin poder bloquear SO' ela. Sem nada gravado, vale o que a pessoa ja tinha na origem (ninguem ganha nem perde acesso quando a tela ganha chave);
+// com liberacao/bloqueio gravado vale o gravado, mas so' se a pessoa tambem entra na origem (a tela mostra os dados dela).
 // Este arquivo e' PURO (sem banco): testavel e usado tanto pelo menu quanto pelas rotas.
 
 export type GrupoModulo = "gestao" | "financeiro" | "contratos" | "pessoal" | "admin";
 
 export type ModuloId =
-  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs"
-  | "programacao_pagamento" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
+  | "painel" | "projetos" | "tarefas" | "sprint" | "gantt" | "calendario" | "chat" | "equipes" | "nucleos" | "metas" | "relatorios" | "pdi" | "aprovacoes_projetos" | "timesheet_auto" | "minhas_ocs" | "inventario"
+  | "programacao_pagamento" | "pagamentos_realizados" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
   | "custo_pessoal" | "pjs_cadastro"
   | "aprovacoes_oc"
-  | "contratos" | "custos" | "medicao" | "previsao" | "p0"
+  | "contratos" | "custos" | "medicao" | "previsao" | "p0" | "resultado_operacional" | "aprovacoes_requisicao" | "aprovadores_cc"
   | "usuarios" | "usuarios_senior";
 
 export type ModuloDef = {
@@ -30,8 +33,10 @@ export type ModuloDef = {
   restrito: boolean;
   /** true = nem o ADMIN entra sozinho: so' quem tem a liberacao gravada (dado de remuneracao). */
   exclusivo?: boolean;
-  /** papeis que entram quando NAO ha liberacao/bloqueio gravado (ignorado nos restritos). */
+  /** papeis que entram quando NAO ha liberacao/bloqueio gravado (ignorado nos restritos e nas telas com `origem`). */
   padraoPapeis: ReadonlyArray<string>;
+  /** tela que nasceu de outro modulo: entra quem entra em ALGUM da origem; um bloqueio gravado fecha so' esta tela, e uma liberacao sem a origem nao vale. */
+  origem?: ReadonlyArray<ModuloId>;
   descricao: string;
 };
 
@@ -56,8 +61,11 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "aprovacoes_projetos", href: "/aprovacoes", label: "Aprovações de projetos", grupo: "gestao", restrito: false, padraoPapeis: TODOS, descricao: "Pedidos de aprovação dentro do sistema" },
   // 30/11/2026 (pedido da Renata): qualquer pessoa ve as OCs que ELA emitiu na Senior e anexa documentos para os aprovadores (entram no dossie)
   { id: "minhas_ocs", href: "/minhas-ocs", label: "Minhas OCs", grupo: "gestao", restrito: false, padraoPapeis: TODOS, descricao: "As OCs que a pessoa emitiu na Senior, para anexar documentos aos aprovadores (precisa do vínculo com o usuário do Senior)" },
+  // 17/12/2026: a tela existia sem chave (qualquer pessoa logada abria pelo endereco). Fica restrita: so' ADMIN e quem for liberado.
+  { id: "inventario", href: "/inventario", label: "Inventário de equipamentos e licenças", grupo: "gestao", restrito: true, padraoPapeis: [], descricao: "Respostas do formulário de inventário (nome, e-mail, máquinas e licenças de cada colaborador). Não está no menu: abre pelo endereço /inventario" },
   // ---- financeiro RESTRITO (so' quem foi liberado, pelo time financeiro)
   { id: "programacao_pagamento", href: "/programacao-pagamento", label: "Programação de pagamento", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Contas a pagar por título" },
+  { id: "pagamentos_realizados", href: "/pagamentos-realizados", label: "Pagamentos realizados", grupo: "financeiro", restrito: true, origem: ["programacao_pagamento"], padraoPapeis: [], descricao: "Os pagamentos já feitos (consulta). Precisa também de Programação de pagamento" },
   { id: "pagamentos_itau", href: "/pagamentos-itau", label: "Pagamentos Itaú (SISPAG)", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Remessas e retornos do banco" },
   { id: "conferencia_oc", href: "/conferencia-oc", label: "Conferência de OC", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "OC, nota e título" },
   { id: "despesas_recorrentes", href: "/despesas-recorrentes", label: "Despesas recorrentes", grupo: "financeiro", restrito: true, padraoPapeis: [], descricao: "Contas fixas" },
@@ -74,6 +82,9 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "medicao", href: "/medicao", label: "Receita e medição", grupo: "contratos", restrito: false, padraoPapeis: TODOS, descricao: "Medição, notas e recebimento" },
   { id: "previsao", href: "/previsao", label: "Previsão por centro de custo", grupo: "contratos", restrito: false, padraoPapeis: TODOS, descricao: "Previsão mensal" },
   { id: "p0", href: "/p0", label: "P0 dos contratos", grupo: "contratos", restrito: false, padraoPapeis: TODOS, descricao: "Ficha do contrato" },
+  { id: "resultado_operacional", href: "/resultado-operacional", label: "Resultado operacional", grupo: "contratos", restrito: false, origem: ["medicao"], padraoPapeis: TODOS, descricao: "Receita, custo e resultado por contrato, com filtros e comparações. Precisa também de Receita e medição" },
+  { id: "aprovacoes_requisicao", href: "/aprovacoes/requisicao", label: "Aprovações de requisição", grupo: "contratos", restrito: true, origem: ["aprovacoes_oc", "aprovacoes_oc_todas"], padraoPapeis: [], descricao: "As requisições de estoque que aguardam a aprovação da pessoa na Senior (precisa do vínculo com o usuário do Senior). Precisa também de Aprovações de OC" },
+  { id: "aprovadores_cc", href: "/aprovadores-cc", label: "Aprovadores por centro de custo", grupo: "contratos", restrito: true, origem: ["aprovacoes_oc", "aprovacoes_oc_todas"], padraoPapeis: [], descricao: "Quem aprova OC em cada centro de custo e nível (alçada do Senior, só leitura). Precisa também de Aprovações de OC" },
   // ---- administracao (so' ADMIN)
   { id: "usuarios", href: "/usuarios", label: "Usuários", grupo: "admin", restrito: true, padraoPapeis: [], descricao: "Cadastro e acesso" },
   { id: "usuarios_senior", href: "/usuarios/senior", label: "Usuários do Senior", grupo: "admin", restrito: true, padraoPapeis: [], descricao: "Vínculo com o Senior" },
@@ -87,6 +98,17 @@ export const GRUPOS: ReadonlyArray<{ id: GrupoModulo; nome: string; ajuda: strin
   { id: "contratos", nome: "Contratos e aprovações de OC", ajuda: "Contratos, custo, receita e as OCs em que a pessoa está envolvida" },
   { id: "pessoal", nome: "Custo de pessoal", ajuda: "Remuneração dos colaboradores: só DP, direção e administradores (liberado pessoa a pessoa)" },
   { id: "admin", nome: "Administração", ajuda: "Cadastro de usuários" },
+];
+
+/**
+ * Os quadros da tela Usuarios > Acesso. TODO grupo de modulos (menos a administracao) precisa estar em algum quadro, senao a tela esconde as chaves dele
+ * (foi o que aconteceu com Custo de pessoal e PJs: existiam e nao dava para liberar ou bloquear). O teste confere. `liberaAdmin`: o quadro continua
+ * ativo para administrador, porque os modulos dele sao EXCLUSIVOS (exigem liberacao gravada ate para ADMIN).
+ */
+export const BLOCOS_DO_PAINEL: ReadonlyArray<{ id: string; nome: string; ajuda: string; grupos: ReadonlyArray<GrupoModulo>; ordem: ReadonlyArray<GrupoModulo>; liberaAdmin?: boolean }> = [
+  { id: "gestao", nome: "Módulo Projetos e Gestão", ajuda: "Projetos, tarefas, sprint, Gantt, calendário, metas, PDI e relatórios.", grupos: ["gestao"], ordem: ["gestao"] },
+  { id: "financeiro", nome: "Módulo Financeiro e Contratos", ajuda: "Contratos, custos, medição, previsão, Aprovações de OC e, só para o time financeiro, os pagamentos.", grupos: ["financeiro", "contratos"], ordem: ["contratos", "financeiro"] },
+  { id: "pessoal", nome: "Custo de pessoal (remuneração)", ajuda: "Folha, encargos e PJs. Só entra quem for liberado aqui, mesmo administrador ou diretor. Cada abertura fica registrada na auditoria.", grupos: ["pessoal"], ordem: ["pessoal"], liberaAdmin: true },
 ];
 
 export const PAPEIS_DO_SISTEMA = ["ADMIN", "DIRETOR", "GESTOR_PROJETO", "APROVADOR", "COLABORADOR", "VISUALIZADOR", "CLIENTE"] as const;
@@ -107,7 +129,19 @@ export function nivelPadraoDoPapel(papel: string): NivelAcesso {
 export function nivelDoModulo(def: ModuloDef, papel: string, sobre: Sobreposicoes, niveis: Niveis): NivelAcesso | null {
   if (!moduloPermitido(def, papel, sobre)) return null;
   if (papel === "ADMIN") return "EDITAR";
-  return niveis.get(def.id) ?? nivelPadraoDoPapel(papel);
+  const proprio = niveis.get(def.id);
+  if (proprio) return proprio;
+  if (def.origem?.length) {
+    // tela com origem e sem nivel proprio gravado: vale o nivel da origem (o maior, se ela nasceu de mais de um modulo)
+    const naOrigem = def.origem.flatMap((id) => {
+      const o = POR_ID.get(id);
+      const n = o ? nivelDoModulo(o, papel, sobre, niveis) : null;
+      return n ? [n] : [];
+    });
+    if (naOrigem.includes("EDITAR")) return "EDITAR";
+    if (naOrigem.includes("VER")) return "VER";
+  }
+  return nivelPadraoDoPapel(papel);
 }
 
 export function lerNiveis(linhas: ReadonlyArray<{ modulo: string; permitido: boolean; nivel?: string | null }>): Map<string, NivelAcesso> {
@@ -127,6 +161,15 @@ export function acessosEfetivos(papel: string, sobre: Sobreposicoes, niveis: Niv
 export function moduloPermitido(def: ModuloDef, papel: string, sobre: Sobreposicoes): boolean {
   if (papel === "ADMIN" && !def.exclusivo) return true;
   if (def.grupo === "admin") return false; // administracao e' so' do ADMIN, nao se libera por pessoa
+  if (def.origem?.length) {
+    // tela que nasceu de outro modulo: so' entra quem entra na origem; la dentro, sem nada gravado vale a origem, e o bloqueio gravado fecha so' esta tela
+    const naOrigem = def.origem.some((id) => {
+      const o = POR_ID.get(id);
+      return !!o && moduloPermitido(o, papel, sobre);
+    });
+    if (!naOrigem) return false;
+    return sobre.get(def.id) ?? true;
+  }
   const gravado = sobre.get(def.id);
   if (gravado !== undefined) return gravado;
   if (def.restrito) return false;
@@ -139,7 +182,7 @@ export function modulosEfetivos(papel: string, sobre: Sobreposicoes): ModuloId[]
 }
 
 /** Modulos que so' mostram os centros de custo (contratos) liberados para a pessoa: sem nenhum liberado, abrem vazios. */
-export const MODULOS_POR_CENTRO_DE_CUSTO: ReadonlyArray<ModuloId> = ["contratos", "custos", "medicao", "previsao", "p0"];
+export const MODULOS_POR_CENTRO_DE_CUSTO: ReadonlyArray<ModuloId> = ["contratos", "custos", "medicao", "previsao", "p0", "resultado_operacional"];
 
 /**
  * Para o MENU e a tela inicial (10/12/2026: "mostra os modulos, mas quando entra diz que esta bloqueado"): quem nao tem nenhum centro de custo
@@ -173,10 +216,14 @@ export function sobreposicoesParaGravar(
   const saida: { modulo: string; permitido: boolean; nivel?: NivelAcesso }[] = [];
   for (const m of MODULOS) {
     if (m.grupo === "admin") continue;
-    const padrao = !m.restrito && m.padraoPapeis.includes(papel);
+    // tela com origem: so' tem o que gravar quando a pessoa entra na origem; o padrao dela e' acompanhar a origem (mesmo acesso, mesmo nivel)
+    const naOrigem = m.origem?.filter((id) => quer.has(id)) ?? [];
+    if (m.origem?.length && naOrigem.length === 0) continue;
+    const padrao = m.origem?.length ? true : !m.restrito && m.padraoPapeis.includes(papel);
+    const nivelDoPadrao: NivelAcesso = m.origem?.length ? (naOrigem.some((id) => (niveisDesejados[id] ?? padraoNivel) === "EDITAR") ? "EDITAR" : "VER") : padraoNivel;
     const q = quer.has(m.id);
-    const nivel = niveisDesejados[m.id] ?? padraoNivel;
-    if (q !== padrao || (q && nivel !== padraoNivel)) saida.push(q ? { modulo: m.id, permitido: true, nivel } : { modulo: m.id, permitido: false });
+    const nivel = niveisDesejados[m.id] ?? nivelDoPadrao;
+    if (q !== padrao || (q && nivel !== nivelDoPadrao)) saida.push(q ? { modulo: m.id, permitido: true, nivel } : { modulo: m.id, permitido: false });
   }
   return saida;
 }
@@ -198,16 +245,16 @@ export type PerfilPronto = {
 };
 
 const GESTAO_IDS: ModuloId[] = ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "chat", "metas", "relatorios", "pdi", "aprovacoes_projetos", "timesheet_auto", "minhas_ocs"];
-const FINANCEIRO_IDS: ModuloId[] = ["programacao_pagamento", "pagamentos_itau", "conferencia_oc", "despesas_recorrentes", "alertas_financeiro", "notas_fiscais", "aprovacoes_oc_todas", "contestacoes_custo"];
-const CONTRATOS_IDS: ModuloId[] = ["aprovacoes_oc", "contratos", "custos", "medicao", "previsao", "p0"];
+const FINANCEIRO_IDS: ModuloId[] = ["programacao_pagamento", "pagamentos_realizados", "pagamentos_itau", "conferencia_oc", "despesas_recorrentes", "alertas_financeiro", "notas_fiscais", "aprovacoes_oc_todas", "contestacoes_custo"];
+const CONTRATOS_IDS: ModuloId[] = ["aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "custos", "medicao", "previsao", "p0", "resultado_operacional"];
 
 export const PERFIS_PRONTOS: ReadonlyArray<PerfilPronto> = [
   { id: "financeiro", nome: "Time financeiro", descricao: "Tudo do financeiro, contratos e todas as aprovações de OC", papel: "APROVADOR", modulos: [...GESTAO_IDS, ...FINANCEIRO_IDS, ...CONTRATOS_IDS], escopoProjetos: "PROPRIOS" },
-  { id: "gerente_nucleo", nome: "Gerente de núcleo", descricao: "Gere o núcleo (equipe, demandas e projetos associados a ele) e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "contratos"], escopoProjetos: "PROPRIOS" },
-  { id: "coordenador_nucleo", nome: "Coordenador de núcleo", descricao: "Gere tarefas e demandas do núcleo e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "contratos"], escopoProjetos: "PROPRIOS" },
+  { id: "gerente_nucleo", nome: "Gerente de núcleo", descricao: "Gere o núcleo (equipe, demandas e projetos associados a ele) e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos"], escopoProjetos: "PROPRIOS" },
+  { id: "coordenador_nucleo", nome: "Coordenador de núcleo", descricao: "Gere tarefas e demandas do núcleo e os projetos em que participa; sem financeiro", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos"], escopoProjetos: "PROPRIOS" },
   { id: "membro_projetos", nome: "Membro de projetos", descricao: "Só acompanha projetos e tarefas; sem financeiro nem contratos", papel: "COLABORADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "calendario", "chat", "metas", "pdi", "timesheet_auto", "minhas_ocs"], escopoProjetos: "PROPRIOS" },
-  { id: "gestor_contratos", nome: "Gestor de contratos", descricao: "Projetos e gestão, mais contratos, custos, medição e previsão; sem financeiro de pagamento", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "aprovacoes_oc", "contratos", "custos", "medicao", "previsao", "p0"], escopoProjetos: "PROPRIOS" },
+  { id: "gestor_contratos", nome: "Gestor de contratos", descricao: "Projetos e gestão, mais contratos, custos, medição e previsão; sem financeiro de pagamento", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "custos", "medicao", "previsao", "p0", "resultado_operacional"], escopoProjetos: "PROPRIOS" },
   { id: "visao_total", nome: "Visão total (sem pagamentos)", descricao: "Vê todas as telas, núcleos e contratos (os projetos continuam particulares); fora só o financeiro de pagamento (SISPAG, programação, conferência de OC...)", papel: "GESTOR_PROJETO", modulos: [...GESTAO_IDS, "equipes", "nucleos", ...CONTRATOS_IDS], escopoProjetos: "PROPRIOS", verTodosContratos: true },
-  { id: "consulta", nome: "Somente consulta", descricao: "Vê projetos e contratos, sem alterar nada", papel: "VISUALIZADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "metas", "relatorios", "contratos", "custos", "medicao", "previsao", "minhas_ocs"], escopoProjetos: "PROPRIOS", nivel: "VER" },
-  { id: "aprovador", nome: "Aprovador de OC", descricao: "Vê só as OCs em que está envolvido, mais contratos", papel: "APROVADOR", modulos: ["painel", "chat", "aprovacoes_projetos", "aprovacoes_oc", "contratos", "minhas_ocs"], escopoProjetos: "PROPRIOS" },
+  { id: "consulta", nome: "Somente consulta", descricao: "Vê projetos e contratos, sem alterar nada", papel: "VISUALIZADOR", modulos: ["painel", "projetos", "tarefas", "sprint", "gantt", "calendario", "metas", "relatorios", "contratos", "custos", "medicao", "resultado_operacional", "previsao", "minhas_ocs"], escopoProjetos: "PROPRIOS", nivel: "VER" },
+  { id: "aprovador", nome: "Aprovador de OC", descricao: "Vê só as OCs em que está envolvido, mais contratos", papel: "APROVADOR", modulos: ["painel", "chat", "aprovacoes_projetos", "aprovacoes_oc", "aprovacoes_requisicao", "aprovadores_cc", "contratos", "minhas_ocs"], escopoProjetos: "PROPRIOS" },
 ];

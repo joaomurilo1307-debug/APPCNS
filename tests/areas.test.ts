@@ -148,5 +148,5 @@ test("menu: contratos, custos, medicao, previsao e P0 somem para quem nao tem ne
   assert.deepEqual(modulosVisiveisNoMenu(modulos, true), modulos, "com centro liberado, nada muda");
   assert.notEqual(modulosVisiveisNoMenu(modulos, true), modulos, "devolve copia");
   assert.deepEqual(modulosVisiveisNoMenu(["custos", "p0"], false), [], "Mariana sem centro nenhum: nenhum modulo, a tela inicial avisa");
-  assert.deepEqual([...MODULOS_POR_CENTRO_DE_CUSTO].sort(), ["contratos", "custos", "medicao", "p0", "previsao"]);
+  assert.deepEqual([...MODULOS_POR_CENTRO_DE_CUSTO].sort(), ["contratos", "custos", "medicao", "p0", "previsao", "resultado_operacional"]);
 });

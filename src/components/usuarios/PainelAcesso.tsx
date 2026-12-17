@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AREAS, AREA_POR_CCU } from "@/lib/areas";
 import { AVATAR_PALETTE } from "@/components/Avatar";
+import { BLOCOS_DO_PAINEL } from "@/lib/acesso/catalogo";
 
 type Nivel = "VER" | "EDITAR";
 type Area = "PROJETOS" | "FINANCEIRO" | "AMBOS";
@@ -16,7 +17,7 @@ type Dados = {
   usuario: { id: string; name: string; email: string; role: string; active: boolean; escopoProjetos: Escopo; verTodosCustos: boolean; nucleoId: string | null };
   papeis: string[];
   grupos: { id: string; nome: string; ajuda: string }[];
-  modulos: { id: string; label: string; grupo: string; restrito: boolean; descricao: string }[];
+  modulos: { id: string; label: string; grupo: string; restrito: boolean; exclusivo?: boolean; origem?: string[]; descricao: string }[];
   perfis: { id: string; nome: string; descricao: string; papel: string; modulos: string[]; escopoProjetos: Escopo; nivel?: Nivel; verTodosContratos?: boolean }[];
   acessos: { modulo: string; nivel: Nivel }[];
   projetos: { disponiveis: { id: string; name: string; status: string; equipe: string | null }[]; liberados: string[] };
@@ -185,13 +186,10 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
     setEscopo("PROPRIOS");
     if (p.verTodosContratos !== undefined) setVerTodos(p.verTodosContratos);
   }
-  // Modulos que aparecem na tela inicial: nem todo mundo ve todos. Ligar traz as telas comuns do modulo; o financeiro restrito nunca vem junto.
-  const MODULOS_TOPO = [
-    { id: "gestao", nome: "Módulo Projetos e Gestão", ajuda: "Projetos, tarefas, sprint, Gantt, calendário, metas, PDI e relatórios.", grupos: ["gestao"], ordem: ["gestao"] },
-    { id: "financeiro", nome: "Módulo Financeiro e Contratos", ajuda: "Contratos, custos, medição, previsão, Aprovações de OC e, só para o time financeiro, os pagamentos.", grupos: ["financeiro", "contratos"], ordem: ["contratos", "financeiro"] },
-  ];
-  const idsDoModulo = (grupos: string[]) => modulosEditaveis.filter((m) => grupos.includes(m.grupo));
-  function alternarModulo(grupos: string[], ligar: boolean) {
+  // Quadros da tela (catalogo.ts, BLOCOS_DO_PAINEL): nem todo mundo ve todos. Ligar traz as telas comuns do quadro; o financeiro restrito e o custo de pessoal nunca vem junto.
+  const MODULOS_TOPO = BLOCOS_DO_PAINEL;
+  const idsDoModulo = (grupos: ReadonlyArray<string>) => modulosEditaveis.filter((m) => grupos.includes(m.grupo));
+  function alternarModulo(grupos: ReadonlyArray<string>, ligar: boolean) {
     setPerfilAplicado(null);
     setNiveis((x) => {
       const n = { ...x };
@@ -339,7 +337,7 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
                   <select className={campo} value={papel} onChange={(e) => { setPapel(e.target.value); setPerfilAplicado(null); }} disabled={dados.usuario.role === "ADMIN" && false}>
                     {dados.papeis.map((p) => <option key={p} value={p}>{PAPEL_ROTULO[p] ?? p}</option>)}
                   </select>
-                  {ehAdmin && <p className="mt-1 text-xs text-amber-700">Administrador acessa tudo; as telas abaixo não se aplicam.</p>}
+                  {ehAdmin && <p className="mt-1 text-xs text-amber-700">Administrador acessa tudo; as telas abaixo não se aplicam (menos o Custo de pessoal, que sempre exige liberação).</p>}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {dados.perfis.map((p) => (
@@ -354,12 +352,14 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
             </Secao>
 
             <Secao titulo="Módulos e telas" ajuda="Em cada módulo, escolha na lista de cada tela o que a pessoa vê: sem acesso, só ver (consulta) ou editar (consulta e altera). O módulo sem nenhuma tela liberada nem aparece na tela inicial dela. O financeiro de pagamento só entra por aqui, nunca pelo papel.">
-              <div className={`grid gap-4 xl:grid-cols-2 ${ehAdmin ? "pointer-events-none opacity-50" : ""}`}>
+              <div className="grid gap-4 xl:grid-cols-2">
                 {MODULOS_TOPO.map((m) => {
                   const total = idsDoModulo(m.grupos).length;
                   const ativas = idsDoModulo(m.grupos).filter((x) => niveis[x.id]).length;
+                  // administrador acessa tudo, menos o que e' EXCLUSIVO (custo de pessoal): esse quadro continua valendo para ele
+                  const travado = ehAdmin && !m.liberaAdmin;
                   return (
-                    <div key={m.id} className="rounded-xl border border-gray-200 bg-white" data-modulo={m.id}>
+                    <div key={m.id} className={`rounded-xl border border-gray-200 bg-white ${m.liberaAdmin ? "xl:col-span-2" : ""} ${travado ? "pointer-events-none opacity-50" : ""}`} data-modulo={m.id}>
                       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 p-3">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-gray-800">{m.nome}</p>
@@ -367,7 +367,7 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <span className={`rounded-full px-2 py-1 font-medium ${ativas ? "bg-brand/10 text-brand-dark" : "bg-gray-100 text-gray-500"}`}>{ativas ? `${ativas} de ${total} telas` : "Desligado"}</span>
-                          <button type="button" onClick={() => alternarModulo(m.grupos, true)} className="rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50">Liberar as comuns</button>
+                          {!m.liberaAdmin && <button type="button" onClick={() => alternarModulo(m.grupos, true)} className="rounded-md border border-gray-300 px-2 py-1 hover:bg-gray-50">Liberar as comuns</button>}
                           <button type="button" onClick={() => alternarModulo(m.grupos, false)} className="rounded-md border border-gray-300 px-2 py-1 text-gray-500 hover:bg-gray-50">Limpar</button>
                         </div>
                       </div>
@@ -387,6 +387,9 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
                                       <div className="min-w-0 flex-1">
                                         <p className="text-sm font-medium text-gray-800">{x.label}</p>
                                         <p className="text-xs text-gray-500">{x.descricao}</p>
+                                        {n && x.origem && x.origem.length > 0 && !x.origem.some((o) => niveis[o]) && (
+                                          <p className="text-xs font-medium text-amber-700">Não vale sozinha: libere também {x.origem.map((o) => dados.modulos.find((mm) => mm.id === o)?.label ?? o).join(" ou ")}.</p>
+                                        )}
                                       </div>
                                       <select
                                         value={n ?? ""}
@@ -410,7 +413,7 @@ export default function PainelAcesso({ userId, usuarios, onFechar, onSalvo }: { 
                   );
                 })}
               </div>
-              {ehAdmin && <p className="mt-2 text-xs text-amber-700">Administrador acessa tudo; as telas acima não se aplicam.</p>}
+              {ehAdmin && <p className="mt-2 text-xs text-amber-700">Administrador acessa tudo; as telas acima não se aplicam (menos o Custo de pessoal, que sempre exige liberação).</p>}
             </Secao>
 
             <div className="grid gap-4 lg:grid-cols-2">
