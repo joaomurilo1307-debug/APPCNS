@@ -138,12 +138,25 @@ export const areaDoCentro = (codccu: string | null | undefined): Area | null => 
 
 /**
  * ADM DE AREA (Joao, 17/12/2026): centros "ADM" que pertencem a uma area de negocio, nao ao administrativo da empresa. Seguem como estrutura administrativa (tipo ADMINISTRATIVO),
- * mas aparecem na area deles (nao na lista dos administrativos), entram no resultado dessa area e, os que sao nucleos do rateio ADM, so' dividem o custo entre os contratos da propria area.
+ * mas aparecem na area deles (nao na lista dos administrativos) e entram no resultado dessa area (ver `repartirAdm`). Os tres fazem timesheet (o custo de pessoal de quem faz ja e' dividido pelas horas): o que sobrar neles continua no rateio ADM geral.
  */
 export const ADM_DE_AREA: Readonly<Record<string, Area | undefined>> = { "102295": "ENGENHARIA", "102285": "AMBIENTAL", "102305": "AMBIENTAL" };
 
 /** Area a que o centro pertence quando e' um ADM de area (Engenharia ou Ambiental); null = nao e'. */
 export const admDeArea = (codccu: string | null | undefined): Area | null => ADM_DE_AREA[String(codccu ?? "").trim()] ?? null;
+
+/**
+ * Dos centros administrativos, o que entra em cada visao do Resultado Operacional (17/12/2026):
+ * `estrutura` = os ADM da empresa (so' na visao Empresa); `admArea` = os ADM de area, que aparecem na visao da propria area e, na visao Empresa, separados da estrutura.
+ * Com um cliente escolhido (`semAdm`) ou na visao "so' contratos" nenhum ADM entra. A soma da empresa nao muda: estrutura + admArea = todos os ADM.
+ */
+export function repartirAdm<L extends { tipo: string; codccu: string }>(linhas: ReadonlyArray<L>, visao: string, semAdm: boolean): { estrutura: L[]; admArea: L[] } {
+  if (semAdm) return { estrutura: [], admArea: [] };
+  const adm = linhas.filter((l) => l.tipo === "ADMINISTRATIVO");
+  if (visao === "empresa") return { estrutura: adm.filter((l) => admDeArea(l.codccu) === null), admArea: adm.filter((l) => admDeArea(l.codccu) !== null) };
+  if (visao === "ENGENHARIA" || visao === "AMBIENTAL") return { estrutura: [], admArea: adm.filter((l) => admDeArea(l.codccu) === visao) };
+  return { estrutura: [], admArea: [] };
+}
 
 /** "ENGENHARIA" -> area (qualquer outra coisa = null). */
 export function lerArea(valor: string | null | undefined): Area | null {
