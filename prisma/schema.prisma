@@ -2559,9 +2559,11 @@ model DiarioObraSvpm {
   horasNaoTrabalhadas  String? // HH:MM
   motivoHorasNaoTrab   String?  @db.Text
   observacoes          String?  @db.Text
-  materialRecebido     String?  @db.Text
-  assinaturaConsominas String?
-  assinaturaCliente    String?
+  materialRecebido     String?  @db.Text // 18/12/2026: saiu da tela (pedido do Gabriel); a coluna fica para nao apagar o que ja foi gravado
+  assinaturaConsominas String? // ate 18/12/2026: nome digitado. Hoje so' leitura dos relatorios antigos
+  assinaturaCliente    String? // idem
+  assinaturaConsominasImg String? @db.Text // desde 18/12/2026: assinatura desenhada (data:image/png;base64,...)
+  assinaturaClienteImg    String? @db.Text
   criadoPorId          String?
   criadoPorNome        String?
   atualizadoPorId      String?
@@ -2570,6 +2572,22 @@ model DiarioObraSvpm {
   atualizadoEm         DateTime @updatedAt
 
   anexos DiarioObraSvpmAnexo[]
+}
+
+// Cadastros do Diario de Obra SVPM (18/12/2026): as listas de escolha da tela (cliente, obra, empresa, pessoas da equipe e funcoes).
+// O relatorio guarda o TEXTO escolhido, nao o id: desativar ou renomear um cadastro nao altera os relatorios ja gravados.
+model DiarioObraSvpmCadastro {
+  id            String   @id @default(cuid())
+  tipo          String // CLIENTE | OBRA | EMPRESA | PESSOA | FUNCAO
+  nome          String
+  funcao        String? // PESSOA: funcao padrao (preenche a funcao ao escolher a pessoa)
+  ativo         Boolean  @default(true)
+  criadoPorNome String?
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @default(now()) @updatedAt
+
+  @@unique([tipo, nome])
+  @@index([tipo, ativo])
 }
 
 model DiarioObraSvpmAnexo {

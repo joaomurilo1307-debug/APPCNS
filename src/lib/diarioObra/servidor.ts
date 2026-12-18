@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { UPLOAD_DIR } from "@/lib/uploadValidation";
 import { tipoPeloConteudo } from "@/lib/dossie/anexos";
 import { dataDoBanco, dataParaBanco, limitesDoMes, rdoDoBanco, rdoParaBanco, rdoTemConteudo, type Rdo } from "./rdo";
+import { agruparCadastros, type TipoCadastro } from "./cadastros";
 
 export const PASTA_ANEXOS = "diario-obra-svpm";
 export const LIMITES_ANEXO = { bytesPorArquivo: 15 * 1024 * 1024, arquivosPorDia: 40 };
@@ -62,6 +63,8 @@ export async function relatorioDoDia(data: string) {
     criadoEm: linha?.criadoEm.toISOString() ?? null,
     atualizadoPorNome: linha?.atualizadoPorNome ?? null,
     atualizadoEm: linha?.atualizadoEm.toISOString() ?? null,
+    // relatorios de antes de 18/12/2026: assinatura era o nome digitado e havia "Material recebido ou retirado" (so' leitura)
+    legado: linha ? { assinaturaConsominas: linha.assinaturaConsominas ?? "", assinaturaCliente: linha.assinaturaCliente ?? "", materialRecebido: linha.materialRecebido ?? "" } : null,
     anterior: anteriorLinha ? { data: dataDoBanco(anteriorLinha.data), rdo: rdoDoBanco(anteriorLinha) } : null,
     folhaSugerida: String(antes + 1),
   };
@@ -147,4 +150,43 @@ export async function removerAnexo(data: string, anexoId: string, autor: Autor) 
   await unlink(path.join(UPLOAD_DIR, a.caminho)).catch(() => {});
   await prisma.auditLog.create({ data: { userId: autor.id, action: "DIARIO_OBRA_SVPM_ANEXO_REMOVIDO", entityType: "DiarioObraSvpm", entityId: a.diarioId, metadata: JSON.stringify({ data, nome: a.nome, bytes: a.bytes }) } });
   return a;
+}
+
+// ---------------------------------------------------------------- cadastros (listas de escolha)
+
+/** Cadastros ativos, por tipo. */
+export async function listarCadastros() {
+  return agruparCadastros(await prisma.diarioObraSvpmCadastro.findMany({ where: { ativo: true }, select: { id: true, tipo: true, nome: true, funcao: true } }));
+}
+
+/** Cadastra (ou reativa, se o mesmo nome ja existiu e foi desativado). */
+export async function cadastrar(tipo: TipoCadastro, nome: string, funcao: string | null, autor: Autor) {
+  const existente = await prisma.diarioObraSvpmCadastro.findUnique({ where: { tipo_nome: { tipo, nome } } });
+  if (existente?.ativo) return { ok: false as const, erro: `"${nome}" já está cadastrado.` };
+  const linha = existente
+    ? await prisma.diarioObraSvpmCadastro.update({ where: { id: existente.id }, data: { ativo: true, funcao } })
+    : await prisma.diarioObraSvpmCadastro.create({ data: { tipo, nome, funcao, criadoPorNome: autor.nome } });
+  await prisma.auditLog.create({ data: { userId: autor.id, action: "DIARIO_OBRA_SVPM_CADASTRO", entityType: "DiarioObraSvpmCadastro", entityId: linha.id, metadata: JSON.stringify({ tipo, nome, funcao }) } });
+  return { ok: true as const, id: linha.id };
+}
+
+/** Altera nome/funcao de um cadastro ativo. Os relatorios ja gravados continuam com o texto antigo. */
+export async function alterarCadastro(id: string, nome: string, funcao: string | null, autor: Autor) {
+  const atual = await prisma.diarioObraSvpmCadastro.findFirst({ where: { id, ativo: true } });
+  if (!atual) return { ok: false as const, erro: "Cadastro não encontrado." };
+  if (nome !== atual.nome && (await prisma.diarioObraSvpmCadastro.findUnique({ where: { tipo_nome: { tipo: atual.tipo, nome } } }))) {
+    return { ok: false as const, erro: `Já existe "${nome}" neste cadastro.` };
+  }
+  await prisma.diarioObraSvpmCadastro.update({ where: { id }, data: { nome, funcao: atual.tipo === "PESSOA" ? funcao : null } });
+  await prisma.auditLog.create({ data: { userId: autor.id, action: "DIARIO_OBRA_SVPM_CADASTRO_ALTERADO", entityType: "DiarioObraSvpmCadastro", entityId: id, metadata: JSON.stringify({ antes: atual.nome, depois: nome, funcao }) } });
+  return { ok: true as const };
+}
+
+/** Tira da lista (desativa). Nao apaga: os relatorios ja gravados guardam o texto, e cadastrar de novo o mesmo nome reativa. */
+export async function desativarCadastro(id: string, autor: Autor) {
+  const atual = await prisma.diarioObraSvpmCadastro.findFirst({ where: { id, ativo: true } });
+  if (!atual) return false;
+  await prisma.diarioObraSvpmCadastro.update({ where: { id }, data: { ativo: false } });
+  await prisma.auditLog.create({ data: { userId: autor.id, action: "DIARIO_OBRA_SVPM_CADASTRO_REMOVIDO", entityType: "DiarioObraSvpmCadastro", entityId: id, metadata: JSON.stringify({ tipo: atual.tipo, nome: atual.nome }) } });
+  return true;
 }

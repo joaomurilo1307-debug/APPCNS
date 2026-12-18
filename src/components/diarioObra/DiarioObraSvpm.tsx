@@ -21,6 +21,9 @@ import {
   type Rdo,
   type Tempo,
 } from "@/lib/diarioObra/rdo";
+import { cadastrosVazios, type Cadastros, type TipoCadastro } from "@/lib/diarioObra/cadastros";
+import { JanelaCadastros, ListaCadastro } from "./CadastrosDiario";
+import AssinaturaDesenhada from "./AssinaturaDesenhada";
 
 type ResumoDia = { data: string; completo: boolean; atividades: string; tempoManha: string; tempoTarde: string; pessoas: number; anexos: number; atualizadoPorNome: string | null; atualizadoEm: string };
 type Anexo = { id: string; nome: string; tipo: string; bytes: number; legenda: string; criadoPorNome: string | null; criadoEm: string };
@@ -32,6 +35,7 @@ type Dia = {
   criadoEm: string | null;
   atualizadoPorNome: string | null;
   atualizadoEm: string | null;
+  legado: { assinaturaConsominas: string; assinaturaCliente: string; materialRecebido: string } | null;
   anterior: { data: string; rdo: Rdo } | null;
   folhaSugerida: string;
   podeEditar: boolean;
@@ -314,6 +318,16 @@ export default function DiarioObraSvpm() {
   const [enviando, setEnviando] = useState(false);
   const [legenda, setLegenda] = useState("");
   const arquivoRef = useRef<HTMLInputElement>(null);
+  const [cadastros, setCadastros] = useState<Cadastros>(cadastrosVazios());
+  // janela de cadastros aberta: em qual aba e, quando aberta por uma lista, o que fazer com o que for cadastrado
+  const [janela, setJanela] = useState<{ tipo: TipoCadastro; aoCadastrar?: (c: { nome: string; funcao: string }) => void } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/diario-obra-svpm/cadastros", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.cadastros && setCadastros(j.cadastros))
+      .catch(() => {});
+  }, []);
 
   const carregarMes = useCallback(async (m: string) => {
     const r = await fetch(`/api/diario-obra-svpm?mes=${m}`, { cache: "no-store" });
@@ -465,7 +479,17 @@ export default function DiarioObraSvpm() {
   const temRelatorio = !!dia?.rdo;
   const horasDoDia = duracao(form.inicioEfetivo, form.fimEfetivo);
   const equipeVisivel = editando ? form.equipe : form.equipe.filter((m) => Object.values(m).some(Boolean));
-  const mudarMembro = (i: number, k: keyof MembroEquipe, v: string) => mudar("equipe", form.equipe.map((m, j) => (j === i ? { ...m, [k]: v } : m)));
+  const mudarMembro = (i: number, k: keyof MembroEquipe, v: string) => definirMembro(i, { [k]: v });
+  // atualizacao funcional: tambem e' chamada depois que a janela de cadastros fecha (o `form` daqui pode estar velho)
+  function definirMembro(i: number, patch: Partial<MembroEquipe>) {
+    setForm((f) => ({ ...f, equipe: f.equipe.map((m, j) => (j === i ? { ...m, ...patch } : m)) }));
+    setAlterado(true);
+  }
+  // escolher a pessoa traz a funcao padrao dela (se tiver); trocar a funcao depois continua livre
+  function escolherPessoa(i: number, nome: string) {
+    const p = cadastros.PESSOA.find((x) => x.nome === nome);
+    definirMembro(i, p?.funcao ? { nome, funcao: p.funcao } : { nome });
+  }
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5 p-4 sm:p-6">
@@ -475,7 +499,26 @@ export default function DiarioObraSvpm() {
           <h1 className="text-2xl font-semibold text-gray-900">Diário de Obra SVPM</h1>
           <p className="mt-1 max-w-3xl text-[14px] text-gray-500">Escolha o dia no calendário para ver ou preencher o RDO. Modelo DOTP · Instrução de trabalho IT 1.3 · revisão 02.</p>
         </div>
+        <button
+          type="button"
+          onClick={() => setJanela({ tipo: "CLIENTE" })}
+          className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-soft hover:border-brand/40 hover:text-brand-dark"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+          Cadastros (clientes, obras, empresas e equipe)
+        </button>
       </header>
+
+      {janela && (
+        <JanelaCadastros
+          tipoInicial={janela.tipo}
+          cadastros={cadastros}
+          podeEditar={podeEditar}
+          atualizar={setCadastros}
+          fechar={() => setJanela(null)}
+          aoCadastrar={janela.aoCadastrar}
+        />
+      )}
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-4">
@@ -551,15 +594,42 @@ export default function DiarioObraSvpm() {
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
                   <label className="block xl:col-span-3">
                     <Rotulo>Cliente</Rotulo>
-                    <input value={form.cliente} onChange={(e) => mudar("cliente", e.target.value)} disabled={!editando} placeholder={editando ? "Nome do cliente" : "—"} className={campoCls} />
+                    <ListaCadastro
+                      rotulo="Cliente"
+                      valor={form.cliente}
+                      opcoes={cadastros.CLIENTE}
+                      mudar={(v) => mudar("cliente", v)}
+                      editando={editando}
+                      vazio="Escolha o cliente"
+                      podeCadastrar={podeEditar}
+                      aoCadastrar={() => setJanela({ tipo: "CLIENTE", aoCadastrar: (c) => mudar("cliente", c.nome) })}
+                    />
                   </label>
                   <label className="block xl:col-span-3">
                     <Rotulo>Obra</Rotulo>
-                    <input value={form.obra} onChange={(e) => mudar("obra", e.target.value)} disabled={!editando} placeholder={editando ? "Ex.: SVPM CT 072/2024" : "—"} className={campoCls} />
+                    <ListaCadastro
+                      rotulo="Obra"
+                      valor={form.obra}
+                      opcoes={cadastros.OBRA}
+                      mudar={(v) => mudar("obra", v)}
+                      editando={editando}
+                      vazio="Escolha a obra"
+                      podeCadastrar={podeEditar}
+                      aoCadastrar={() => setJanela({ tipo: "OBRA", aoCadastrar: (c) => mudar("obra", c.nome) })}
+                    />
                   </label>
                   <label className="block xl:col-span-3">
                     <Rotulo>Empresa</Rotulo>
-                    <input value={form.empresa} onChange={(e) => mudar("empresa", e.target.value)} disabled={!editando} placeholder={editando ? "Empresa executora" : "—"} className={campoCls} />
+                    <ListaCadastro
+                      rotulo="Empresa"
+                      valor={form.empresa}
+                      opcoes={cadastros.EMPRESA}
+                      mudar={(v) => mudar("empresa", v)}
+                      editando={editando}
+                      vazio="Escolha a empresa"
+                      podeCadastrar={podeEditar}
+                      aoCadastrar={() => setJanela({ tipo: "EMPRESA", aoCadastrar: (c) => mudar("empresa", c.nome) })}
+                    />
                   </label>
                   <label className="block xl:col-span-1">
                     <Rotulo>Folha</Rotulo>
@@ -619,8 +689,33 @@ export default function DiarioObraSvpm() {
                         {equipeVisivel.map((m, i) => (
                           <tr key={i}>
                             <td className="px-3 text-xs text-gray-400">{i + 1}</td>
-                            <td className="px-1 py-0.5"><input value={m.nome} disabled={!editando} onChange={(e) => mudarMembro(i, "nome", e.target.value)} placeholder={editando ? "Nome completo" : ""} className={`${celulaCls} font-medium`} /></td>
-                            <td className="px-1 py-0.5"><input value={m.funcao} disabled={!editando} onChange={(e) => mudarMembro(i, "funcao", e.target.value)} placeholder={editando ? "Topógrafo, auxiliar…" : ""} className={celulaCls} /></td>
+                            <td className="px-1 py-0.5 font-medium">
+                              <ListaCadastro
+                                compacto
+                                rotulo={`Nome da pessoa ${i + 1}`}
+                                valor={m.nome}
+                                opcoes={cadastros.PESSOA}
+                                mudar={(v) => escolherPessoa(i, v)}
+                                editando={editando}
+                                vazio="Escolha a pessoa"
+                                bloqueados={form.equipe.filter((_, j) => j !== i).map((x) => x.nome).filter(Boolean)}
+                                podeCadastrar={podeEditar}
+                                aoCadastrar={() => setJanela({ tipo: "PESSOA", aoCadastrar: (c) => definirMembro(i, c.funcao ? { nome: c.nome, funcao: c.funcao } : { nome: c.nome }) })}
+                              />
+                            </td>
+                            <td className="px-1 py-0.5">
+                              <ListaCadastro
+                                compacto
+                                rotulo={`Função da pessoa ${i + 1}`}
+                                valor={m.funcao}
+                                opcoes={cadastros.FUNCAO}
+                                mudar={(v) => definirMembro(i, { funcao: v })}
+                                editando={editando}
+                                vazio="Escolha a função"
+                                podeCadastrar={podeEditar}
+                                aoCadastrar={() => setJanela({ tipo: "FUNCAO", aoCadastrar: (c) => definirMembro(i, { funcao: c.nome }) })}
+                              />
+                            </td>
                             <td className="px-1 py-0.5"><input value={m.horasNormais} disabled={!editando} onChange={(e) => mudarMembro(i, "horasNormais", e.target.value)} placeholder={editando ? "08:00" : ""} className={`${celulaCls} tabular-nums`} /></td>
                             <td className="px-1 py-0.5"><input value={m.horasExtras} disabled={!editando} onChange={(e) => mudarMembro(i, "horasExtras", e.target.value)} placeholder={editando ? "00:00" : ""} className={`${celulaCls} tabular-nums`} /></td>
                             {editando && (
@@ -708,17 +803,15 @@ export default function DiarioObraSvpm() {
                 </div>
               </Bloco>
 
-              <Bloco numero={7} titulo="Observações e materiais">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="block">
-                    <Rotulo>Observações e recomendações</Rotulo>
-                    <Texto valor={form.observacoes} mudar={(v) => mudar("observacoes", v)} editando={editando} linhas={4} />
-                  </label>
-                  <label className="block">
-                    <Rotulo>Material recebido ou retirado</Rotulo>
-                    <Texto valor={form.materialRecebido} mudar={(v) => mudar("materialRecebido", v)} editando={editando} linhas={4} />
-                  </label>
-                </div>
+              <Bloco numero={7} titulo="Observações e recomendações">
+                <Texto valor={form.observacoes} mudar={(v) => mudar("observacoes", v)} editando={editando} linhas={4} placeholder="Recomendações ao cliente, pendências para o próximo dia…" />
+                {/* relatorios de antes de 18/12/2026 podem ter o campo que saiu da folha: so' leitura */}
+                {dia?.legado?.materialRecebido && (
+                  <p className="mt-3 whitespace-pre-wrap rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2 text-xs text-gray-500">
+                    <span className="font-semibold">Material recebido ou retirado (registro antigo): </span>
+                    {dia.legado.materialRecebido}
+                  </p>
+                )}
               </Bloco>
 
               <Bloco
@@ -770,16 +863,25 @@ export default function DiarioObraSvpm() {
               </Bloco>
 
               <Bloco numero={9} titulo="Assinaturas" ajuda="Responsáveis que assinam o RDO (1ª via: cliente · 2ª via: escritório · 3ª via: obra)">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="block">
-                    <Rotulo>Assinatura Consominas</Rotulo>
-                    <input value={form.assinaturaConsominas} onChange={(e) => mudar("assinaturaConsominas", e.target.value)} disabled={!editando} placeholder={editando ? "Nome do responsável da Consominas" : "—"} className={campoCls} />
-                  </label>
-                  <label className="block">
-                    <Rotulo>Assinatura do cliente</Rotulo>
-                    <input value={form.assinaturaCliente} onChange={(e) => mudar("assinaturaCliente", e.target.value)} disabled={!editando} placeholder={editando ? "Nome do responsável do cliente" : "—"} className={campoCls} />
-                  </label>
+                <div className="grid gap-5 md:grid-cols-2">
+                  <AssinaturaDesenhada
+                    key={`consominas-${data}`}
+                    titulo="Assinatura Consominas"
+                    valor={form.assinaturaConsominasImg}
+                    mudar={(v) => mudar("assinaturaConsominasImg", v)}
+                    editando={editando}
+                    nomeAntigo={dia?.legado?.assinaturaConsominas}
+                  />
+                  <AssinaturaDesenhada
+                    key={`cliente-${data}`}
+                    titulo="Assinatura do cliente"
+                    valor={form.assinaturaClienteImg}
+                    mudar={(v) => mudar("assinaturaClienteImg", v)}
+                    editando={editando}
+                    nomeAntigo={dia?.legado?.assinaturaCliente}
+                  />
                 </div>
+                {editando && <p className="mt-2 text-[11px] text-gray-400">Desenhe a assinatura com o mouse (segurando o botão) ou com o dedo na tela. A assinatura é gravada ao clicar em Salvar.</p>}
               </Bloco>
 
               {/* fim do relatorio: Editar e Salvar (fica preso ao pe da tela enquanto o relatorio esta aberto) */}
