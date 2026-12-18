@@ -39,12 +39,12 @@ export type Rdo = {
   horasNaoTrabalhadas: string;
   motivoHorasNaoTrab: string;
   observacoes: string;
-  materialRecebido: string;
-  assinaturaConsominas: string;
-  assinaturaCliente: string;
+  /** assinatura desenhada (PNG em data URL) ou "" */
+  assinaturaConsominasImg: string;
+  assinaturaClienteImg: string;
 };
 
-export const LIMITES = { textoCurto: 200, textoLongo: 10_000, linhasPorLista: 50 };
+export const LIMITES = { textoCurto: 200, textoLongo: 10_000, linhasPorLista: 50, assinaturaBytes: 400_000 };
 
 export const membroVazio = (): MembroEquipe => ({ nome: "", funcao: "", horasNormais: "", horasExtras: "" });
 export const pontoVazio = (): PontoTopografico => ({ nome: "", este: "", norte: "", cota: "", datum: "", fuso: "" });
@@ -70,9 +70,8 @@ export function rdoVazio(): Rdo {
     horasNaoTrabalhadas: "",
     motivoHorasNaoTrab: "",
     observacoes: "",
-    materialRecebido: "",
-    assinaturaConsominas: "",
-    assinaturaCliente: "",
+    assinaturaConsominasImg: "",
+    assinaturaClienteImg: "",
   };
 }
 
@@ -89,6 +88,12 @@ export function hora(v: unknown): string {
   const min = Number(m[2]);
   if (h > 23 || min > 59) return "";
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+/** Assinatura desenhada: so' aceita PNG em data URL (o que o quadro da tela gera) e ate' ~400 KB; o resto vira "". */
+export function assinaturaPng(v: unknown): string {
+  if (typeof v !== "string" || v.length > LIMITES.assinaturaBytes) return "";
+  return /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : "";
 }
 
 function lista<T>(v: unknown, limpar: (x: any) => T, vazia: (x: T) => boolean): T[] {
@@ -122,9 +127,8 @@ export function normalizarRdo(entrada: unknown): Rdo {
     horasNaoTrabalhadas: hora(e.horasNaoTrabalhadas),
     motivoHorasNaoTrab: longo(e.motivoHorasNaoTrab),
     observacoes: longo(e.observacoes),
-    materialRecebido: longo(e.materialRecebido),
-    assinaturaConsominas: curto(e.assinaturaConsominas),
-    assinaturaCliente: curto(e.assinaturaCliente),
+    assinaturaConsominasImg: assinaturaPng(e.assinaturaConsominasImg),
+    assinaturaClienteImg: assinaturaPng(e.assinaturaClienteImg),
   };
 }
 
@@ -222,8 +226,9 @@ export function rdoParaBanco(r: Rdo) {
     horasNaoTrabalhadas: n(r.horasNaoTrabalhadas),
     motivoHorasNaoTrab: n(r.motivoHorasNaoTrab),
     observacoes: n(r.observacoes),
-    materialRecebido: n(r.materialRecebido),
-    assinaturaConsominas: n(r.assinaturaConsominas),
-    assinaturaCliente: n(r.assinaturaCliente),
+    // materialRecebido e as assinaturas digitadas (assinaturaConsominas/assinaturaCliente) sairam da tela em 18/12/2026: nao sao regravadas,
+    // o que ja estava no banco fica como estava.
+    assinaturaConsominasImg: n(r.assinaturaConsominasImg),
+    assinaturaClienteImg: n(r.assinaturaClienteImg),
   };
 }

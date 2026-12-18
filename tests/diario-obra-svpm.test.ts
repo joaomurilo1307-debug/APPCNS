@@ -1,7 +1,8 @@
 // Diario de Obra SVPM: regras puras do RDO (src/lib/diarioObra/rdo.ts) e a chave de acesso do modulo. Dados inventados.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dataValida, duracao, hora, limitesDoMes, mesValido, normalizarRdo, problemasDoRdo, rdoDoBanco, rdoParaBanco, rdoTemConteudo, rdoVazio, semanasDoMes, somarMeses } from "../src/lib/diarioObra/rdo";
+import { assinaturaPng, dataValida, duracao, hora, limitesDoMes, mesValido, normalizarRdo, problemasDoRdo, rdoDoBanco, rdoParaBanco, rdoTemConteudo, rdoVazio, semanasDoMes, somarMeses } from "../src/lib/diarioObra/rdo";
+import { agruparCadastros, lerCadastro, opcoesComAtual } from "../src/lib/diarioObra/cadastros";
 import { BLOCOS_DO_PAINEL, MODULOS, POR_ID, moduloPermitido, nivelDoModulo } from "../src/lib/acesso/catalogo";
 
 test("relatorio em branco traz as linhas da folha de papel e nao conta como preenchido", () => {
@@ -97,4 +98,51 @@ test("acesso: modulo proprio no painel, segue o papel, visualizador so' consulta
   assert.equal(moduloPermitido(def, "CLIENTE", nada), false);
   assert.equal(moduloPermitido(def, "COLABORADOR", new Map([["diario_obra_svpm", false]])), false, "admin pode bloquear por pessoa");
   assert.equal(MODULOS.filter((m) => m.href === "/diario-obra-svpm").length, 1);
+});
+
+// ---------------------------------------------------------------- 18/12/2026: listas de escolha, sem "material recebido", assinatura desenhada
+
+const PNG_MINIMO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+test("assinatura desenhada: so' PNG em data URL e de tamanho razoavel", () => {
+  assert.equal(assinaturaPng(PNG_MINIMO), PNG_MINIMO);
+  for (const x of ["Fulano de Tal", "data:image/jpeg;base64,AAAA", "data:image/svg+xml;base64,PHN2Zz4=", "javascript:alert(1)", `data:image/png;base64,${"A".repeat(400_000)}`, 42, null])
+    assert.equal(assinaturaPng(x), "", String(x).slice(0, 30));
+  const r = normalizarRdo({ assinaturaConsominasImg: PNG_MINIMO, assinaturaClienteImg: "<script>", materialRecebido: "não volta", assinaturaConsominas: "nome digitado" });
+  assert.equal(r.assinaturaConsominasImg, PNG_MINIMO);
+  assert.equal(r.assinaturaClienteImg, "");
+  assert.equal("materialRecebido" in r, false, "o campo saiu do relatorio");
+  assert.equal(rdoTemConteudo(r), true, "so' a assinatura ja conta como preenchido");
+});
+
+test("gravar nao mexe no material recebido nem nas assinaturas digitadas antigas (ficam no banco como estavam)", () => {
+  const banco = rdoParaBanco(normalizarRdo({ observacoes: "x", assinaturaClienteImg: PNG_MINIMO }));
+  assert.equal("materialRecebido" in banco, false);
+  assert.equal("assinaturaConsominas" in banco, false);
+  assert.equal("assinaturaCliente" in banco, false);
+  assert.equal(banco.assinaturaClienteImg, PNG_MINIMO);
+  assert.equal(banco.assinaturaConsominasImg, null);
+});
+
+test("cadastro: tipo, nome limpo, funcao so' para pessoa", () => {
+  assert.deepEqual(lerCadastro({ tipo: "PESSOA", nome: "  Fulano   de  Tal ", funcao: " Topógrafo " }), { ok: true, tipo: "PESSOA", nome: "Fulano de Tal", funcao: "Topógrafo" });
+  assert.deepEqual(lerCadastro({ tipo: "CLIENTE", nome: "Cliente X", funcao: "ignorada" }), { ok: true, tipo: "CLIENTE", nome: "Cliente X", funcao: null });
+  assert.equal(lerCadastro({ tipo: "PESSOA", nome: "A" }).ok, false);
+  assert.equal(lerCadastro({ tipo: "MATERIAL", nome: "Estaca" }).ok, false);
+  assert.equal(lerCadastro(null).ok, false);
+});
+
+test("cadastro: agrupa por tipo em ordem alfabetica e a lista mantem o valor que saiu do cadastro", () => {
+  const g = agruparCadastros([
+    { id: "1", tipo: "OBRA", nome: "Obra B", funcao: null },
+    { id: "2", tipo: "OBRA", nome: "Obra A", funcao: null },
+    { id: "3", tipo: "PESSOA", nome: "Ana", funcao: "Auxiliar" },
+    { id: "4", tipo: "OUTRO", nome: "ignorado", funcao: null },
+  ]);
+  assert.deepEqual(g.OBRA.map((o) => o.nome), ["Obra A", "Obra B"]);
+  assert.equal(g.PESSOA[0].funcao, "Auxiliar");
+  assert.equal(g.CLIENTE.length, 0);
+  assert.deepEqual(opcoesComAtual(g.OBRA, "Obra A").map((o) => o.foraDoCadastro), [false, false]);
+  assert.deepEqual(opcoesComAtual(g.OBRA, "Obra antiga")[0], { nome: "Obra antiga", foraDoCadastro: true });
+  assert.equal(opcoesComAtual(g.OBRA, "").length, 2);
 });
