@@ -74,6 +74,8 @@ const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: 
   { href: "/p0", module: "financeiro", label: "P0 dos Contratos", icon: IconFolders, modulos: ["p0"] },
   { href: "/contestacoes", module: "financeiro", label: "Contestações", icon: IconCheckCircle, modulos: ["contestacoes_custo", "custos", "contratos"] },
   { href: "/resultado-operacional", module: "financeiro", label: "Resultado Operacional", icon: IconBarChart, modulos: ["resultado_operacional"] },
+  // Rito de Gestao (19/12/2026): faturamento, resultado, custo ADM e lucro contra as metas do ano; restrito (ADMIN e quem for liberado)
+  { href: "/rito-de-gestao", module: "financeiro", label: "Rito de Gestão", icon: IconBarChart, modulos: ["rito_gestao"] },
   // modulo proprio "Comercial" (17/12/2026): propostas e documentos externos dos contratos; restrito (ADMIN e quem for liberado)
   { href: "/comercial", module: "comercial", label: "Comercial", icon: IconBarChart, modulos: ["comercial"] },
   { href: "/usuarios", module: "comum", label: "Usuários", icon: IconShieldUser, modulos: ["usuarios"] },
