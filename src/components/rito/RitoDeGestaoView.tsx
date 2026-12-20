@@ -188,11 +188,9 @@ export default function RitoDeGestaoView() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-gray-900">Rito de Gestão</h1>
           <p className="mt-1 max-w-3xl text-[14px] leading-relaxed text-gray-500">Faturamento, resultado operacional, custo ADM e lucro contra as metas do ano, por área e por contrato. Os números são os mesmos do Resultado Operacional: o que se digita aqui são só as metas.</p>
+          {atualizacao && <p className="mt-1.5 text-xs text-gray-500">Atualização: {atualizacao}</p>}
         </div>
-        <div className="flex items-center gap-3 text-xs text-gray-500">
-          {atualizacao && <span className="max-w-md text-right">{atualizacao}</span>}
-          <BotaoExcel arquivo={`rito-de-gestao-${ano}`} gerar={exportarTudo} desabilitado={metasCarga.estado !== "ok" || !temAlgumDado} />
-        </div>
+        <BotaoExcel arquivo={`rito-de-gestao-${ano}`} gerar={exportarTudo} desabilitado={metasCarga.estado !== "ok" || !temAlgumDado} />
       </header>
 
       <section aria-label="Filtros do Rito de Gestão" className="rounded-2xl border border-gray-100 bg-white p-4 shadow-soft">

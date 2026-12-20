@@ -172,14 +172,14 @@ export default function MetasEditor({ ano, metas, podeEditar, onSalvou }: { ano:
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-gray-200 bg-gray-50 font-semibold text-gray-900">
-                <td className="px-2.5 py-2 text-left">Total do ano</td>
+                <td className="whitespace-nowrap px-2.5 py-2 text-left">Total do ano</td>
                 <td className="border-l border-gray-100 px-2.5 py-2 text-right tabular-nums" title={moeda(somaDe("engFat"))}>{moedaCompacta(somaDe("engFat"))}</td>
                 <td className="px-2.5 py-2 text-right tabular-nums" title="Margem média ponderada pelo faturamento">{fatEng > 0 ? percentual(roEng / fatEng, 1) : "–"}</td>
                 <td className="border-l border-gray-100 px-2.5 py-2 text-right tabular-nums" title={moeda(somaDe("ambFat"))}>{moedaCompacta(somaDe("ambFat"))}</td>
                 <td className="px-2.5 py-2 text-right tabular-nums" title="Margem média ponderada pelo faturamento">{fatAmb > 0 ? percentual(roAmb / fatAmb, 1) : "–"}</td>
                 <td className="border-l border-gray-100 px-2.5 py-2 text-right tabular-nums" title={moeda(somaDe("adm"))}>{moedaCompacta(somaDe("adm"))}</td>
-                <td className="border-l border-gray-100 px-2.5 py-2 text-right tabular-nums" title={moeda(somar(derivadas.empresa.resultado))}>{moedaCompacta(somar(derivadas.empresa.resultado))}</td>
-                <td className="px-2.5 py-2 text-right tabular-nums" title={moeda(somar(derivadas.empresa.lucro))}>{moedaCompacta(somar(derivadas.empresa.lucro))}</td>
+                <td className="whitespace-nowrap border-l border-gray-100 px-2.5 py-2 text-right tabular-nums" title={moeda(somar(derivadas.empresa.resultado))}>{moedaCompacta(somar(derivadas.empresa.resultado))}</td>
+                <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums" title={moeda(somar(derivadas.empresa.lucro))}>{moedaCompacta(somar(derivadas.empresa.lucro))}</td>
               </tr>
             </tfoot>
           </table>

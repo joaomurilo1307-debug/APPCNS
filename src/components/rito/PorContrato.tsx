@@ -94,11 +94,11 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] border-separate border-spacing-0 text-[12.5px]">
+          <table className="w-full min-w-[1060px] border-separate border-spacing-0 text-[12.5px]">
             <thead>
               <tr className="text-[11.5px] uppercase tracking-wide text-gray-500">
-                <th className="sticky left-0 z-[1] min-w-[230px] border-b border-gray-200 bg-white px-2.5 py-2 text-left font-semibold">Contrato</th>
-                {meses.map((m, i) => <th key={m} className={`border-b border-gray-200 px-1.5 py-2 text-right font-semibold ${i === ate ? "bg-sky-50 text-sky-800" : ""}`}>{abrevDoMes(m)}{m === mesParcial ? "*" : ""}</th>)}
+                <th className="sticky left-0 z-[1] min-w-[200px] border-b border-gray-200 bg-white px-2.5 py-2 text-left font-semibold">Contrato</th>
+                {meses.map((m, i) => <th key={m} className={`border-b border-gray-200 px-1 py-2 text-right font-semibold ${i === ate ? "bg-sky-50 text-sky-800" : ""}`}>{abrevDoMes(m)}{m === mesParcial ? "*" : ""}</th>)}
                 <th className="border-b border-l border-gray-200 px-2.5 py-2 text-right font-semibold">Acumulado</th>
                 <th className="border-b border-gray-200 px-2.5 py-2 text-right font-semibold">Margem</th>
                 <th className="border-b border-gray-200 px-2.5 py-2 text-center font-semibold" title="Curva ABC">ABC</th>
@@ -112,7 +112,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
                 return (
                   <tr key={c.codccu} className="hover:bg-gray-50/70">
                     <td className="sticky left-0 z-[1] border-b border-gray-50 bg-white px-2.5 py-1.5 text-left">
-                      <span className="block max-w-[230px] truncate font-medium text-gray-800" title={c.nome}>{c.nome}</span>
+                      <span className="block max-w-[200px] truncate font-medium text-gray-800" title={c.nome}>{c.nome}</span>
                       <span className="block text-[11.5px] text-gray-400">{`CCU ${c.codccu}`}{c.cliente ? ` · ${c.cliente}` : ""}{" · "}<span className={a ? "" : "font-medium text-amber-700"}>{a ? ROTULO_AREA_RITO[a] : "sem área"}</span></span>
                     </td>
                     {meses.map((m, i) => {
@@ -121,7 +121,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
                       const sem = !temDado[i] || (modo === "margem" ? mg === null : v === 0 && c.base[i] === 0);
                       const estilo = sem ? {} : modo === "margem" ? corDoResultado(mg ?? 0, 0.4) : corDoResultado(v, maxAbs);
                       return (
-                        <td key={m} style={estilo} title={temDado[i] ? `${moeda(v)}${mg === null ? "" : ` · margem ${percentual(mg, 1)}`}` : undefined} className={`border-b border-white px-1.5 py-1.5 text-right tabular-nums ${i > ate ? "opacity-60" : ""} ${m === mesParcial ? "italic" : ""}`}>
+                        <td key={m} style={estilo} title={temDado[i] ? `${moeda(v)}${mg === null ? "" : ` · margem ${percentual(mg, 1)}`}` : undefined} className={`border-b border-white px-1 py-1.5 text-right tabular-nums ${i > ate ? "opacity-60" : ""} ${m === mesParcial ? "italic" : ""}`}>
                           {sem ? <span className="text-gray-300">–</span> : modo === "margem" ? percentual(mg ?? 0, 0) : compacto(v)}
                         </td>
                       );
