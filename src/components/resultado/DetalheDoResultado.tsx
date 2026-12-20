@@ -18,7 +18,7 @@ function FichaItem({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }
   return <div className="min-w-0"><dt className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{rotulo}</dt><dd className="mt-0.5 break-words text-[14px] text-gray-800">{valor || <span className="text-gray-300">não informado</span>}</dd></div>;
 }
 
-export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesParcial, hoje, composicao }: { linha: LinhaDoResultado; meses: string[]; de: string; ate: string; opcoes: Opcoes; mesParcial: string; hoje: string; composicao?: React.ReactNode }) {
+export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesParcial, hoje, composicao, rotuloDosCustos = "Senior, pago no período" }: { linha: LinhaDoResultado; meses: string[]; de: string; ate: string; opcoes: Opcoes; mesParcial: string; hoje: string; composicao?: React.ReactNode; rotuloDosCustos?: string }) {
   const idx = useMemo(() => indicesDoPeriodo(meses, de, ate), [meses, de, ate]);
   const todos = useMemo(() => meses.map((_, i) => i), [meses]);
   const { meses: mensal, acumulado } = useMemo(() => curvaDoResultado(linha, meses.length, opcoes), [linha, meses.length, opcoes]);
@@ -87,7 +87,7 @@ export default function DetalheDoResultado({ linha, meses, de, ate, opcoes, mesP
         <Kpi rotulo="Resultado no período" valor={<span className={r.resultado < 0 ? "text-red-600" : ""}>{moedaCompacta(r.resultado)}</span>} detalhe={r.margem === null ? "sem receita no período" : `margem ${percentual(r.margem, 1)}`} destaque />
         <Kpi rotulo="Receita bruta" valor={moedaCompacta(r.receita)} detalhe={`líquida ${moedaCompacta(r.receitaLiquida)}`} />
         <Kpi rotulo="Retenções" valor={moedaCompacta(r.retencoes)} detalhe={r.receita ? `${percentual(r.retencoes / r.receita, 1)} da receita bruta` : "–"} />
-        <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe="Senior, pago no período" />
+        <Kpi rotulo="Custos" valor={moedaCompacta(r.custo)} detalhe={rotuloDosCustos} />
         <Kpi rotulo="Custo de pessoal" valor={comPessoal ? moedaCompacta(r.pessoal) : "–"} detalhe={comPessoal ? `folha CLT, encargos, provisões e PJ da sede${textoRateioAdm}` : linha.pessoal ? "desligado nas opções" : "acesso restrito"} />
       </div>
 

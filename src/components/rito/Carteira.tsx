@@ -12,7 +12,7 @@ import { dataHoraCurta, mesCurto, moeda, moedaCompacta, percentual } from "@/lib
 import { abaDeLinhas, type AbaExcel } from "@/lib/exportarExcel";
 import { mesesDoAno, resumirNumero, somar } from "@/lib/rito/calculos";
 import { coberturaEmMeses, mediaUltimosMeses, medidoPorMes, resumirCarteira, type ContratoMedicao } from "@/lib/rito/carteira";
-import GraficoMes, { type PontoMes } from "./GraficoMes";
+import { GraficoSerie, SERIE } from "./graficos";
 import { Aviso, abrevDoMes, compacto } from "./ui";
 
 type RespostaMedicao = { mesAtual: string; contratos: ContratoMedicao[]; atualizacao?: { ultimaOk?: { finalizadoEm?: string | null } | null } | null };
@@ -20,7 +20,11 @@ type Carga = { estado: "carregando" } | { estado: "erro"; mensagem: string } | {
 
 const nomeDe = (c: ContratoMedicao): string => c.ccuNome ?? `Contrato ${c.numCtr}`;
 
-export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mesRef: number; mesParcial: string }) {
+export default function Carteira({ ano, mesRef, mesParcial, onAbrir, podeAbrir }: {
+  ano: number; mesRef: number; mesParcial: string;
+  /** Abre a gaveta do contrato (ficha e resultado mes a mes) pelo CCU; so' nos contratos que `podeAbrir` aceita (os que tem linha de resultado). */
+  onAbrir?: (ccu: string) => void; podeAbrir?: (ccu: string | null) => boolean;
+}) {
   const [carga, setCarga] = useState<Carga>({ estado: "carregando" });
   const [busca, setBusca] = useState("");
 
@@ -56,7 +60,7 @@ export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mes
   const maxMes = Math.max(1, ...linhas.flatMap((l) => l.v.map((x) => Math.abs(x))));
   const filtro = busca.trim().toLowerCase();
   const visiveis = linhas.filter(({ c }) => !filtro || nomeDe(c).toLowerCase().includes(filtro) || c.numCtr.toLowerCase().includes(filtro) || (c.codccu ?? "").includes(filtro));
-  const pontos: PontoMes[] = meses.map((mes, i) => ({ mes, valor: temDado[i] ? porMes[i] : null, anterior: null }));
+  const medicaoPorMes: (number | null)[] = meses.map((_, i) => (temDado[i] ? porMes[i] : null));
 
   if (carga.estado === "carregando") {
     return (
@@ -93,8 +97,21 @@ export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mes
         <Kpi rotulo={`Medido em ${ano}`} valor={moedaCompacta(noAno)} detalhe={numeros.media === null ? "sem medição no ano" : `${moedaCompacta(numeros.media)} por mês, em média`} />
       </section>
 
-      <Cartao titulo="Medição mês a mês" subtitulo={`Valor medido em cada mês de ${ano}, somando todos os contratos. A linha tracejada é a média mensal do ano até ${abrevDoMes(meses[ate])}`}>
-        <GraficoMes pontos={pontos} cor={COR.receita} media={numeros.media} parcial={mesParcial} rotulo="Medição" />
+      <Cartao titulo="Carteira contratada" subtitulo="Quanto do valor contratado já foi medido e quanto ainda falta medir (Receita e Medição, pedidos de venda do Senior)">
+        <div className="flex h-4 w-full overflow-hidden rounded-full bg-gray-100" role="img" aria-label={resumo.pctMedido === null ? "Sem valor contratado" : `${percentual(resumo.pctMedido, 0)} do contratado já foi medido`}>
+          <span className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, (resumo.pctMedido ?? 0) * 100))}%`, background: SERIE.medicao }} />
+        </div>
+        <p className="mt-2 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[13px] text-gray-600">
+          <span><b className="font-semibold text-gray-900">{moedaCompacta(resumo.medido)}</b> medidos{resumo.pctMedido === null ? "" : ` (${percentual(resumo.pctMedido, 0)} do contratado)`}</span>
+          <span><b className="font-semibold text-gray-900">{moedaCompacta(resumo.saldo)}</b> a medir de {moedaCompacta(resumo.contratado)} contratados</span>
+        </p>
+      </Cartao>
+
+      <Cartao titulo="Medição mês a mês" subtitulo={`Valor medido em cada mês de ${ano}, somando todos os contratos. A linha tracejada é a média mensal do ano até ${abrevDoMes(meses[ate])}. Passe o mouse para ver cada mês`}>
+        <GraficoSerie
+          meses={meses} series={[{ id: "medicao", rotulo: "Medição", cor: SERIE.medicao, valores: medicaoPorMes, area: true }]} mesRef={ate} parcial={mesParcial}
+          referencia={numeros.media !== null ? { rotulo: "Média mensal", valor: numeros.media } : null} rotulo="Medição mês a mês"
+        />
       </Cartao>
 
       <Cartao
@@ -108,16 +125,16 @@ export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mes
         }
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1060px] border-separate border-spacing-0 text-[12.5px]">
+          <table className="w-full min-w-[1040px] border-separate border-spacing-0 whitespace-nowrap text-[12px]">
             <thead>
               <tr className="text-[11.5px] uppercase tracking-wide text-gray-500">
-                <th className="sticky left-0 z-[1] min-w-[190px] border-b border-gray-200 bg-white px-2.5 py-2 text-left font-semibold">Contrato</th>
+                <th className="sticky left-0 z-[1] min-w-[150px] border-b border-gray-200 bg-white px-2.5 py-2 text-left font-semibold">Contrato</th>
                 {meses.map((m, i) => <th key={m} className={`border-b border-gray-200 px-1 py-2 text-right font-semibold ${i === ate ? "bg-sky-50 text-sky-800" : ""}`}>{abrevDoMes(m)}{m === mesParcial ? "*" : ""}</th>)}
-                <th className="border-b border-l border-gray-200 px-2 py-2 text-right font-semibold">No ano</th>
-                <th className="border-b border-gray-200 px-2 py-2 text-right font-semibold">Contratado</th>
-                <th className="border-b border-gray-200 px-2 py-2 text-right font-semibold">Medido</th>
-                <th className="border-b border-gray-200 px-2 py-2 text-right font-semibold">Saldo</th>
-                <th className="border-b border-gray-200 px-2 py-2 text-left font-semibold">% medido</th>
+                <th className="border-b border-l border-gray-200 px-1.5 py-2 text-right font-semibold">No ano</th>
+                <th className="border-b border-gray-200 px-1.5 py-2 text-right font-semibold">Contratado</th>
+                <th className="border-b border-gray-200 px-1.5 py-2 text-right font-semibold">Medido</th>
+                <th className="border-b border-gray-200 px-1.5 py-2 text-right font-semibold">Saldo</th>
+                <th className="border-b border-gray-200 px-1.5 py-2 text-left font-semibold">% medido</th>
               </tr>
             </thead>
             <tbody>
@@ -126,21 +143,23 @@ export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mes
                 return (
                   <tr key={c.numCtr} className="hover:bg-gray-50/70">
                     <td className="sticky left-0 z-[1] border-b border-gray-50 bg-white px-2.5 py-1.5 text-left">
-                      <span className="block max-w-[190px] truncate font-medium text-gray-800" title={nomeDe(c)}>{nomeDe(c)}</span>
-                      <span className="block text-[11.5px] text-gray-400">{`Contrato ${c.numCtr}`}{c.codccu ? ` · CCU ${c.codccu}` : ""}{c.maisDeUmCcu ? " · vários CCU" : ""}</span>
+                      {onAbrir && c.codccu && podeAbrir?.(c.codccu)
+                        ? <button type="button" onClick={() => onAbrir(c.codccu!)} title={`${nomeDe(c)} · abrir o contrato`} className="block max-w-[150px] truncate text-left font-medium text-gray-800 hover:text-brand">{nomeDe(c)}</button>
+                        : <span className="block max-w-[150px] truncate font-medium text-gray-800" title={nomeDe(c)}>{nomeDe(c)}</span>}
+                      <span className="block max-w-[150px] truncate text-[11.5px] text-gray-400">{`Contrato ${c.numCtr}`}{c.codccu ? ` · CCU ${c.codccu}` : ""}{c.maisDeUmCcu ? " · vários CCU" : ""}</span>
                     </td>
                     {v.map((x, i) => (
                       <td key={meses[i]} style={temDado[i] && x !== 0 ? corDoResultado(x, maxMes) : {}} title={temDado[i] ? moeda(x) : undefined} className={`border-b border-white px-1 py-1.5 text-right tabular-nums ${meses[i] === mesParcial ? "italic" : ""}`}>
                         {temDado[i] && x !== 0 ? compacto(x) : <span className="text-gray-300">–</span>}
                       </td>
                     ))}
-                    <td className="border-b border-l border-gray-100 px-2 py-1.5 text-right font-medium tabular-nums text-gray-900" title={moeda(somar(v))}>{compacto(somar(v))}</td>
-                    <td className="border-b border-gray-50 px-2 py-1.5 text-right tabular-nums text-gray-700" title={moeda(c.valorContratado)}>{compacto(c.valorContratado)}</td>
-                    <td className="border-b border-gray-50 px-2 py-1.5 text-right tabular-nums text-gray-700" title={moeda(c.valorMedido)}>{compacto(c.valorMedido)}</td>
-                    <td className={`border-b border-gray-50 px-2 py-1.5 text-right font-medium tabular-nums ${c.saldo < 0 ? "text-red-600" : "text-gray-900"}`} title={moeda(c.saldo)}>{compacto(c.saldo)}</td>
-                    <td className="border-b border-gray-50 px-2 py-1.5">
+                    <td className="border-b border-l border-gray-100 px-1.5 py-1.5 text-right font-medium tabular-nums text-gray-900" title={moeda(somar(v))}>{compacto(somar(v))}</td>
+                    <td className="border-b border-gray-50 px-1.5 py-1.5 text-right tabular-nums text-gray-700" title={moeda(c.valorContratado)}>{compacto(c.valorContratado)}</td>
+                    <td className="border-b border-gray-50 px-1.5 py-1.5 text-right tabular-nums text-gray-700" title={moeda(c.valorMedido)}>{compacto(c.valorMedido)}</td>
+                    <td className={`border-b border-gray-50 px-1.5 py-1.5 text-right font-medium tabular-nums ${c.saldo < 0 ? "text-red-600" : "text-gray-900"}`} title={moeda(c.saldo)}>{compacto(c.saldo)}</td>
+                    <td className="border-b border-gray-50 px-1.5 py-1.5">
                       <span className="flex items-center gap-2">
-                        <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-gray-100" aria-hidden><span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, (pct ?? 0) * 100))}%`, background: pct !== null && pct > 1 ? COR.retencao : COR.receita }} /></span>
+                        <span className="h-2 w-8 shrink-0 overflow-hidden rounded-full bg-gray-100" aria-hidden><span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, (pct ?? 0) * 100))}%`, background: pct !== null && pct > 1 ? COR.retencao : COR.receita }} /></span>
                         <span className={`tabular-nums ${pct !== null && pct > 1 ? "font-medium text-amber-700" : "text-gray-600"}`}>{pct === null ? "–" : percentual(pct, 0)}</span>
                       </span>
                     </td>
@@ -153,11 +172,11 @@ export default function Carteira({ ano, mesRef, mesParcial }: { ano: number; mes
               <tr className="bg-gray-50 font-semibold text-gray-900">
                 <td className="sticky left-0 z-[1] border-t-2 border-gray-200 bg-gray-50 px-2.5 py-2 text-left">Total ({resumo.contratos})</td>
                 {porMes.map((x, i) => <td key={meses[i]} title={temDado[i] ? moeda(x) : undefined} className={`border-t-2 border-gray-200 px-1 py-2 text-right tabular-nums ${i === ate ? "bg-sky-50" : ""}`}>{temDado[i] ? compacto(x) : <span className="text-gray-300">–</span>}</td>)}
-                <td className="border-l border-t-2 border-gray-200 px-2 py-2 text-right tabular-nums" title={moeda(noAno)}>{compacto(noAno)}</td>
-                <td className="border-t-2 border-gray-200 px-2 py-2 text-right tabular-nums" title={moeda(resumo.contratado)}>{compacto(resumo.contratado)}</td>
-                <td className="border-t-2 border-gray-200 px-2 py-2 text-right tabular-nums" title={moeda(resumo.medido)}>{compacto(resumo.medido)}</td>
-                <td className="border-t-2 border-gray-200 px-2 py-2 text-right tabular-nums" title={moeda(resumo.saldo)}>{compacto(resumo.saldo)}</td>
-                <td className="border-t-2 border-gray-200 px-2 py-2 text-left tabular-nums">{resumo.pctMedido === null ? "–" : percentual(resumo.pctMedido, 0)}</td>
+                <td className="border-l border-t-2 border-gray-200 px-1.5 py-2 text-right tabular-nums" title={moeda(noAno)}>{compacto(noAno)}</td>
+                <td className="border-t-2 border-gray-200 px-1.5 py-2 text-right tabular-nums" title={moeda(resumo.contratado)}>{compacto(resumo.contratado)}</td>
+                <td className="border-t-2 border-gray-200 px-1.5 py-2 text-right tabular-nums" title={moeda(resumo.medido)}>{compacto(resumo.medido)}</td>
+                <td className="border-t-2 border-gray-200 px-1.5 py-2 text-right tabular-nums" title={moeda(resumo.saldo)}>{compacto(resumo.saldo)}</td>
+                <td className="border-t-2 border-gray-200 px-1.5 py-2 text-left tabular-nums">{resumo.pctMedido === null ? "–" : percentual(resumo.pctMedido, 0)}</td>
               </tr>
             </tfoot>
           </table>

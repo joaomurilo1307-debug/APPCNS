@@ -9,6 +9,7 @@ import { corDoResultado, COR } from "@/components/resultado/graficos";
 import { moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
 import { margemDe } from "@/lib/resultado/calculo";
 import { mesesDoAno, pareto, somar, ROTULO_AREA_RITO, type AreaDoRito, type ContratoDoRito, type ItemPareto } from "@/lib/rito/calculos";
+import { CurvaABC, type PontoDaCurva } from "./graficos";
 import { Segmentado, abrevDoMes, compacto } from "./ui";
 
 type Modo = "valor" | "margem";
@@ -19,8 +20,14 @@ function areaDe(c: ContratoDoRito): AreaDoRito | null {
   return c.area === "ENGENHARIA" || c.area === "AMBIENTAL" ? c.area : null;
 }
 
-export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, temDado }: {
-  ano: number; mesRef: number; mesParcial: string; area: "todas" | AreaDoRito; contratos: ContratoDoRito[]; temDado: boolean[];
+/** O nome do contrato abre a gaveta dele (ficha e resultado mes a mes) quando a tela recebe `onAbrir`; sem ela e' so' texto. */
+function NomeDoContrato({ c, onAbrir, className }: { c: ContratoDoRito; onAbrir?: (codccu: string) => void; className: string }) {
+  if (!onAbrir) return <span className={className} title={c.nome}>{c.nome}</span>;
+  return <button type="button" onClick={() => onAbrir(c.codccu)} title={`${c.nome} · abrir o contrato`} className={`${className} text-left hover:text-brand`}>{c.nome}</button>;
+}
+
+export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, temDado, onAbrir }: {
+  ano: number; mesRef: number; mesParcial: string; area: "todas" | AreaDoRito; contratos: ContratoDoRito[]; temDado: boolean[]; onAbrir?: (codccu: string) => void;
 }) {
   const [modo, setModo] = useState<Modo>("valor");
   const [busca, setBusca] = useState("");
@@ -30,6 +37,11 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
 
   const ordenados = useMemo(() => [...contratos].sort((a, b) => b.acumulado - a.acumulado), [contratos]);
   const abc = useMemo(() => new Map<string, ItemPareto>(pareto(ordenados.map((c) => ({ chave: c.codccu, valor: c.acumulado }))).map((p): [string, ItemPareto] => [p.chave, p])), [ordenados]);
+
+  const curva = useMemo<PontoDaCurva[]>(() => ordenados.map((c) => {
+    const p = abc.get(c.codccu);
+    return { chave: c.codccu, rotulo: c.nome, valor: c.acumulado, participacao: p?.participacao ?? 0, acumulada: p?.acumulada ?? 1, faixa: p?.faixa ?? "C" };
+  }), [ordenados, abc]);
 
   const total = somar(ordenados.map((c) => c.acumulado));
   const baseTotal = somar(ordenados.map((c) => c.baseAcumulada));
@@ -58,13 +70,20 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
         <Kpi rotulo="Em prejuízo" valor={`${negativos.length} ${negativos.length === 1 ? "contrato" : "contratos"}`} detalhe={negativos.length ? `somam ${moedaCompacta(somaNegativos)} no acumulado` : "nenhum contrato abaixo de zero"} />
       </section>
 
-      <Cartao titulo="Curva ABC dos contratos" subtitulo={`Resultado acumulado de janeiro até ${abrevDoMes(meses[ate])}, do maior para o menor. A faixa A concentra até 80% do resultado positivo`}>
+      <div className="grid grid-cols-1 gap-5 min-[1160px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <Cartao titulo="Curva ABC dos contratos" subtitulo="Quanto do resultado positivo os contratos somam, do maior para o menor. A faixa A concentra até 80%. Passe o mouse para ver cada contrato">
+        <CurvaABC itens={curva} />
+      </Cartao>
+      <Cartao titulo="Maiores resultados" subtitulo={`Resultado acumulado de janeiro até ${abrevDoMes(meses[ate])}, do maior para o menor`}>
         <ul className="space-y-1.5" aria-label="Contratos por resultado acumulado">
           {topo.map((c, i) => {
             const p = abc.get(c.codccu);
             return (
               <li key={c.codccu} className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,2fr)_auto] items-center gap-3 text-[13px] max-[640px]:grid-cols-[minmax(0,1fr)_auto]">
-                <span className="truncate text-gray-800" title={`${c.nome} · CCU ${c.codccu}`}><span className="mr-1.5 tabular-nums text-gray-400">{i + 1}.</span>{c.nome}</span>
+                <span className="flex min-w-0 items-baseline gap-1.5 text-gray-800" title={`${c.nome} · CCU ${c.codccu}`}>
+                  <span className="shrink-0 tabular-nums text-gray-400">{i + 1}.</span>
+                  {onAbrir ? <button type="button" onClick={() => onAbrir(c.codccu)} className="min-w-0 truncate text-left hover:text-brand hover:underline">{c.nome}</button> : <span className="min-w-0 truncate">{c.nome}</span>}
+                </span>
                 <span className="h-3 rounded-full bg-gray-100 max-[640px]:hidden" aria-hidden>
                   <span className="block h-full rounded-full" style={{ width: `${Math.max(1.5, (Math.abs(c.acumulado) / maxBarra) * 100)}%`, background: c.acumulado < 0 ? COR.negativo : COR.receita }} />
                 </span>
@@ -79,6 +98,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
         </ul>
         {ordenados.length > 10 && <button type="button" className="mt-3 text-[13px] font-semibold text-brand underline" onClick={() => setVerTodos((v) => !v)}>{verTodos ? "Mostrar só os 10 maiores" : `Ver os ${ordenados.length} contratos`}</button>}
       </Cartao>
+      </div>
 
       <Cartao
         titulo="Mês a mês por contrato"
@@ -108,7 +128,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
                 return (
                   <tr key={c.codccu} className="hover:bg-gray-50/70">
                     <td className="sticky left-0 z-[1] border-b border-gray-50 bg-white px-2.5 py-1.5 text-left">
-                      <span className="block max-w-[200px] truncate font-medium text-gray-800" title={c.nome}>{c.nome}</span>
+                      <NomeDoContrato c={c} onAbrir={onAbrir} className="block max-w-[200px] truncate font-medium text-gray-800" />
                       <span className="block text-[11.5px] text-gray-400">{`CCU ${c.codccu}`}{c.cliente ? ` · ${c.cliente}` : ""}{" · "}<span className={a ? "" : "font-medium text-amber-700"}>{a ? ROTULO_AREA_RITO[a] : "sem área"}</span></span>
                     </td>
                     {meses.map((m, i) => {

@@ -19,16 +19,18 @@ export function compacto(v: number): string {
 }
 
 /** Botoes lado a lado, um por opcao (como o filtro de Rateio ADM): a escolha vale ate trocar. */
-export function Segmentado<T extends string>({ rotulo, valor, opcoes, onMudar }: {
+export function Segmentado<T extends string>({ rotulo, valor, opcoes, onMudar, umaLinha = false }: {
   rotulo?: string; valor: T; opcoes: ReadonlyArray<{ id: T; rotulo: string; ajuda?: string; desabilitado?: boolean }>; onMudar: (v: T) => void;
+  /** Tudo numa linha so', com rolagem para o lado quando nao couber (a barra de abas no celular), em vez de quebrar em duas linhas. */
+  umaLinha?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {rotulo && <span className="mr-1 text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">{rotulo}</span>}
-      <div className="inline-flex flex-wrap rounded-full border border-gray-200 bg-white p-0.5" role="group" aria-label={rotulo}>
+      <div className={`inline-flex rounded-full border border-gray-200 bg-white p-0.5 ${umaLinha ? "max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "flex-wrap"}`} role="group" aria-label={rotulo}>
         {opcoes.map((o) => (
           <button key={o.id} type="button" disabled={o.desabilitado} title={o.ajuda} aria-pressed={valor === o.id} onClick={() => onMudar(o.id)}
-            className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition disabled:opacity-40 ${valor === o.id ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:bg-gray-50"}`}>
+            className={`rounded-full py-1.5 text-[13px] font-medium transition disabled:opacity-40 ${umaLinha ? "shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" : "px-3.5"} ${valor === o.id ? "bg-brand text-white shadow-sm" : "text-gray-600 hover:bg-gray-50"}`}>
             {o.rotulo}
           </button>
         ))}

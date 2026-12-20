@@ -5,22 +5,35 @@
 
 import { Cartao } from "@/components/custos/ui";
 import { mesLongo, moeda, percentual } from "@/lib/custos/formato";
-import { COR } from "@/components/resultado/graficos";
 import { mesesDoAno, resumirNumero, somar, variacaoPct, type NucleoAdm, type RealizadoDoAno } from "@/lib/rito/calculos";
-import CartaoNumero from "./CartaoNumero";
-import GraficoMes, { type PontoMes } from "./GraficoMes";
+import { COR_DEMAIS, ColunasEmpilhadas, GraficoSerie, PALETA_NUCLEOS, SERIE, type SerieEmpilhada } from "./graficos";
+import IndicadorCartao from "./IndicadorCartao";
 import { VariacaoAno, abrevDoMes, compacto } from "./ui";
 
 const ROTULO_DE_AREA: Record<string, string> = { ENGENHARIA: "ADM de Engenharia", AMBIENTAL: "ADM de Ambiental" };
 
-export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, nucleos }: {
+export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, nucleos, regime, notaRateio }: {
   ano: number; mesRef: number; mesParcial: string; real: RealizadoDoAno; realAnt: RealizadoDoAno; nucleos: NucleoAdm[];
+  /** "custos por data de pagamento" ou "custos por competência". */
+  regime: string;
+  /** Aviso curto quando o pessoal dos nucleos ADM esta dividido entre os contratos (o que aparece aqui e' o que sobrou nos nucleos). */
+  notaRateio?: string;
 }) {
   const meses = mesesDoAno(ano);
   const ate = Math.min(Math.max(mesRef, 0), 11);
   const mesChave = meses[ate];
   const resumo = resumirNumero(real.empresa.custoAdm, real.temDado, ate);
-  const pontos: PontoMes[] = meses.map((mes, i) => ({ mes, valor: real.temDado[i] ? real.empresa.custoAdm[i] : null, anterior: realAnt.temDado[i] ? realAnt.empresa.custoAdm[i] : null }));
+  const mensalAdm: (number | null)[] = meses.map((_, i) => (real.temDado[i] ? real.empresa.custoAdm[i] : null));
+  const anteriorAdm = realAnt.temDado.some(Boolean) ? { rotulo: `Custo ADM em ${ano - 1}`, valores: meses.map((_, i): number | null => (realAnt.temDado[i] ? realAnt.empresa.custoAdm[i] : null)) } : null;
+  // o mes em andamento fica fora da curva pequena do cartao (incompleto, parece uma queda) a menos que seja o mes de referencia
+  const miniatura = mensalAdm.map((v, i) => (meses[i] === mesParcial && i !== ate ? null : v));
+  // os cinco maiores nucleos do ano aparecem separados; o resto soma em "Demais nucleos"
+  const principais = nucleos.slice(0, 5);
+  const demais = nucleos.slice(5);
+  const seriesNucleos: SerieEmpilhada[] = [
+    ...principais.map((n, k) => ({ id: n.codccu, rotulo: n.nome, cor: PALETA_NUCLEOS[k], valores: n.total })),
+    ...(demais.length ? [{ id: "demais", rotulo: `Demais núcleos (${demais.length})`, cor: COR_DEMAIS, valores: meses.map((_, i) => somar(demais.map((n) => n.total[i]))) }] : []),
+  ];
   const totalCustos = somar(nucleos.map((n) => n.custo[ate]));
   const totalPessoal = somar(nucleos.map((n) => n.pessoal[ate]));
   const totalMes = somar(nucleos.map((n) => n.ultimoMes));
@@ -32,11 +45,18 @@ export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, n
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[360px_minmax(0,1fr)]">
-        <CartaoNumero titulo="Custo ADM" resumo={resumo} sentido="menor" mes={mesChave} anteriorAno={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} />
-        <Cartao titulo="Custo ADM mês a mês" subtitulo="Barras = custo do mês. A linha tracejada é a média mensal do ano até o mês de referência: abaixo dela é melhor">
-          <GraficoMes pontos={pontos} cor={COR.custo} media={resumo.media} parcial={mesParcial} rotulo="Custo ADM" />
+        <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={resumo} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura} nota={notaRateio} />
+        <Cartao titulo="Custo ADM mês a mês" subtitulo={`Custos e pessoal dos centros administrativos, ${regime}. A linha tracejada é a média mensal até o mês de referência: abaixo dela é melhor`}>
+          <GraficoSerie
+            meses={meses} series={[{ id: "adm", rotulo: "Custo ADM", cor: SERIE.adm, valores: mensalAdm, area: true }]} mesRef={ate} parcial={mesParcial}
+            referencia={resumo.media !== null ? { rotulo: "Média mensal", valor: resumo.media } : null} anterior={anteriorAdm} rotulo="Custo ADM"
+          />
         </Cartao>
       </div>
+
+      <Cartao titulo="De onde vem o custo, mês a mês" subtitulo="Cada coluna é o custo ADM do mês dividido por núcleo; os cinco maiores núcleos do ano aparecem separados">
+        <ColunasEmpilhadas meses={meses} series={seriesNucleos} temDado={real.temDado} mesRef={ate} parcial={mesParcial} rotulo="Custo ADM por núcleo" />
+      </Cartao>
 
       <Cartao
         titulo={`Composição no mês de ${mesLongo(mesChave)}`}

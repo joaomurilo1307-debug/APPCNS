@@ -31,10 +31,14 @@ type Props = {
   ccu?: string | null;
   /** Quem tem o acesso ao custo de pessoal ve os links das telas de conferencia do rateio. */
   pessoalLiberado: boolean;
+  /** Forma de ver que abre a tela: "comparar" (padrao, das telas do Resultado Operacional) ou "mensal" (como a DRE da Plataforma de Gestao, mes a mes, no Rito de Gestao). */
+  abaInicial?: "comparar" | "mensal";
+  /** Na forma mes a mes: colunas de mes mais estreitas e a coluna Total fixa na borda direita ao rolar para o lado (o Rito de Gestao mostra ate 12 meses). */
+  compacto?: boolean;
 };
 
-export default function ComposicaoDoResultado({ titulo = "De onde vem o resultado", linhas, contratos, meses, idx, tipo, opcoes, mesParcial, ccu, pessoalLiberado }: Props) {
-  const [aba, setAba] = useState<"comparar" | "mensal">("comparar");
+export default function ComposicaoDoResultado({ titulo = "De onde vem o resultado", linhas, contratos, meses, idx, tipo, opcoes, mesParcial, ccu, pessoalLiberado, abaInicial = "comparar", compacto = false }: Props) {
+  const [aba, setAba] = useState<"comparar" | "mensal">(abaInicial);
   const [modo, setModo] = useState<ModoComparacao | null>(null);
   const n = idx.length;
   // comparacoes que cabem no periodo escolhido: a primeira abre a tela (no periodo padrao, que nao tem "periodo anterior", sao os ultimos 3 meses contra os 3 antes)
@@ -51,6 +55,7 @@ export default function ComposicaoDoResultado({ titulo = "De onde vem o resultad
   const mensal = useMemo(() => (aba === "mensal" ? montarComposicao({ linhas, contratos, meses, tipo, opcoes, periodos: idx.map((i) => [i]) }) : null), [aba, linhas, contratos, meses, tipo, opcoes, idx]);
   const altas = useMemo(() => (cmp ? maioresAltas(comparar, 3, colAtual, colAnterior) : []), [cmp, comparar, colAtual, colAnterior]);
   if (n === 0) return null;
+  const nw = compacto ? "whitespace-nowrap" : "";
 
   const periodo = (indices: number[]) => (indices.length === 1 ? mesCurto(meses[indices[0]]) : `${mesCurto(meses[indices[0]])} a ${mesCurto(meses[indices[indices.length - 1]])}`);
   const margem = (resultado: number, base: number) => (Math.abs(base) < 0.005 ? null : resultado / base);
@@ -164,12 +169,12 @@ export default function ComposicaoDoResultado({ titulo = "De onde vem o resultad
         </div>
       ) : mensal && (
         <div className="overflow-x-auto rounded-xl border border-gray-100">
-          <table className="w-full text-[12.5px] tabular-nums" style={{ minWidth: 280 + n * 84 }}>
+          <table className="w-full text-[12.5px] tabular-nums" style={{ minWidth: compacto ? 240 + n * 70 : 280 + n * 84 }}>
             <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
               <tr>
                 <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left">Linha</th>
-                {idx.map((i) => <th key={meses[i]} className="px-2 py-2 text-right">{mesCurto(meses[i])}{meses[i] === mesParcial ? "*" : ""}</th>)}
-                <th className="border-l border-gray-200 px-3 py-2 text-right">Total</th>
+                {idx.map((i) => <th key={meses[i]} className={`px-2 py-2 text-right ${nw}`}>{mesCurto(meses[i])}{meses[i] === mesParcial ? "*" : ""}</th>)}
+                <th className={`border-l border-gray-200 px-3 py-2 text-right ${nw} ${compacto ? "md:sticky md:right-0 md:z-10 bg-gray-50" : ""}`}>Total</th>
               </tr>
             </thead>
             <tbody>
@@ -180,15 +185,15 @@ export default function ComposicaoDoResultado({ titulo = "De onde vem o resultad
                 return (
                   <tr key={l.id} className={estiloLinha(l)}>
                     <td className={`sticky left-0 z-10 max-w-[300px] px-3 py-1.5 ${fundo}`}>{rotuloDaLinha(l)}</td>
-                    {l.valores.map((v, k) => <td key={idx[k]} className="px-2 py-1.5 text-right" title={moeda(v)}>{curto(v)}</td>)}
-                    <td className="border-l border-gray-200 px-3 py-1.5 text-right" title={moeda(total)}>{moedaCompacta(total)}</td>
+                    {l.valores.map((v, k) => <td key={idx[k]} className={`px-2 py-1.5 text-right ${nw}`} title={moeda(v)}>{curto(v)}</td>)}
+                    <td className={`border-l border-gray-200 px-3 py-1.5 text-right ${nw} ${compacto ? `md:sticky md:right-0 md:z-10 ${fundo}` : ""}`} title={moeda(total)}>{moedaCompacta(total)}</td>
                   </tr>
                 );
               })}
               <tr className="border-t border-gray-100 text-gray-700">
                 <td className="sticky left-0 z-10 bg-white px-3 py-1.5">Margem</td>
-                {mensal.base.map((b, k) => { const m = margem(resultadoDe(mensal)[k] ?? 0, b); return <td key={idx[k]} className="px-2 py-1.5 text-right">{m === null ? "–" : percentual(m, 0)}</td>; })}
-                <td className="border-l border-gray-200 px-3 py-1.5 text-right">{margem(resultados[0] ?? 0, baseAtual) === null ? "–" : percentual(margem(resultados[0] ?? 0, baseAtual)!, 1)}</td>
+                {mensal.base.map((b, k) => { const m = margem(resultadoDe(mensal)[k] ?? 0, b); return <td key={idx[k]} className={`px-2 py-1.5 text-right ${nw}`}>{m === null ? "–" : percentual(m, 0)}</td>; })}
+                <td className={`border-l border-gray-200 px-3 py-1.5 text-right ${nw} ${compacto ? "md:sticky md:right-0 md:z-10 bg-white" : ""}`}>{margem(resultados[0] ?? 0, baseAtual) === null ? "–" : percentual(margem(resultados[0] ?? 0, baseAtual)!, 1)}</td>
               </tr>
             </tbody>
           </table>
