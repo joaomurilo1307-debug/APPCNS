@@ -51,11 +51,11 @@ export function Rosca({ fatias, centro, legenda }: { fatias: Fatia[]; centro: st
 
 export type SerieBarra = { chave: string; rotulo: string; cor: string };
 
-/** Barras empilhadas, uma por mes. `valores` tem um numero por serie. */
-export function BarrasMes({ meses, series, formatar, descricao }: { meses: { rotulo: string; valores: Record<string, number> }[]; series: SerieBarra[]; formatar: (v: number) => string; descricao: string }) {
+/** Barras empilhadas, uma por mes. `valores` tem um numero por serie. `margemEsq` (padrao 52) e' o espaco do eixo de valores: os de centenas de milhoes ("R$ 166,55 mi") pedem mais. */
+export function BarrasMes({ meses, series, formatar, descricao, margemEsq = 52 }: { meses: { rotulo: string; valores: Record<string, number> }[]; series: SerieBarra[]; formatar: (v: number) => string; descricao: string; margemEsq?: number }) {
   const largura = 640;
   const altura = 200;
-  const esq = 52;
+  const esq = margemEsq;
   const dir = 8;
   const topo = 10;
   const base = altura - 22;

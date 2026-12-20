@@ -21,6 +21,9 @@ const SERIES: SerieBarra[] = [
   { chave: "naoGanho", rotulo: "Demais propostas apresentadas", cor: "#b8c0cc" },
 ];
 
+// O eixo do BarrasMes reserva 52 unidades para os valores; os de centenas de milhoes ("R$ 166,55 mi") pedem mais, senao saem cortados.
+const MARGEM_EIXO = 72;
+
 export default function ComercialRito() {
   const router = useRouter();
   const [carga, setCarga] = useState<Carga>({ estado: "carregando" });
@@ -58,6 +61,7 @@ export default function ComercialRito() {
             series={SERIES}
             formatar={moedaCompacta}
             descricao="Valor apresentado por ano, dividido entre o que foi ganho e as demais propostas"
+            margemEsq={MARGEM_EIXO}
           />
           <div className="mt-2"><Legenda itens={SERIES.map((s) => ({ rotulo: s.rotulo, cor: s.cor }))} /></div>
           <div className="mt-4 overflow-x-auto">
