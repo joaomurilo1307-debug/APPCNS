@@ -1,25 +1,26 @@
 "use client";
 
-// Rito de Gestao, aba "Custo ADM": quanto a estrutura administrativa custou contra o teto da meta, de onde vem (por nucleo) e como o mes de referencia se compara com a media dos meses anteriores.
+// Rito de Gestao, aba "Custo ADM": quanto a estrutura administrativa custou mes a mes (contra a media do ano), de onde vem (por nucleo) e como o mes de referencia se compara com a media dos meses anteriores.
 // Custo ADM = custos + pessoal dos centros administrativos (estrutura da empresa e ADM de area). Aqui ele nao e' dividido entre os contratos: o resultado dos contratos fica separado.
 
 import { Cartao } from "@/components/custos/ui";
 import { mesLongo, moeda, percentual } from "@/lib/custos/formato";
-import { mesesDoAno, resumirMeta, somar, variacaoPct, type MetasDerivadas, type NucleoAdm, type RealizadoDoAno } from "@/lib/rito/calculos";
-import CartaoMeta from "./CartaoMeta";
-import GraficoMeta, { type PontoMeta } from "./GraficoMeta";
+import { COR } from "@/components/resultado/graficos";
+import { mesesDoAno, resumirNumero, somar, variacaoPct, type NucleoAdm, type RealizadoDoAno } from "@/lib/rito/calculos";
+import CartaoNumero from "./CartaoNumero";
+import GraficoMes, { type PontoMes } from "./GraficoMes";
 import { VariacaoAno, abrevDoMes, compacto } from "./ui";
 
 const ROTULO_DE_AREA: Record<string, string> = { ENGENHARIA: "ADM de Engenharia", AMBIENTAL: "ADM de Ambiental" };
 
-export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, metas, nucleos }: {
-  ano: number; mesRef: number; mesParcial: string; real: RealizadoDoAno; realAnt: RealizadoDoAno; metas: MetasDerivadas; nucleos: NucleoAdm[];
+export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, nucleos }: {
+  ano: number; mesRef: number; mesParcial: string; real: RealizadoDoAno; realAnt: RealizadoDoAno; nucleos: NucleoAdm[];
 }) {
   const meses = mesesDoAno(ano);
   const ate = Math.min(Math.max(mesRef, 0), 11);
   const mesChave = meses[ate];
-  const resumo = resumirMeta(real.empresa.custoAdm, metas.empresa.custoAdm, ate, "menor");
-  const pontos: PontoMeta[] = meses.map((mes, i) => ({ mes, realizado: real.temDado[i] ? real.empresa.custoAdm[i] : null, meta: metas.empresa.custoAdm[i] }));
+  const resumo = resumirNumero(real.empresa.custoAdm, real.temDado, ate);
+  const pontos: PontoMes[] = meses.map((mes, i) => ({ mes, valor: real.temDado[i] ? real.empresa.custoAdm[i] : null, anterior: realAnt.temDado[i] ? realAnt.empresa.custoAdm[i] : null }));
   const totalCustos = somar(nucleos.map((n) => n.custo[ate]));
   const totalPessoal = somar(nucleos.map((n) => n.pessoal[ate]));
   const totalMes = somar(nucleos.map((n) => n.ultimoMes));
@@ -31,9 +32,9 @@ export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, m
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[360px_minmax(0,1fr)]">
-        <CartaoMeta titulo="Custo ADM" resumo={resumo} sentido="menor" mes={mesChave} anterior={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} />
-        <Cartao titulo="Custo ADM mês a mês" subtitulo="Barras = custo realizado do mês. A linha tracejada é o teto da meta: ficar abaixo dela é o objetivo">
-          <GraficoMeta pontos={pontos} sentido="menor" parcial={mesParcial} rotulo="Custo ADM" />
+        <CartaoNumero titulo="Custo ADM" resumo={resumo} sentido="menor" mes={mesChave} anteriorAno={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} />
+        <Cartao titulo="Custo ADM mês a mês" subtitulo="Barras = custo do mês. A linha tracejada é a média mensal do ano até o mês de referência: abaixo dela é melhor">
+          <GraficoMes pontos={pontos} cor={COR.custo} media={resumo.media} parcial={mesParcial} rotulo="Custo ADM" />
         </Cartao>
       </div>
 
@@ -125,9 +126,9 @@ export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, m
                   <td className="border-l border-gray-200 px-2.5 py-2 text-right tabular-nums" title={moeda(totalAcumulado)}>{compacto(totalAcumulado)}</td>
                 </tr>
                 <tr className="text-gray-500">
-                  <td className="px-2.5 py-1.5 text-left">Meta (teto)</td>
-                  {metas.empresa.custoAdm.map((v, i) => <td key={meses[i]} className="px-1.5 py-1.5 text-right tabular-nums">{v === 0 ? <span className="text-gray-300">–</span> : compacto(v)}</td>)}
-                  <td className="border-l border-gray-200 px-2.5 py-1.5 text-right tabular-nums">{compacto(somar(metas.empresa.custoAdm))}</td>
+                  <td className="px-2.5 py-1.5 text-left">Média mensal do ano</td>
+                  <td colSpan={12} className="px-1.5 py-1.5 text-right tabular-nums">{resumo.media === null ? "–" : `${compacto(resumo.media)} por mês, de janeiro até ${abrevDoMes(mesChave)}`}</td>
+                  <td className="border-l border-gray-200 px-2.5 py-1.5" />
                 </tr>
               </tfoot>
             </table>

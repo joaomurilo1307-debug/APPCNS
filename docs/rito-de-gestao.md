@@ -1,39 +1,46 @@
 # Rito de Gestão
 
-Tela `/rito-de-gestao` (menu Financeiro): faturamento, resultado operacional, custo ADM e lucro contra as metas do ano, por área e por contrato. Inspirada nos painéis da planilha "Plataforma de Gestão" da diretoria, mas com os números vindos do próprio sistema (nada é digitado, só as metas).
+Tela `/rito-de-gestao` do app (módulo `rito_gestao`). Mostra para a diretoria, **nos gráficos que a Plataforma de Gestão já usava**, os números que os módulos **Contratos**, **Financeiro** e **Comercial** já têm. É só consulta: **nada é digitado aqui e nada vem de planilha**. Os dados chegam do Senior pelas mesmas rotinas desses módulos.
 
-## Quem acessa
+## Abas e de onde vem cada número
 
-Módulo `rito_gestao` (grupo Contratos), **restrito**: entram os administradores e quem receber a liberação em Usuários > acessos. O nível **Editar** grava as metas; o nível **Ver** só consulta. Sem o acesso ao custo de pessoal a tela avisa que resultado, custo ADM e lucro aparecem sem a folha.
+| Aba | O que mostra | Fonte (a mesma dos módulos) |
+|---|---|---|
+| Resultado geral | Faturamento, resultado operacional, custo ADM e lucro: cartões, quatro gráficos mês a mês e tabela com acumulado e média | `/api/resultado-operacional` (receita e pessoal) e `/api/custos-conta` (custos), montados por `montarLinhas` como no Resultado Operacional |
+| Por contrato | Resultado de cada contrato mês a mês (mapa de calor), curva ABC (Pareto) e margem | Mesmas linhas, só contratos |
+| Custo ADM | Custo dos núcleos administrativos: composição do mês e mês a mês | Mesmas linhas, só centros administrativos |
+| Carteira | Contratado, medido e saldo a medir por contrato; medição mês a mês | `/api/medicao` (Receita e Medição: pedidos de venda do Senior) |
+| Comercial | Painel do módulo Comercial (propostas, taxa de fechamento, contratos e vencimentos) e comparativo por ano | `/api/comercial`, com as regras do indicador do próprio módulo |
 
-## De onde vêm os números
+## Como cada número é calculado
 
-Os mesmos motores do Resultado Operacional (`/api/resultado-operacional` e `/api/custos-conta`, montados por `montarLinhas` e `juntarCentros`). A diferença: o custo dos núcleos ADM **não** é dividido entre os contratos (`rateioAdmNosContratos: false`), para que o custo ADM apareça separado.
+- **Faturamento:** receita dos contratos no mês, líquida das retenções (padrão) ou bruta.
+- **Resultado operacional:** faturamento menos custos e pessoal dos contratos, **antes** do custo ADM. Os impostos da empresa entram nos contratos (PIS e COFINS pela receita), como no Resultado Operacional.
+- **Custo ADM:** custos e pessoal dos centros administrativos (estrutura da empresa e ADM de área), mais os impostos que ficam neles. Não é dividido entre os contratos.
+- **Lucro:** resultado operacional menos custo ADM. É o resultado de **todos** os centros somados e fecha ao centavo com o total do Resultado Operacional.
+- **Comparações (sem meta digitada):** a linha tracejada dos gráficos é a média mensal do ano até o mês de referência; os cartões comparam com o mês anterior e com o mesmo mês do ano anterior. O ano anterior só existe de 2027 em diante, porque a competência e o custo de pessoal do Senior só são confiáveis a partir de 2026.
+- **Acumulado:** de janeiro até o mês de referência. O mês em andamento aparece hachurado e só entra no acumulado se for o mês de referência.
+- **Por área:** Engenharia e Ambiental mostram faturamento, resultado operacional e margem. Custo ADM e lucro são da empresa. Contrato sem área no cadastro entra na empresa, mas não nas áreas (a tela avisa).
+- **Carteira:** contratado, medido e saldo são os da Receita e Medição. A cobertura em meses é o saldo a medir dividido pela média dos últimos 3 meses medidos; é uma conta simples, não um prazo contratual.
+- **Comercial:** taxa de fechamento = valor ganho ÷ valor apresentado, contra a meta do módulo. Aditivos, cotações e propostas não enviadas ficam fora do valor apresentado, como no módulo.
 
-| Número | Definição |
-|---|---|
-| Faturamento | receita dos contratos no mês, líquida das retenções (padrão) ou bruta |
-| Resultado operacional | faturamento menos custos e pessoal dos contratos, antes do custo ADM (impostos da empresa nos contratos, como no Resultado Operacional) |
-| Custo ADM | custos e pessoal dos centros administrativos, inclusive o ADM de área |
-| Lucro | resultado operacional menos custo ADM = resultado de todos os centros (igual ao total da empresa no Resultado Operacional, ao centavo) |
+## Filtros
 
-Contrato sem área no cadastro entra na empresa, mas não em Engenharia nem em Ambiental (a tela avisa). Comparação com o ano anterior só aparece quando o mês do ano anterior existe na base e o ano anterior é 2026 ou depois.
+Ano e mês de referência (o padrão é o último mês fechado e, com pessoal, até onde a folha está carregada), área, receita líquida ou bruta e custo por pagamento ou competência. Cada aba mostra só os filtros que fazem sentido para ela. O Excel do topo exporta as abas Resultado geral, Por contrato e Custo ADM; a Carteira tem o próprio botão.
 
-## Metas
+## Acesso
 
-Uma ficha por ano em `Configuracao` (chave `rito_gestao:metas:<ano>`, JSON): faturamento e margem operacional de cada área (Engenharia, Ambiental) e custo ADM da empresa, mês a mês. O resultado operacional da meta é faturamento x margem; o lucro da meta é o resultado operacional da meta menos o custo ADM. Nenhum valor de meta mora no código: a diretoria digita na aba Metas. Não há mudança de schema.
+- Módulo `rito_gestao`, **restrito**: administradores entram; os demais só com liberação individual no painel de acessos. É só consulta, sem nível de edição.
+- Cada aba usa as mesmas rotas dos módulos de origem e respeita os acessos deles. Quem não tem acesso a um módulo vê o aviso de falta de acesso naquela aba (por exemplo, o Comercial). Ao liberar o Rito para quem não é administrador, liberar também os módulos de origem e, se for o caso, o Custo de pessoal: sem ele, o resultado, o custo ADM e o lucro aparecem sem a folha e a tela avisa.
 
-## Endpoints
+## O que não foi replicado
 
-- `GET /api/rito-de-gestao/metas?ano=AAAA`: metas gravadas (ou vazias) e se a pessoa pode editar. Exige o módulo.
-- `PUT /api/rito-de-gestao/metas`: grava as metas do ano (valida 12 meses, valores não negativos, margem entre -100% e 100%). Exige o nível Editar e registra auditoria (`rito_gestao.metas.gravar`).
-
-## Código
-
-- `src/lib/rito/metas.ts` e `src/lib/rito/calculos.ts`: regras puras (validação, derivação das metas, realizado por área, atingimento, curva ABC, composição do custo ADM).
-- `src/components/rito/`: tela e componentes. `src/app/(app)/rito-de-gestao/` e `src/app/api/rito-de-gestao/metas/`: página e API.
-- `tests/rito-gestao.test.ts`: roda no `test:financeiro` (dados inventados).
+Dois quadros da Plataforma não têm dado correspondente no app e ficaram de fora: o faturamento por origem (L × P) e o custo de participação em propostas. A Previsão do app é de **pagamentos** (custo), não de receita, e o P0 só existe para alguns contratos; por isso nenhum dos dois foi usado como comparação.
 
 ## Reverter
 
-Reverter o merge do PR retira a tela e a API. As metas gravadas ficam em `Configuracao` e não afetam nada (podem ser apagadas pela chave, se quiserem).
+O módulo não grava nada (sem tabela nova, sem configuração no banco). Para desfazer, reverter o merge do PR; não há dado para limpar.
+
+## Testes
+
+`tests/rito-gestao.test.ts` (incluído em `npm run test:financeiro`): realizado por área e empresa, lucro igual ao do Resultado Operacional ao centavo, resumo de um número (mês, acumulado, média, mês anterior), margem, por contrato, curva ABC, custo ADM por núcleo, carteira (resumo, medição por mês, média e cobertura), comparativo comercial por ano e acesso ao módulo. Todos os dados de teste são inventados.

@@ -1,15 +1,14 @@
 "use client";
 
-// Rito de Gestao, aba "Por contrato": o resultado de cada contrato mes a mes (mapa de calor), o acumulado ate o mes de referencia, a margem contra a meta da area
-// e a curva ABC (Pareto): quais contratos concentram o resultado e quais o consomem.
+// Rito de Gestao, aba "Por contrato": o resultado de cada contrato mes a mes (mapa de calor), o acumulado ate o mes de referencia, a margem de cada contrato contra a do conjunto
+// e a curva ABC (Pareto): quais contratos concentram o resultado e quais o consomem. Tudo vem dos dados dos modulos; nao ha meta digitada.
 
 import { useMemo, useState } from "react";
 import { Cartao, Kpi } from "@/components/custos/ui";
 import { corDoResultado, COR } from "@/components/resultado/graficos";
 import { moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
 import { margemDe } from "@/lib/resultado/calculo";
-import { mesesDoAno, pareto, somar, type ContratoDoRito, type ItemPareto, type MetasDerivadas } from "@/lib/rito/calculos";
-import { ROTULO_AREA_RITO, type AreaDoRito } from "@/lib/rito/metas";
+import { mesesDoAno, pareto, somar, ROTULO_AREA_RITO, type AreaDoRito, type ContratoDoRito, type ItemPareto } from "@/lib/rito/calculos";
 import { Segmentado, abrevDoMes, compacto } from "./ui";
 
 type Modo = "valor" | "margem";
@@ -20,8 +19,8 @@ function areaDe(c: ContratoDoRito): AreaDoRito | null {
   return c.area === "ENGENHARIA" || c.area === "AMBIENTAL" ? c.area : null;
 }
 
-export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, temDado, metas }: {
-  ano: number; mesRef: number; mesParcial: string; area: "todas" | AreaDoRito; contratos: ContratoDoRito[]; temDado: boolean[]; metas: MetasDerivadas;
+export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, temDado }: {
+  ano: number; mesRef: number; mesParcial: string; area: "todas" | AreaDoRito; contratos: ContratoDoRito[]; temDado: boolean[];
 }) {
   const [modo, setModo] = useState<Modo>("valor");
   const [busca, setBusca] = useState("");
@@ -39,8 +38,6 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
   const parteDaFaixaA = faixaA.length ? abc.get(faixaA[faixaA.length - 1].codccu)?.acumulada ?? 0 : 0;
   const negativos = ordenados.filter((c) => c.acumulado < 0);
   const somaNegativos = somar(negativos.map((c) => c.acumulado));
-  const margemMetaDaArea = (a: AreaDoRito): number | null => margemDe(somar(metas.areas[a].resultado.slice(0, ate + 1)), somar(metas.areas[a].faturamento.slice(0, ate + 1)));
-  const margemMeta = area === "todas" ? margemDe(somar(metas.empresa.resultado.slice(0, ate + 1)), somar(metas.empresa.faturamento.slice(0, ate + 1))) : margemMetaDaArea(area);
 
   const maxAbs = Math.max(1, ...ordenados.flatMap((c) => c.resultado.map((v) => Math.abs(v))));
   const maxBarra = Math.max(1, ...ordenados.map((c) => Math.abs(c.acumulado)));
@@ -56,7 +53,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
     <div className="space-y-5">
       <section aria-label="Resumo dos contratos" className="grid grid-cols-1 gap-3 min-[700px]:grid-cols-2 min-[1200px]:grid-cols-4">
         <Kpi rotulo={`Resultado até ${abrevDoMes(meses[ate])}`} valor={moedaCompacta(total)} detalhe={`${ordenados.length} ${ordenados.length === 1 ? "contrato com movimento" : "contratos com movimento"}`} destaque />
-        <Kpi rotulo="Margem acumulada" valor={margemTotal === null ? "–" : percentual(margemTotal, 1)} detalhe={margemMeta === null ? "sem meta de margem cadastrada" : `meta ${percentual(margemMeta, 1)}${margemTotal !== null ? (margemTotal >= margemMeta ? " · acima da meta" : " · abaixo da meta") : ""}`} />
+        <Kpi rotulo="Margem acumulada" valor={margemTotal === null ? "–" : percentual(margemTotal, 1)} detalhe={baseTotal > 0 ? `${moedaCompacta(total)} de resultado sobre ${moedaCompacta(baseTotal)} de receita` : "sem receita no período"} />
         <Kpi rotulo="Faixa A" valor={`${faixaA.length} ${faixaA.length === 1 ? "contrato" : "contratos"}`} detalhe={faixaA.length ? `geram ${percentual(parteDaFaixaA, 0)} do resultado positivo` : "nenhum contrato com resultado positivo"} />
         <Kpi rotulo="Em prejuízo" valor={`${negativos.length} ${negativos.length === 1 ? "contrato" : "contratos"}`} detalhe={negativos.length ? `somam ${moedaCompacta(somaNegativos)} no acumulado` : "nenhum contrato abaixo de zero"} />
       </section>
@@ -108,7 +105,6 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
               {visiveis.map((c) => {
                 const p = abc.get(c.codccu);
                 const a = areaDe(c);
-                const metaDaArea = a ? margemMetaDaArea(a) : null;
                 return (
                   <tr key={c.codccu} className="hover:bg-gray-50/70">
                     <td className="sticky left-0 z-[1] border-b border-gray-50 bg-white px-2.5 py-1.5 text-left">
@@ -128,7 +124,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
                     })}
                     <td className={`border-b border-l border-gray-100 px-2.5 py-1.5 text-right font-semibold tabular-nums ${c.acumulado < 0 ? "text-red-600" : "text-gray-900"}`} title={moeda(c.acumulado)}>{compacto(c.acumulado)}</td>
                     <td className="border-b border-gray-50 px-2.5 py-1.5 text-right tabular-nums">
-                      {c.margem === null ? <span className="text-gray-300">–</span> : <span className={metaDaArea === null ? "text-gray-700" : c.margem >= metaDaArea ? "font-medium text-emerald-700" : "font-medium text-amber-700"} title={metaDaArea === null ? undefined : `Meta de margem da área: ${percentual(metaDaArea, 1)}`}>{percentual(c.margem, 1)}</span>}
+                      {c.margem === null ? <span className="text-gray-300">–</span> : <span className={margemTotal === null ? "text-gray-700" : c.margem >= margemTotal ? "font-medium text-emerald-700" : "font-medium text-amber-700"} title={margemTotal === null ? undefined : `Margem de todos os contratos listados: ${percentual(margemTotal, 1)}`}>{percentual(c.margem, 1)}</span>}
                     </td>
                     <td className="border-b border-gray-50 px-2.5 py-1.5 text-center">{p && <span title={ROTULO_FAIXA[p.faixa]} className={`inline-flex w-6 justify-center rounded-full py-0.5 text-[11px] font-semibold ${FAIXA[p.faixa]}`}>{p.faixa}</span>}</td>
                   </tr>
@@ -139,7 +135,7 @@ export default function PorContrato({ ano, mesRef, mesParcial, area, contratos, 
           </table>
         </div>
         <p className="mt-2 text-xs text-gray-500">
-          {"Resultado = receita (líquida ou bruta, conforme o filtro) menos custos e pessoal do contrato, sem o custo ADM, que aparece na aba Custo ADM. Margem = resultado dividido pela receita."}
+          {"Resultado = receita (líquida ou bruta, conforme o filtro) menos custos e pessoal do contrato, sem o custo ADM, que aparece na aba Custo ADM. Margem = resultado dividido pela receita; em verde, igual ou acima da margem de todos os contratos listados."}
           {meses.includes(mesParcial) ? " * Mês em andamento." : ""}
           {" Meses depois do mês de referência aparecem esmaecidos e ficam fora do acumulado."}
         </p>

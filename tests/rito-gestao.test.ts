@@ -1,19 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ANO_MAXIMO, ANO_MINIMO, anoValido, chaveDasMetas, lerMetasGravadas, lerNumeroBR, metasPreenchidas, metasVazias, serializarMetas, validarMetas, type MetasDoAno,
-} from "../src/lib/rito/metas";
-import {
-  acumular, atingimentoDe, composicaoAdm, contratosDoAno, derivarMetas, mesDoAnoAnterior, mesesDoAno, pareto, realizadoDoAno, resumirMargem, resumirMeta, situacaoDe, somar, ultimoMesComDado, variacaoPct,
+  ANO_MAXIMO, ANO_MINIMO, acumular, anoValido, composicaoAdm, contratosDoAno, mesDoAnoAnterior, mesesDoAno, pareto, realizadoDoAno, resumirMargem, resumirNumero, somar, ultimoMesComDado, variacaoPct,
 } from "../src/lib/rito/calculos";
+import { coberturaEmMeses, mediaUltimosMeses, medidoPorMes, resumirCarteira } from "../src/lib/rito/carteira";
+import { comparativoPorAno } from "../src/lib/rito/comercial";
+import { META_FECHAMENTO } from "../src/lib/comercial/regras";
+import type { PropostaLeve } from "../src/lib/comercial/tipos";
 import { resumir, type Area, type FichaDoCentro, type LinhaDoResultado, type Opcoes } from "../src/lib/resultado/calculo";
 import { MODULOS, PAPEIS_DO_SISTEMA, POR_ID, moduloPermitido, nivelDoModulo, type NivelAcesso } from "../src/lib/acesso/catalogo";
 
-// Rito de Gestao: metas por ano e calculos do painel. Dados INVENTADOS (centros 901 a 906 nao existem; nomes e valores sao de teste).
+// Rito de Gestao: calculos do painel (resultado, carteira e comercial) e acesso ao modulo. Dados INVENTADOS (centros 901 a 906 nao existem; nomes e valores sao de teste).
+// Nada e' digitado na tela: tudo sai dos dados que os modulos ja tem.
 
 const LIQ: Opcoes = { liquida: true, comPessoal: true };
 const BRUTA: Opcoes = { liquida: false, comPessoal: true };
 const m12 = (v: number[]): number[] => [...v, ...Array.from({ length: 12 - v.length }, () => 0)];
+const sim12 = (v: boolean[]): boolean[] => [...v, ...Array.from({ length: 12 - v.length }, () => false)];
 
 const ficha = (codccu: string, tipo: FichaDoCentro["tipo"], area: Area | null): FichaDoCentro => ({
   codccu, nome: `CCU ${codccu}`, tipo, status: "ATIVO", area, cliente: null, numero: null, objeto: null, vigenciaInicio: null, vigenciaFim: null, valorContrato: null,
@@ -31,25 +34,12 @@ const ADM_ENG = linha(ficha("102295", "ADMINISTRATIVO", "ENGENHARIA"), { receita
 const PARADO = linha(ficha("905", "CONTRATO", "AMBIENTAL"), { receita: [0, 0, 0], custo: [0, 0, 0], pessoal: [0, 0, 0] });
 const TODAS = [ENG, AMB, SEM, ADM, ADM_ENG, PARADO];
 
-const METAS: MetasDoAno = {
-  ano: 2026,
-  areas: { ENGENHARIA: { faturamento: m12([1000, 2000]), margem: m12([0.2, 0.25]) }, AMBIENTAL: { faturamento: m12([500, 500]), margem: m12([0.1, 0.1]) } },
-  custoAdm: m12([120, 100]),
-};
+// ------------------------------------------------------------------------------------------------ realizado do ano
 
-// ------------------------------------------------------------------------------------------------ metas derivadas e realizado
-
-test("metas derivadas: resultado = faturamento x margem por area; lucro = resultado - custo ADM; a empresa e' a soma das areas", () => {
-  const d = derivarMetas(METAS);
-  assert.deepEqual(d.areas.ENGENHARIA.resultado.slice(0, 3), [200, 500, 0]);
-  assert.deepEqual(d.areas.AMBIENTAL.resultado.slice(0, 3), [50, 50, 0]);
-  assert.deepEqual(d.empresa.faturamento.slice(0, 3), [1500, 2500, 0]);
-  assert.deepEqual(d.empresa.resultado.slice(0, 3), [250, 550, 0]);
-  assert.deepEqual(d.empresa.custoAdm.slice(0, 3), [120, 100, 0]);
-  assert.deepEqual(d.empresa.lucro.slice(0, 3), [130, 450, 0]);
-  assert.deepEqual(acumular(d.empresa.lucro).slice(0, 3), [130, 580, 580]);
-  assert.deepEqual(acumular([0.1, 0.2, 0.3]), [0.1, 0.3, 0.6], "centavos nao acumulam erro de ponto flutuante");
+test("soma e acumulado em centavos: sem erro de ponto flutuante", () => {
+  assert.deepEqual(acumular([0.1, 0.2, 0.3]), [0.1, 0.3, 0.6]);
   assert.equal(somar([0.1, 0.2]), 0.3);
+  assert.equal(somar([]), 0);
 });
 
 test("realizado do ano: separa por area, mantem o contrato sem area na empresa e o lucro e' o resultado de todos os centros", () => {
@@ -99,67 +89,34 @@ test("a soma das areas (mais os contratos sem area) fecha com a empresa ao centa
   }
 });
 
-// ------------------------------------------------------------------------------------------------ realizado x meta
+// ------------------------------------------------------------------------------------------------ um numero ao longo do ano (sem meta digitada)
 
-test("realizado x meta (maior e' melhor): mes, acumulado ate o mes de referencia e o que falta no ano", () => {
-  const real = m12([1500, 2300, 500]);
-  const meta = m12([1500, 2500]);
-  const r = resumirMeta(real, meta, 1, "maior");
-  assert.deepEqual(r.mes, { realizado: 2300, meta: 2500, atingimento: 0.92, saldo: -200, situacao: "abaixo" });
-  assert.deepEqual(r.acumulado, { realizado: 3800, meta: 4000, atingimento: 0.95, saldo: -200, situacao: "abaixo" });
-  assert.deepEqual(r.ano, { meta: 4000, falta: 200 });
-  const jan = resumirMeta(real, meta, 0, "maior");
-  assert.equal(jan.mes.situacao, "atingida");
-  assert.equal(jan.mes.atingimento, 1);
-  assert.equal(jan.mes.saldo, 0);
-  const sobra = resumirMeta(m12([5000]), m12([1000]), 0, "maior");
-  assert.deepEqual(sobra.ano, { meta: 1000, falta: 0 });
-  assert.equal(sobra.mes.saldo, 4000);
+test("resumir um numero: mes, acumulado, media so' dos meses com dado e o mes anterior", () => {
+  const v = m12([100, 300, 0, 200]);
+  const t = sim12([true, true, false, true]);
+  assert.deepEqual(resumirNumero(v, t, 3), { mes: 200, acumulado: 600, media: 200, mesAnterior: null }, "o mes anterior (marco) nao tem dado");
+  assert.deepEqual(resumirNumero(v, t, 1), { mes: 300, acumulado: 400, media: 200, mesAnterior: 100 });
+  assert.equal(resumirNumero(v, t, 0).mesAnterior, null, "janeiro nao tem mes anterior");
+  assert.equal(resumirNumero(v, t, 99).mes, 0, "mes de referencia acima de dezembro e' limitado a dezembro");
+  assert.equal(resumirNumero(v, t, -4).mes, 100, "abaixo de janeiro e' limitado a janeiro");
+  const vazio = resumirNumero(m12([]), sim12([]), 5);
+  assert.equal(vazio.media, null, "sem nenhum mes com dado nao ha media");
+  assert.equal(vazio.acumulado, 0);
+  assert.equal(vazio.mes, 0);
+  const centavos = resumirNumero(m12([0.1, 0.2]), sim12([true, true]), 1);
+  assert.equal(centavos.acumulado, 0.3, "centavos nao acumulam erro de ponto flutuante");
+  assert.equal(centavos.media, 0.15);
 });
 
-test("custo ADM (menor e' melhor): dentro do teto e' atingida; a folga do ano e' o que ainda cabe", () => {
-  const r = resumirMeta(m12([60, 60, 60]), m12([120, 100]), 1, "menor");
-  assert.equal(r.mes.situacao, "atingida");
-  assert.equal(r.mes.saldo, 40);
-  assert.equal(r.acumulado.saldo, 100);
-  assert.deepEqual(r.ano, { meta: 220, falta: 100 });
-  const estourou = resumirMeta(m12([150]), m12([100]), 0, "menor");
-  assert.equal(estourou.mes.situacao, "abaixo");
-  assert.equal(estourou.mes.saldo, -50);
-  assert.equal(estourou.ano.falta, -50);
-});
-
-test("sem meta cadastrada: sem percentual e situacao sem-meta; nunca divide por zero; mes de referencia fora de 0 a 11 e' limitado", () => {
-  const r = resumirMeta(m12([100]), m12([]), 0, "maior");
-  assert.equal(r.mes.atingimento, null);
-  assert.equal(r.mes.situacao, "sem-meta");
-  assert.equal(r.acumulado.atingimento, null);
-  assert.deepEqual(r.ano, { meta: 0, falta: 0 });
-  assert.equal(atingimentoDe(10, 0), null);
-  assert.equal(atingimentoDe(10, -5), null);
-  assert.equal(situacaoDe(5, 0, "menor"), "sem-meta");
-  assert.equal(resumirMeta(m12([1, 2]), m12([1, 2]), 99, "maior").mes.realizado, 0, "limitado a dezembro");
-  assert.equal(resumirMeta(m12([1, 2]), m12([1, 2]), -3, "maior").mes.realizado, 1, "limitado a janeiro");
-});
-
-test("margem operacional: realizado x meta; sem faturamento nao existe margem", () => {
-  const d = derivarMetas(METAS);
-  const res = m12([840, 1250]);
-  const fat = m12([1500, 2300]);
-  const m = resumirMargem(res, fat, d.empresa.resultado, d.empresa.faturamento, 0);
-  assert.ok(Math.abs((m.mes.realizado as number) - 0.56) < 1e-9);
-  assert.ok(Math.abs((m.mes.meta as number) - 250 / 1500) < 1e-9);
-  assert.equal(m.mes.situacao, "atingida");
-  const m1 = resumirMargem(res, fat, d.empresa.resultado, d.empresa.faturamento, 1);
-  assert.ok(Math.abs((m1.acumulado.realizado as number) - 2090 / 3800) < 1e-9);
-  assert.ok(Math.abs((m1.acumulado.meta as number) - 800 / 4000) < 1e-9);
-  const sem = resumirMargem(m12([0]), m12([0]), m12([100]), m12([1000]), 0);
-  assert.equal(sem.mes.realizado, null);
-  assert.equal(sem.mes.diferenca, null);
-  assert.equal(sem.mes.situacao, "sem-meta");
-  const abaixo = resumirMargem(m12([50]), m12([1000]), m12([200]), m12([1000]), 0);
-  assert.equal(abaixo.mes.situacao, "abaixo");
-  assert.ok(Math.abs((abaixo.mes.diferenca as number) + 0.15) < 1e-9);
+test("margem do mes e do acumulado; sem faturamento nao existe margem", () => {
+  const m = resumirMargem(m12([400, 900]), m12([1000, 2000]), 1);
+  assert.equal(m.mes, 0.45);
+  assert.equal(m.acumulada, 1300 / 3000);
+  const sem = resumirMargem(m12([100]), m12([0]), 0);
+  assert.equal(sem.mes, null);
+  assert.equal(sem.acumulada, null);
+  const negativa = resumirMargem(m12([-50]), m12([1000]), 0);
+  assert.equal(negativa.mes, -0.05, "prejuizo = margem negativa");
 });
 
 test("comparacao com o ano anterior: mesmo mes do ano passado; sem base nao ha variacao", () => {
@@ -225,75 +182,91 @@ test("custo ADM por nucleo: total, acumulado, participacao, media dos meses ante
   assert.deepEqual(composicaoAdm([ENG, AMB], MESES, 2026, 1, LIQ), [], "sem centro administrativo: lista vazia");
 });
 
-// ------------------------------------------------------------------------------------------------ gravacao das metas
+// ------------------------------------------------------------------------------------------------ carteira (Receita e Medicao)
 
-const BONS = { ano: 2026, areas: { ENGENHARIA: { faturamento: m12([1000.456]), margem: m12([0.123456]) }, AMBIENTAL: { faturamento: m12([]), margem: m12([]) } }, custoAdm: m12([200]) };
-
-test("validar metas: normaliza centavos e margem; recusa negativo, margem fora do intervalo, tamanho errado, ano fora e lixo", () => {
-  const v = validarMetas(BONS);
-  assert.equal(v.ok, true);
-  if (v.ok) {
-    assert.equal(v.metas.areas.ENGENHARIA.faturamento[0], 1000.46);
-    assert.equal(v.metas.areas.ENGENHARIA.margem[0], 0.1235);
-  }
-  const erro = (x: unknown): string => {
-    const r = validarMetas(x);
-    assert.equal(r.ok, false);
-    return r.ok ? "" : r.erro;
-  };
-  assert.match(erro({ ...BONS, custoAdm: m12([-1]) }), /negativo/i);
-  assert.match(erro({ ...BONS, areas: { ...BONS.areas, ENGENHARIA: { faturamento: m12([1]), margem: m12([1.5]) } } }), /margem/i);
-  assert.match(erro({ ...BONS, custoAdm: [1, 2, 3] }), /12 meses/);
-  assert.match(erro({ ...BONS, ano: 2025 }), /ano/i);
-  assert.match(erro({ ...BONS, ano: 2041 }), /ano/i);
-  erro({ ...BONS, ano: 2026.5 });
-  erro({ ...BONS, custoAdm: m12([Number.NaN]) });
-  erro({ ...BONS, custoAdm: m12([Number.POSITIVE_INFINITY]) });
-  erro({ ...BONS, custoAdm: ["a", ...m12([]).slice(1)] });
-  erro({ ano: 2026 });
-  erro(null);
-  erro("texto");
-  erro([]);
+test("carteira: contratado, medido e saldo do conjunto; medido acima do contratado e' contado a parte", () => {
+  const r = resumirCarteira([{ valorContratado: 1000, valorMedido: 400 }, { valorContratado: 500, valorMedido: 650.5 }]);
+  assert.equal(r.contratado, 1500);
+  assert.equal(r.medido, 1050.5);
+  assert.equal(r.saldo, 449.5);
+  assert.ok(Math.abs((r.pctMedido as number) - 1050.5 / 1500) < 1e-12);
+  assert.equal(r.contratos, 2);
+  assert.equal(r.acimaDoContratado, 1);
+  assert.deepEqual(resumirCarteira([]), { contratado: 0, medido: 0, saldo: 0, pctMedido: null, contratos: 0, acimaDoContratado: 0 });
+  assert.equal(resumirCarteira([{ valorContratado: 0, valorMedido: 10 }]).pctMedido, null, "sem valor contratado nao ha percentual");
 });
 
-test("ler o gravado: ausente, quebrado ou de outro ano = metas vazias (a tela avisa; nada quebra); o que foi gravado volta igual", () => {
-  for (const ruim of [null, undefined, "", "{", "[]", "null", JSON.stringify({ ...BONS, ano: 2027 })]) {
-    const m = lerMetasGravadas(ruim, 2026);
-    assert.equal(m.ano, 2026);
-    assert.equal(metasPreenchidas(m), false);
-    assert.equal(m.atualizadoEm, null);
-  }
-  const ok = validarMetas(BONS);
-  if (!ok.ok) throw new Error(ok.erro);
-  const texto = serializarMetas(ok.metas, "2026-12-19T10:00:00.000Z", "Pessoa de teste");
-  const lido = lerMetasGravadas(texto, 2026);
-  assert.equal(lido.areas.ENGENHARIA.faturamento[0], 1000.46);
-  assert.equal(lido.atualizadoEm, "2026-12-19T10:00:00.000Z");
-  assert.equal(lido.atualizadoPor, "Pessoa de teste");
-  assert.equal(metasPreenchidas(lido), true);
-  assert.equal(lerMetasGravadas(texto, 2027).atualizadoEm, null, "outro ano nao herda");
-  assert.equal(metasPreenchidas(metasVazias(2026)), false);
-  assert.equal(chaveDasMetas(2026), "rito_gestao:metas:2026");
+test("medido por mes: soma os contratos mes a mes em centavos exatos e ignora meses de outro ano", () => {
+  const contratos = [
+    { serie: [{ mes: "2026-01", valor: 0.1 }, { mes: "2026-02", valor: 100 }, { mes: "2025-12", valor: 999 }] },
+    { serie: [{ mes: "2026-01", valor: 0.2 }, { mes: "2026-12", valor: 50.55 }] },
+  ];
+  const m = medidoPorMes(contratos, 2026);
+  assert.equal(m.length, 12);
+  assert.equal(m[0], 0.3);
+  assert.equal(m[1], 100);
+  assert.equal(m[5], 0);
+  assert.equal(m[11], 50.55);
+  assert.equal(somar(m), 150.85);
+  assert.deepEqual(medidoPorMes([], 2026), m12([]));
 });
 
-test("ano valido e numero digitado em portugues", () => {
+test("media dos ultimos meses com dado e cobertura do saldo em meses", () => {
+  const v = m12([100, 200, 0, 400, 500, 600]);
+  const t = sim12([true, true, false, true, true, true]);
+  assert.equal(mediaUltimosMeses(v, t, 5), 500, "jun, mai e abr");
+  assert.equal(mediaUltimosMeses(v, t, 3), 233.33, "pula o mes sem dado: abr, fev e jan");
+  assert.equal(mediaUltimosMeses(v, t, 5, 2), 550);
+  assert.equal(mediaUltimosMeses(v, t, 0), 100);
+  assert.equal(mediaUltimosMeses(v, t, 99), 500, "mes de referencia limitado a dezembro: continua contando so' os meses com dado");
+  assert.equal(mediaUltimosMeses(v, sim12([]), 5), null, "sem nenhum mes com dado");
+  assert.equal(coberturaEmMeses(1000, 250), 4);
+  assert.equal(coberturaEmMeses(0, 250), null, "sem saldo a medir");
+  assert.equal(coberturaEmMeses(-50, 250), null, "saldo negativo");
+  assert.equal(coberturaEmMeses(1000, null), null, "sem medicao recente");
+  assert.equal(coberturaEmMeses(1000, 0), null, "media zero");
+});
+
+// ------------------------------------------------------------------------------------------------ comercial (regras do modulo Comercial)
+
+const proposta = (ano: number, status: string, valor: number | null, n: number): PropostaLeve => ({
+  id: `p-${ano}-${n}`, numero: String(n), ano, cliente: "Cliente de teste", objeto: "Objeto de teste", contato: null, responsavel: "Pessoa de teste", setor: null,
+  valor, status, dataSolicitacao: null, dataEnvio: null, dataStatus: null, motivo: null, origem: "teste", atualizadoEm: "2026-01-01T00:00:00.000Z",
+});
+
+test("comparativo por ano: usa as regras do indicador do modulo Comercial; aditivo fica fora do apresentado e e' contado a parte", () => {
+  const props = [
+    proposta(2025, "SIM", 200, 1), proposta(2025, "NÃO", 800, 2),
+    proposta(2026, "SIM", 100, 3), proposta(2026, "NÃO", 300, 4), proposta(2026, "ADITIVO", 50, 5),
+  ];
+  const r = comparativoPorAno(props);
+  assert.deepEqual(r.map((a) => a.ano), [2025, 2026], "do mais antigo para o mais novo");
+  const a26 = r[1];
+  assert.equal(a26.apresentado, 400, "o aditivo nao entra no valor apresentado");
+  assert.equal(a26.ganho, 100);
+  assert.equal(a26.naoGanho, 300);
+  assert.equal(a26.ganhas, 1);
+  assert.ok(Math.abs((a26.taxa as number) - 0.25) < 1e-9);
+  assert.equal(a26.meta, META_FECHAMENTO);
+  assert.equal(a26.metaAtingida, true);
+  assert.deepEqual(a26.aditivos, { quantidade: 1, valor: 50 });
+  const a25 = r[0];
+  assert.equal(a25.apresentado, 1000);
+  assert.ok(Math.abs((a25.taxa as number) - 0.2) < 1e-9);
+  assert.deepEqual(a25.aditivos, { quantidade: 0, valor: 0 });
+  assert.deepEqual(comparativoPorAno(props, 1).map((a) => a.ano), [2026], "so' o ano mais recente");
+  assert.deepEqual(comparativoPorAno([]), []);
+});
+
+// ------------------------------------------------------------------------------------------------ ano valido e acesso ao modulo
+
+test("ano valido: de 2026 (a competencia so' vale dai) ate 2040", () => {
   assert.equal(anoValido(ANO_MINIMO), true);
   assert.equal(anoValido(ANO_MAXIMO), true);
   for (const x of [ANO_MINIMO - 1, ANO_MAXIMO + 1, 2026.5, "2026", null, undefined, Number.NaN]) assert.equal(anoValido(x), false, String(x));
-  assert.equal(lerNumeroBR("1.234.567,89"), 1234567.89);
-  assert.equal(lerNumeroBR("1234567,89"), 1234567.89);
-  assert.equal(lerNumeroBR("1234567.89"), 1234567.89);
-  assert.equal(lerNumeroBR("R$ 2.000,00"), 2000);
-  assert.equal(lerNumeroBR("1.234"), 1234, "ponto com grupo de tres digitos e' milhar");
-  assert.equal(lerNumeroBR("1.5"), 1.5);
-  assert.equal(lerNumeroBR("12,5%"), 12.5);
-  assert.equal(lerNumeroBR("-5"), -5);
-  for (const ruim of ["", "   ", "abc", "1,2,3", "12a", "--1"]) assert.equal(lerNumeroBR(ruim), null, ruim);
 });
 
-// ------------------------------------------------------------------------------------------------ acesso ao modulo
-
-test("modulo rito_gestao: restrito e sem origem; ADMIN entra, os demais so' com liberacao; EDITAR so' com o nivel gravado", () => {
+test("modulo rito_gestao: restrito e sem origem; ADMIN entra, os demais so' com liberacao; so' consulta", () => {
   const def = POR_ID.get("rito_gestao");
   assert.ok(def, "modulo cadastrado no catalogo");
   assert.equal(def.restrito, true);
@@ -306,6 +279,5 @@ test("modulo rito_gestao: restrito e sem origem; ADMIN entra, os demais so' com 
   assert.equal(moduloPermitido(def, "COLABORADOR", new Map([["rito_gestao", false]])), false);
   const liberado = new Map([["rito_gestao", true]]);
   assert.equal(nivelDoModulo(def, "COLABORADOR", liberado, new Map<string, NivelAcesso>([["rito_gestao", "VER"]])), "VER");
-  assert.equal(nivelDoModulo(def, "COLABORADOR", liberado, new Map<string, NivelAcesso>([["rito_gestao", "EDITAR"]])), "EDITAR");
   assert.equal(nivelDoModulo(def, "COLABORADOR", nenhuma, new Map()), null, "sem liberacao nao ha nivel");
 });

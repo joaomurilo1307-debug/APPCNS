@@ -1,7 +1,8 @@
 "use client";
 
-// Rito de Gestao: faturamento, resultado operacional, custo ADM e lucro contra as metas do ano, por area e por contrato. Tudo vem dos mesmos motores do Resultado Operacional
-// (receita = Receita e Medicao; custo = Custo por Centro de Custo; pessoal = folha, so' com o acesso restrito). So' as metas sao digitadas (aba Metas, gravadas em Configuracao).
+// Rito de Gestao: a visao da diretoria, nos graficos que a Plataforma de Gestao ja usava, montada SO com o que os modulos Contratos, Financeiro e Comercial ja tem (tudo lido do Senior).
+// Nada e' digitado aqui e nada vem de planilha: faturamento, resultado operacional, custo ADM e lucro saem dos mesmos motores do Resultado Operacional (receita = Receita e Medicao;
+// custo = Custo por Centro de Custo; pessoal = folha, so' com o acesso restrito); a carteira vem da Receita e Medicao e o comercial vem do modulo Comercial.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -13,25 +14,25 @@ import { abaDeLinhas, type AbaExcel } from "@/lib/exportarExcel";
 import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import { juntarCentros, margemDe, type Opcoes } from "@/lib/resultado/calculo";
 import { montarLinhas, type CentroDaApi } from "@/lib/resultado/montar";
-import { composicaoAdm, contratosDoAno, derivarMetas, mesesDoAno, pareto, realizadoDoAno, somar, ultimoMesComDado } from "@/lib/rito/calculos";
-import { ANO_MINIMO, anoValido, metasPreenchidas, metasVazias, ROTULO_AREA_RITO, type MetasGravadas } from "@/lib/rito/metas";
+import { ANO_MINIMO, ROTULO_AREA_RITO, anoValido, composicaoAdm, contratosDoAno, mesesDoAno, pareto, realizadoDoAno, resumirNumero, somar, ultimoMesComDado } from "@/lib/rito/calculos";
+import Carteira from "./Carteira";
+import ComercialRito from "./ComercialRito";
 import CustoAdmRito from "./CustoAdmRito";
-import MetasEditor from "./MetasEditor";
 import PainelGeral, { type FiltroArea } from "./PainelGeral";
 import PorContrato from "./PorContrato";
 import { Aviso, Segmentado } from "./ui";
 
 type DadosApi = { hoje: string; mesAtual: string; meses: string[]; centros: CentroDaApi[]; podePessoal: boolean; mesesComFolha: string[]; pessoalAtualizadoEm: string | null; notasPj?: AjusteNotaPj[]; selecaoAtiva?: number | null; medicaoAtualizadaEm: string | null; faturamentoErro: string | null };
 type DadosCusto = { contratos: ContratoCusto[]; meses: string[]; temCompetencia?: boolean; atualizacao: { ultimaOk: { finalizadoEm: string | null } | null; emCurso: unknown | null } };
-type RespostaMetas = { metas: MetasGravadas; podeEditar: boolean };
 type Carga<T> = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: T };
-type Aba = "geral" | "contratos" | "adm" | "metas";
+type Aba = "geral" | "contratos" | "adm" | "carteira" | "comercial";
 
 const ABAS: ReadonlyArray<{ id: Aba; rotulo: string }> = [
   { id: "geral", rotulo: "Resultado geral" },
   { id: "contratos", rotulo: "Por contrato" },
   { id: "adm", rotulo: "Custo ADM" },
-  { id: "metas", rotulo: "Metas" },
+  { id: "carteira", rotulo: "Carteira" },
+  { id: "comercial", rotulo: "Comercial" },
 ];
 
 async function buscar<T>(url: string, falha: string, sinal: AbortSignal): Promise<T> {
@@ -59,7 +60,6 @@ export default function RitoDeGestaoView() {
   const params = useSearchParams();
   const [api, setApi] = useState<Carga<DadosApi>>({ estado: "carregando" });
   const [custo, setCusto] = useState<Carga<DadosCusto>>({ estado: "carregando" });
-  const [metasCarga, setMetasCarga] = useState<Carga<RespostaMetas>>({ estado: "carregando" });
 
   useEffect(() => {
     const c = new AbortController();
@@ -76,7 +76,6 @@ export default function RitoDeGestaoView() {
 
   const dados = api.estado === "ok" ? api.dados : null;
   const dadosCusto = custo.estado === "ok" ? custo.dados : null;
-  const carregou = !!dados && !!dadosCusto;
   const temCompetencia = !!dadosCusto?.temCompetencia;
   const base: BaseMes = params.get("base") === "competencia" && temCompetencia ? "competencia" : "pagamento";
   const liquida = params.get("rec") !== "bruta";
@@ -119,18 +118,8 @@ export default function RitoDeGestaoView() {
   const area: FiltroArea = areaParam === "ENGENHARIA" || areaParam === "AMBIENTAL" ? areaParam : "todas";
   const abaParam = params.get("aba");
   const aba: Aba = ABAS.find((a) => a.id === abaParam)?.id ?? "geral";
+  const financeira = aba === "geral" || aba === "contratos" || aba === "adm";
 
-  useEffect(() => {
-    if (!carregou) return;
-    const c = new AbortController();
-    setMetasCarga({ estado: "carregando" });
-    buscar<RespostaMetas>(`/api/rito-de-gestao/metas?ano=${ano}`, "Não foi possível carregar as metas do ano.", c.signal).then((d) => setMetasCarga({ estado: "ok", dados: d })).catch((e) => !c.signal.aborted && setMetasCarga({ estado: "erro", mensagem: e.message }));
-    return () => c.abort();
-  }, [carregou, ano]);
-
-  const metas = metasCarga.estado === "ok" ? metasCarga.dados.metas : null;
-  const podeEditar = metasCarga.estado === "ok" && metasCarga.dados.podeEditar;
-  const metasDerivadas = useMemo(() => derivarMetas(metas ?? metasVazias(ano)), [metas, ano]);
   const contratos = useMemo(() => contratosDoAno(linhas, meses, ano, mesRef, opcoes, area), [linhas, meses, ano, mesRef, opcoes, area]);
   const nucleos = useMemo(() => composicaoAdm(linhas, meses, ano, mesRef, opcoes), [linhas, meses, ano, mesRef, opcoes]);
   const temAlgumDado = real.temDado.some(Boolean);
@@ -156,16 +145,19 @@ export default function RitoDeGestaoView() {
     const dado = (i: number, v: number): number | null => (real.temDado[i] ? v : null);
     let geral: (string | number | null)[][];
     if (area === "todas") {
-      const e = real.empresa, m = metasDerivadas.empresa;
-      geral = [["Mês", "Faturamento realizado", "Faturamento meta", "Resultado operacional realizado", "Resultado operacional meta", "Custo ADM realizado", "Custo ADM meta", "Lucro realizado", "Lucro meta"]];
-      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, e.faturamento[i]), m.faturamento[i], dado(i, e.resultado[i]), m.resultado[i], dado(i, e.custoAdm[i]), m.custoAdm[i], dado(i, e.lucro[i]), m.lucro[i]]));
-      geral.push([`Acumulado até ${mesCurto(mesChave)}`, somar(e.faturamento.slice(0, ate + 1)), somar(m.faturamento.slice(0, ate + 1)), somar(e.resultado.slice(0, ate + 1)), somar(m.resultado.slice(0, ate + 1)), somar(e.custoAdm.slice(0, ate + 1)), somar(m.custoAdm.slice(0, ate + 1)), somar(e.lucro.slice(0, ate + 1)), somar(m.lucro.slice(0, ate + 1))]);
+      const e = real.empresa;
+      const fat = resumirNumero(e.faturamento, real.temDado, ate), ro = resumirNumero(e.resultado, real.temDado, ate), adm = resumirNumero(e.custoAdm, real.temDado, ate), lu = resumirNumero(e.lucro, real.temDado, ate);
+      geral = [["Mês", "Faturamento", "Resultado operacional", "Margem", "Custo ADM", "Lucro"]];
+      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, e.faturamento[i]), dado(i, e.resultado[i]), real.temDado[i] ? margemDe(e.resultado[i], e.faturamento[i]) : null, dado(i, e.custoAdm[i]), dado(i, e.lucro[i])]));
+      geral.push(["Média mensal", fat.media, ro.media, fat.media !== null && ro.media !== null ? margemDe(ro.media, fat.media) : null, adm.media, lu.media]);
+      geral.push([`Acumulado até ${mesCurto(mesChave)}`, fat.acumulado, ro.acumulado, margemDe(ro.acumulado, fat.acumulado), adm.acumulado, lu.acumulado]);
     } else {
-      const s = real.areas[area], m = metasDerivadas.areas[area];
-      geral = [["Mês", "Faturamento realizado", "Faturamento meta", "Resultado operacional realizado", "Resultado operacional meta", "Margem realizada", "Margem meta"]];
-      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, s.faturamento[i]), m.faturamento[i], dado(i, s.resultado[i]), m.resultado[i], real.temDado[i] ? margemDe(s.resultado[i], s.faturamento[i]) : null, margemDe(m.resultado[i], m.faturamento[i])]));
-      const f = somar(s.faturamento.slice(0, ate + 1)), r = somar(s.resultado.slice(0, ate + 1)), fm = somar(m.faturamento.slice(0, ate + 1)), rm = somar(m.resultado.slice(0, ate + 1));
-      geral.push([`Acumulado até ${mesCurto(mesChave)}`, f, fm, r, rm, margemDe(r, f), margemDe(rm, fm)]);
+      const s = real.areas[area];
+      const fat = resumirNumero(s.faturamento, real.temDado, ate), ro = resumirNumero(s.resultado, real.temDado, ate);
+      geral = [["Mês", "Faturamento", "Resultado operacional", "Margem"]];
+      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, s.faturamento[i]), dado(i, s.resultado[i]), real.temDado[i] ? margemDe(s.resultado[i], s.faturamento[i]) : null]));
+      geral.push(["Média mensal", fat.media, ro.media, fat.media !== null && ro.media !== null ? margemDe(ro.media, fat.media) : null]);
+      geral.push([`Acumulado até ${mesCurto(mesChave)}`, fat.acumulado, ro.acumulado, margemDe(ro.acumulado, fat.acumulado)]);
     }
     const ordenados = [...contratos].sort((a, b) => b.acumulado - a.acumulado);
     const faixas = new Map(pareto(ordenados.map((c) => ({ chave: c.codccu, valor: c.acumulado }))).map((p) => [p.chave, p] as const));
@@ -177,9 +169,8 @@ export default function RitoDeGestaoView() {
     const adm: (string | number | null)[][] = [["Núcleo", "CCU", "Pertence a", ...mesesAno.map((m) => mesCurto(m)), "Acumulado", "Participação"]];
     for (const n of nucleos) adm.push([n.nome, n.codccu, n.deArea ? ROTULO_PARTE[n.deArea] ?? "Estrutura da empresa" : "Estrutura da empresa", ...n.total.map((v, i) => dado(i, v)), n.acumulado, n.participacao]);
     adm.push(["Custo ADM (total)", "", "", ...real.empresa.custoAdm.map((v, i) => dado(i, v)), somar(real.empresa.custoAdm.slice(0, ate + 1)), null]);
-    adm.push(["Meta (teto)", "", "", ...metasDerivadas.empresa.custoAdm, somar(metasDerivadas.empresa.custoAdm.slice(0, ate + 1)), null]);
-    const pct = { "Margem": "percentual", "Margem realizada": "percentual", "Margem meta": "percentual", "Participação": "percentual" } as const;
-    return [abaDeLinhas("Resultado geral", geral, nota, true, pct), abaDeLinhas("Por contrato", porContrato, nota, false, pct), abaDeLinhas("Custo ADM", adm, nota, false, pct)];
+    const pct = { "Margem": "percentual", "Participação": "percentual" } as const;
+    return [abaDeLinhas("Resultado geral", geral, nota, true, pct), abaDeLinhas("Por contrato", porContrato, nota, false, pct), abaDeLinhas("Custo ADM", adm, nota, true, pct)];
   };
 
   return (
@@ -187,83 +178,75 @@ export default function RitoDeGestaoView() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-gray-900">Rito de Gestão</h1>
-          <p className="mt-1 max-w-3xl text-[14px] leading-relaxed text-gray-500">Faturamento, resultado operacional, custo ADM e lucro contra as metas do ano, por área e por contrato. Os números são os mesmos do Resultado Operacional: o que se digita aqui são só as metas.</p>
+          <p className="mt-1 max-w-3xl text-[14px] leading-relaxed text-gray-500">Os gráficos que a diretoria já conhece da Plataforma de Gestão, com os números dos módulos Contratos, Financeiro e Comercial, direto do Senior. Nada é digitado aqui.</p>
           {atualizacao && <p className="mt-1.5 text-xs text-gray-500">Atualização: {atualizacao}</p>}
         </div>
-        <BotaoExcel arquivo={`rito-de-gestao-${ano}`} gerar={exportarTudo} desabilitado={metasCarga.estado !== "ok" || !temAlgumDado} />
+        {financeira && <BotaoExcel arquivo={`rito-de-gestao-${ano}`} gerar={exportarTudo} desabilitado={!temAlgumDado} />}
       </header>
 
-      <section aria-label="Filtros do Rito de Gestão" className="rounded-2xl border border-gray-100 bg-white p-4 shadow-soft">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Segmentado rotulo="Ano" valor={String(ano)} opcoes={anos.map((a) => ({ id: String(a), rotulo: String(a) }))} onMudar={(v) => mudarUrl({ ano: v, mes: null })} />
-            <label className="flex items-center gap-2">
-              <span className="text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Mês de referência</span>
-              <select value={mesRef} onChange={(e) => mudarUrl({ mes: String(Number(e.target.value) + 1) })} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[13px] text-gray-800 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
-                {mesesDoAno(ano).map((m, i) => <option key={m} value={i}>{maiusculaInicial(mesLongo(m))}{real.temDado[i] ? (m === mesParcial ? " (em andamento)" : "") : " (sem dados)"}</option>)}
-              </select>
-            </label>
+      {aba !== "comercial" && (
+        <section aria-label="Filtros do Rito de Gestão" className="rounded-2xl border border-gray-100 bg-white p-4 shadow-soft">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmentado rotulo="Ano" valor={String(ano)} opcoes={anos.map((a) => ({ id: String(a), rotulo: String(a) }))} onMudar={(v) => mudarUrl({ ano: v, mes: null })} />
+              <label className="flex items-center gap-2">
+                <span className="text-[11.5px] font-semibold uppercase tracking-wide text-gray-500">Mês de referência</span>
+                <select value={mesRef} onChange={(e) => mudarUrl({ mes: String(Number(e.target.value) + 1) })} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[13px] text-gray-800 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+                  {mesesDoAno(ano).map((m, i) => <option key={m} value={i}>{maiusculaInicial(mesLongo(m))}{real.temDado[i] ? (m === mesParcial ? " (em andamento)" : "") : " (sem dados)"}</option>)}
+                </select>
+              </label>
+            </div>
+            {(aba === "geral" || aba === "contratos") && (
+              <Segmentado<FiltroArea> rotulo="Área" valor={area} onMudar={(v) => mudarUrl({ area: v === "todas" ? null : v })} opcoes={[{ id: "todas", rotulo: "Empresa" }, { id: "ENGENHARIA", rotulo: "Engenharia" }, { id: "AMBIENTAL", rotulo: "Ambiental" }]} />
+            )}
+            {financeira && (
+              <Segmentado rotulo="Receita" valor={liquida ? "liquida" : "bruta"} onMudar={(v) => mudarUrl({ rec: v === "bruta" ? "bruta" : null })} opcoes={[{ id: "liquida", rotulo: "Líquida", ajuda: "Receita depois das retenções de imposto das notas" }, { id: "bruta", rotulo: "Bruta", ajuda: "Receita das notas, sem descontar as retenções" }]} />
+            )}
+            {financeira && temCompetencia && (
+              <Segmentado rotulo="Custo por" valor={base} onMudar={(v) => mudarUrl({ base: v === "competencia" ? "competencia" : null })} opcoes={[{ id: "pagamento", rotulo: "Pagamento", ajuda: "Custo no mês em que foi pago" }, { id: "competencia", rotulo: "Competência", ajuda: "Custo no mês a que se refere (vale de 2026 em diante)" }]} />
+            )}
           </div>
-          {(aba === "geral" || aba === "contratos") && (
-            <Segmentado<FiltroArea> rotulo="Área" valor={area} onMudar={(v) => mudarUrl({ area: v === "todas" ? null : v })} opcoes={[{ id: "todas", rotulo: "Empresa" }, { id: "ENGENHARIA", rotulo: "Engenharia" }, { id: "AMBIENTAL", rotulo: "Ambiental" }]} />
-          )}
-          <Segmentado rotulo="Receita" valor={liquida ? "liquida" : "bruta"} onMudar={(v) => mudarUrl({ rec: v === "bruta" ? "bruta" : null })} opcoes={[{ id: "liquida", rotulo: "Líquida", ajuda: "Receita depois das retenções de imposto das notas" }, { id: "bruta", rotulo: "Bruta", ajuda: "Receita das notas, sem descontar as retenções" }]} />
-          {temCompetencia && (
-            <Segmentado rotulo="Custo por" valor={base} onMudar={(v) => mudarUrl({ base: v === "competencia" ? "competencia" : null })} opcoes={[{ id: "pagamento", rotulo: "Pagamento", ajuda: "Custo no mês em que foi pago" }, { id: "competencia", rotulo: "Competência", ajuda: "Custo no mês a que se refere (vale de 2026 em diante)" }]} />
-          )}
-        </div>
-      </section>
+        </section>
+      )}
 
       <div className="space-y-2">
-        {!!dados.faturamentoErro && <Aviso tom="atencao">Não foi possível ler a receita do Senior agora, então o faturamento pode estar incompleto. Detalhe: {dados.faturamentoErro}</Aviso>}
-        {!!dados.selecaoAtiva && (
+        {financeira && !!dados.faturamentoErro && <Aviso tom="atencao">Não foi possível ler a receita do Senior agora, então o faturamento pode estar incompleto. Detalhe: {dados.faturamentoErro}</Aviso>}
+        {(financeira || aba === "carteira") && !!dados.selecaoAtiva && (
           <Aviso tom="atencao">
             O filtro de contratos do topo da página está ligado ({dados.selecaoAtiva} {dados.selecaoAtiva === 1 ? "contrato escolhido" : "contratos escolhidos"}): estes números são só desses contratos, não os da empresa.{" "}
             <button type="button" className="font-semibold underline" onClick={() => { gravarSelecao(null); window.location.reload(); }}>Ver todos os contratos</button>
           </Aviso>
         )}
-        {!dados.podePessoal && <Aviso tom="atencao">Você não tem acesso ao custo de pessoal: o resultado operacional, o custo ADM e o lucro mostrados aqui estão sem a folha e por isso aparecem diferentes das metas. Peça ao administrador a liberação de Custo de pessoal.</Aviso>}
-        {mesesSemFolha.length > 0 && <Aviso tom="atencao">A folha ainda não foi carregada em {mesesSemFolha.map((m) => mesCurto(m)).join(", ")}: nesses meses o custo de pessoal está zerado, então o resultado operacional e o lucro aparecem acima do real e o custo ADM abaixo.</Aviso>}
-        {temSemArea && aba !== "metas" && <Aviso tom="info">Há contratos sem área no cadastro: {semAreaNoAno !== 0 ? `${semAreaNoAno.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} de faturamento em ${ano} ` : ""}entram nos números da empresa, mas não em Engenharia nem em Ambiental. Defina a área em Contratos para separar.</Aviso>}
-        {metas && !metasPreenchidas(metas) && aba !== "metas" && (
-          <Aviso tom="info">
-            As metas de {ano} ainda não foram cadastradas: os painéis mostram só o realizado, sem comparação.{" "}
-            {podeEditar ? <button type="button" className="font-semibold underline" onClick={() => mudarUrl({ aba: "metas" })}>Cadastrar as metas</button> : "Peça a quem tem o nível Editar neste módulo para cadastrar."}
-          </Aviso>
-        )}
+        {financeira && !dados.podePessoal && <Aviso tom="atencao">Você não tem acesso ao custo de pessoal: o resultado operacional, o custo ADM e o lucro mostrados aqui estão sem a folha, então não são os números da empresa. Peça ao administrador a liberação de Custo de pessoal.</Aviso>}
+        {financeira && mesesSemFolha.length > 0 && <Aviso tom="atencao">A folha ainda não foi carregada em {mesesSemFolha.map((m) => mesCurto(m)).join(", ")}: nesses meses o custo de pessoal está zerado, então o resultado operacional e o lucro aparecem acima do real e o custo ADM abaixo.</Aviso>}
+        {financeira && temSemArea && <Aviso tom="info">Há contratos sem área no cadastro: {semAreaNoAno !== 0 ? `${semAreaNoAno.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} de faturamento em ${ano} ` : ""}entram nos números da empresa, mas não em Engenharia nem em Ambiental. Defina a área em Contratos para separar.</Aviso>}
       </div>
 
       <Segmentado<Aba> valor={aba} onMudar={(v) => mudarUrl({ aba: v === "geral" ? null : v })} opcoes={ABAS} />
 
-      {metasCarga.estado === "carregando" && <Esqueleto />}
-      {metasCarga.estado === "erro" && <Aviso tom="erro">{metasCarga.mensagem}</Aviso>}
-      {metasCarga.estado === "ok" && aba === "metas" && (
-        <MetasEditor
-          key={`${ano}-${metasCarga.dados.metas.atualizadoEm ?? "novo"}`} ano={ano} metas={metasCarga.dados.metas} podeEditar={metasCarga.dados.podeEditar}
-          onSalvou={(m) => setMetasCarga((anterior) => (anterior.estado === "ok" ? { estado: "ok", dados: { ...anterior.dados, metas: m } } : anterior))}
-        />
-      )}
-      {metasCarga.estado === "ok" && aba !== "metas" && !temAlgumDado && (
-        <Aviso tom="info">Ainda não há realizado em {ano}: os números entram assim que o Senior trouxer receita e custo do ano. As metas já podem ser cadastradas na aba Metas.</Aviso>
-      )}
-      {metasCarga.estado === "ok" && aba === "geral" && temAlgumDado && (
+      {financeira && !temAlgumDado && <Aviso tom="info">Ainda não há realizado em {ano}: os números entram assim que o Senior trouxer receita e custo do ano.</Aviso>}
+      {aba === "geral" && temAlgumDado && (
         <>
           {area !== "todas" && <Aviso tom="info">Na visão por área aparecem faturamento, resultado operacional e margem. O custo ADM e o lucro são da empresa: escolha Empresa no filtro de área para vê-los.</Aviso>}
-          <PainelGeral ano={ano} mesRef={mesRef} mesParcial={mesParcial} area={area} real={real} realAnt={realAnt} metas={metasDerivadas} />
+          <PainelGeral ano={ano} mesRef={mesRef} mesParcial={mesParcial} area={area} real={real} realAnt={realAnt} />
         </>
       )}
-      {metasCarga.estado === "ok" && aba === "contratos" && temAlgumDado && <PorContrato ano={ano} mesRef={mesRef} mesParcial={mesParcial} area={area} contratos={contratos} temDado={real.temDado} metas={metasDerivadas} />}
-      {metasCarga.estado === "ok" && aba === "adm" && temAlgumDado && <CustoAdmRito ano={ano} mesRef={mesRef} mesParcial={mesParcial} real={real} realAnt={realAnt} metas={metasDerivadas} nucleos={nucleos} />}
+      {aba === "contratos" && temAlgumDado && <PorContrato ano={ano} mesRef={mesRef} mesParcial={mesParcial} area={area} contratos={contratos} temDado={real.temDado} />}
+      {aba === "adm" && temAlgumDado && <CustoAdmRito ano={ano} mesRef={mesRef} mesParcial={mesParcial} real={real} realAnt={realAnt} nucleos={nucleos} />}
+      {aba === "carteira" && <Carteira ano={ano} mesRef={mesRef} mesParcial={mesParcial} />}
+      {aba === "comercial" && <ComercialRito />}
 
       <details className="rounded-2xl border border-gray-100 bg-white p-4 text-[13px] leading-relaxed text-gray-600 shadow-soft">
         <summary className="cursor-pointer text-[13.5px] font-semibold text-gray-800">Como os números são calculados</summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5">
           <li><b>Faturamento:</b> receita dos contratos no mês (líquida das retenções, ou bruta, conforme o filtro), a mesma da tela Receita e Medição.</li>
           <li><b>Resultado operacional:</b> faturamento menos custos e pessoal dos contratos, antes do custo ADM. Os impostos da empresa entram nos contratos (PIS e COFINS pela receita), como no Resultado Operacional.</li>
-          <li><b>Custo ADM:</b> custos e pessoal dos centros administrativos (estrutura da empresa e ADM de área), mais os impostos que ficam nesses centros. A meta é um teto: ficar abaixo dela é bom.</li>
+          <li><b>Custo ADM:</b> custos e pessoal dos centros administrativos (estrutura da empresa e ADM de área), mais os impostos que ficam nesses centros.</li>
           <li><b>Lucro:</b> resultado operacional menos custo ADM. É o resultado de todos os centros somados e fecha ao centavo com o total da empresa no Resultado Operacional.</li>
-          <li><b>Meta:</b> o faturamento e a margem de cada área e o custo ADM são digitados na aba Metas. O resultado operacional da meta é o faturamento vezes a margem, e o lucro da meta é o resultado operacional menos o custo ADM.</li>
+          <li><b>Comparações:</b> a linha tracejada dos gráficos é a média mensal do ano até o mês de referência. Os cartões comparam com o mês anterior e com o mesmo mês do ano anterior (esta só existe de 2027 em diante, porque a competência e o custo de pessoal do Senior só são confiáveis a partir de 2026). Não há meta digitada: tudo vem do que o Senior já registrou.</li>
           <li><b>Acumulado:</b> de janeiro até o mês de referência. O mês em andamento fica hachurado e só entra no acumulado se for o mês de referência.</li>
+          <li><b>Carteira:</b> contratado, medido e saldo de cada contrato vêm da Receita e Medição (pedidos de venda do Senior). A cobertura é o saldo a medir dividido pela média dos últimos 3 meses medidos.</li>
+          <li><b>Comercial:</b> propostas e contratos do módulo Comercial, com as mesmas regras do indicador (taxa de fechamento = valor ganho ÷ valor apresentado, contra a meta do módulo).</li>
           <li><b>Contratos sem área:</b> entram na empresa e no lucro, mas não em Engenharia nem em Ambiental até a área ser definida no cadastro.</li>
         </ul>
       </details>

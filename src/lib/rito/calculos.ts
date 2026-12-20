@@ -1,17 +1,23 @@
-// Rito de Gestao: calculos (PUROS, sem banco). Os numeros do realizado vem do MESMO motor do Resultado Operacional (`LinhaDoResultado`, montada por `montarLinhas`); aqui so' se
-// separam por area, comparam com as metas e agrupam. Nada e' digitado alem das metas (metas.ts).
+// Rito de Gestao: calculos (PUROS, sem banco). Os numeros vem dos MESMOS motores dos modulos que ja existem (Resultado Operacional e Custo por Centro de Custo, Receita e Medicao e Comercial),
+// todos lidos do Senior. A tela monta o realizado em `LinhaDoResultado` (por `montarLinhas`); aqui so' se separa por area, se compara entre meses e se agrupa. Nada e' digitado.
 //
 //   Faturamento            receita liquida (ou bruta, conforme a opcao da tela) dos contratos
 //   Resultado operacional  faturamento - custos - pessoal DOS CONTRATOS, sem o rateio dos nucleos ADM (o custo ADM aparece a parte)
 //   Custo ADM              o que sobra nos centros administrativos: custos + pessoal (inclui o ADM de area e os impostos que ficam la)
 //   Lucro                  resultado operacional - custo ADM = o resultado de TODOS os centros (igual ao do Resultado Operacional, ao centavo)
 //
-// Meta: resultado operacional da meta = faturamento da meta x margem da meta (por area); lucro da meta = resultado operacional da meta - custo ADM da meta.
 // Contrato que ainda nao tem area no cadastro nao some: entra em `semArea` e soma na empresa.
 
-import { AREAS_DO_RITO, type AreaDoRito, type MetasDoAno } from "./metas";
 import { margemDe, mesDoCentro, resumir, type LinhaDoResultado, type Opcoes } from "../resultado/calculo";
 import { admDeArea, type Area as AreaDoCadastro } from "../areas";
+
+export type AreaDoRito = "ENGENHARIA" | "AMBIENTAL";
+export const ROTULO_AREA_RITO: Record<AreaDoRito, string> = { ENGENHARIA: "Engenharia", AMBIENTAL: "Ambiental" };
+
+/** Primeiro ano da tela: a competencia e o custo de pessoal do Senior so' sao confiaveis de 2026 em diante. */
+export const ANO_MINIMO = 2026;
+export const ANO_MAXIMO = 2040;
+export const anoValido = (ano: unknown): ano is number => typeof ano === "number" && Number.isInteger(ano) && ano >= ANO_MINIMO && ano <= ANO_MAXIMO;
 
 const arred = (v: number): number => Math.round(v * 100) / 100 || 0;
 export const somar = (xs: ReadonlyArray<number>): number => arred(xs.reduce((s, x) => s + x, 0));
@@ -30,29 +36,8 @@ export function mesDoAnoAnterior(chave: string): string | null {
   const m = /^(\d{4})-(\d{2})$/.exec(chave);
   return m ? `${Number(m[1]) - 1}-${m[2]}` : null;
 }
-/** Variacao sobre o ano anterior; null quando nao ha base de comparacao (anterior perto de zero). */
+/** Variacao sobre um valor de comparacao; null quando nao ha base (valor perto de zero). */
 export const variacaoPct = (atual: number, anterior: number): number | null => (Math.abs(anterior) < 0.5 ? null : (atual - anterior) / Math.abs(anterior));
-
-// ------------------------------------------------------------------------------------------------ metas derivadas
-
-export type MetasDerivadas = {
-  areas: Record<AreaDoRito, { faturamento: number[]; margem: number[]; resultado: number[] }>;
-  empresa: { faturamento: number[]; resultado: number[]; custoAdm: number[]; lucro: number[] };
-};
-
-export function derivarMetas(m: MetasDoAno): MetasDerivadas {
-  const porArea = (a: AreaDoRito) => {
-    const fat = m.areas[a].faturamento.map(arred);
-    const mar = m.areas[a].margem.slice();
-    return { faturamento: fat, margem: mar, resultado: fat.map((f, i) => arred(f * (mar[i] ?? 0))) };
-  };
-  const areas = { ENGENHARIA: porArea("ENGENHARIA"), AMBIENTAL: porArea("AMBIENTAL") };
-  const soma = (campo: "faturamento" | "resultado") => doze((i) => arred(AREAS_DO_RITO.reduce((s, a) => s + (areas[a][campo][i] ?? 0), 0)));
-  const faturamento = soma("faturamento");
-  const resultado = soma("resultado");
-  const custoAdm = m.custoAdm.map(arred);
-  return { areas, empresa: { faturamento, resultado, custoAdm, lucro: resultado.map((r, i) => arred(r - (custoAdm[i] ?? 0))) } };
-}
 
 // ------------------------------------------------------------------------------------------------ realizado do ano
 
@@ -91,59 +76,42 @@ export function realizadoDoAno(linhas: ReadonlyArray<LinhaDoResultado>, meses: R
 /** Indice (0 a 11) do ultimo mes do ano que tem dado; -1 se nenhum. */
 export const ultimoMesComDado = (temDado: ReadonlyArray<boolean>): number => temDado.lastIndexOf(true);
 
-// ------------------------------------------------------------------------------------------------ realizado x meta
+// ------------------------------------------------------------------------------------------------ um numero ao longo do ano
 
 /** "maior" = quanto mais, melhor (faturamento, resultado, lucro); "menor" = quanto menos, melhor (custo ADM). */
 export type Sentido = "maior" | "menor";
-export type Situacao = "atingida" | "abaixo" | "sem-meta";
 
-/** Realizado / meta; null quando nao ha meta (zero ou negativa: nao existe percentual de atingimento). */
-export const atingimentoDe = (realizado: number, meta: number): number | null => (meta > 0 ? realizado / meta : null);
-
-export function situacaoDe(realizado: number, meta: number, sentido: Sentido): Situacao {
-  if (Math.abs(meta) < 0.005) return "sem-meta";
-  return (sentido === "maior" ? realizado >= meta - 0.005 : realizado <= meta + 0.005) ? "atingida" : "abaixo";
-}
-
-export type ParteDaMeta = { realizado: number; meta: number; atingimento: number | null; saldo: number; situacao: Situacao };
-export type ResumoDaMeta = {
-  mes: ParteDaMeta;
-  acumulado: ParteDaMeta;
-  /** `falta` = o que ainda precisa realizar para fechar a meta do ano (maior) ou o que ainda cabe no teto do ano (menor; negativo = estourou). */
-  ano: { meta: number; falta: number };
+export type ResumoDoNumero = {
+  /** Valor do mes de referencia. */
+  mes: number;
+  /** De janeiro ate o mes de referencia. */
+  acumulado: number;
+  /** Media mensal de janeiro ate o mes de referencia, so' dos meses que tem dado; null se nenhum. */
+  media: number | null;
+  /** O mes imediatamente anterior ao de referencia, quando tem dado; null no primeiro mes ou sem dado. */
+  mesAnterior: number | null;
 };
 
-/** Mes de referencia (0 a 11) e acumulado do ano ate ele, contra a meta. `saldo` positivo = a favor da meta, nos dois sentidos. */
-export function resumirMeta(realizado: ReadonlyArray<number>, meta: ReadonlyArray<number>, mesRef: number, sentido: Sentido): ResumoDaMeta {
+/** Mes de referencia (0 a 11, limitado) de uma serie de 12 meses: valor, acumulado do ano, media mensal e o mes anterior. */
+export function resumirNumero(valores: ReadonlyArray<number>, temDado: ReadonlyArray<boolean>, mesRef: number): ResumoDoNumero {
   const ate = Math.min(Math.max(mesRef, 0), 11);
-  const parte = (re: number, me: number): ParteDaMeta => ({ realizado: re, meta: me, atingimento: atingimentoDe(re, me), saldo: arred(sentido === "maior" ? re - me : me - re), situacao: situacaoDe(re, me, sentido) });
-  const acumRe = somar(realizado.slice(0, ate + 1));
-  const metaAno = somar(meta);
+  const comDado = valores.slice(0, ate + 1).filter((_, i) => temDado[i]);
   return {
-    mes: parte(realizado[ate] ?? 0, meta[ate] ?? 0),
-    acumulado: parte(acumRe, somar(meta.slice(0, ate + 1))),
-    ano: { meta: metaAno, falta: sentido === "maior" ? arred(Math.max(0, metaAno - acumRe)) : arred(metaAno - acumRe) },
+    mes: valores[ate] ?? 0,
+    acumulado: somar(valores.slice(0, ate + 1)),
+    media: comDado.length ? arred(comDado.reduce((s, x) => s + x, 0) / comDado.length) : null,
+    mesAnterior: ate > 0 && temDado[ate - 1] ? valores[ate - 1] ?? 0 : null,
   };
 }
 
-export type ParteDaMargem = { realizado: number | null; meta: number | null; diferenca: number | null; situacao: Situacao };
-export type ResumoDaMargem = { mes: ParteDaMargem; acumulado: ParteDaMargem };
+export type ResumoDaMargem = { mes: number | null; acumulada: number | null };
 
-function parteDaMargem(resultado: number, faturamento: number, resultadoMeta: number, faturamentoMeta: number): ParteDaMargem {
-  const realizado = margemDe(resultado, faturamento);
-  const meta = margemDe(resultadoMeta, faturamentoMeta);
-  const diferenca = realizado !== null && meta !== null ? realizado - meta : null;
-  const situacao: Situacao = realizado === null || meta === null || Math.abs(meta) < 1e-9 ? "sem-meta" : realizado >= meta - 1e-9 ? "atingida" : "abaixo";
-  return { realizado, meta, diferenca, situacao };
-}
-
-/** Margem operacional (resultado / faturamento) do mes de referencia e do acumulado, contra a margem da meta. */
-export function resumirMargem(resultado: ReadonlyArray<number>, faturamento: ReadonlyArray<number>, resultadoMeta: ReadonlyArray<number>, faturamentoMeta: ReadonlyArray<number>, mesRef: number): ResumoDaMargem {
+/** Margem operacional (resultado / faturamento) do mes de referencia e do acumulado ate ele; sem faturamento nao existe margem. */
+export function resumirMargem(resultado: ReadonlyArray<number>, faturamento: ReadonlyArray<number>, mesRef: number): ResumoDaMargem {
   const ate = Math.min(Math.max(mesRef, 0), 11);
-  const ac = (xs: ReadonlyArray<number>) => somar(xs.slice(0, ate + 1));
   return {
-    mes: parteDaMargem(resultado[ate] ?? 0, faturamento[ate] ?? 0, resultadoMeta[ate] ?? 0, faturamentoMeta[ate] ?? 0),
-    acumulado: parteDaMargem(ac(resultado), ac(faturamento), ac(resultadoMeta), ac(faturamentoMeta)),
+    mes: margemDe(resultado[ate] ?? 0, faturamento[ate] ?? 0),
+    acumulada: margemDe(somar(resultado.slice(0, ate + 1)), somar(faturamento.slice(0, ate + 1))),
   };
 }
 
