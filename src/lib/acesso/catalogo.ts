@@ -21,7 +21,7 @@ export type ModuloId =
   | "programacao_pagamento" | "pagamentos_realizados" | "pagamentos_itau" | "conferencia_oc" | "despesas_recorrentes" | "alertas_financeiro" | "notas_fiscais" | "aprovacoes_oc_todas" | "contestacoes_custo"
   | "custo_pessoal" | "pjs_cadastro"
   | "aprovacoes_oc"
-  | "contratos" | "custos" | "medicao" | "previsao" | "p0" | "resultado_operacional" | "aprovacoes_requisicao" | "aprovadores_cc"
+  | "contratos" | "custos" | "medicao" | "previsao" | "p0" | "resultado_operacional" | "rito_gestao" | "aprovacoes_requisicao" | "aprovadores_cc"
   | "usuarios" | "usuarios_senior";
 
 export type ModuloDef = {
@@ -87,6 +87,7 @@ export const MODULOS: ReadonlyArray<ModuloDef> = [
   { id: "previsao", href: "/previsao", label: "Previsão por centro de custo", grupo: "contratos", restrito: false, padraoPapeis: TODOS, descricao: "Previsão mensal" },
   { id: "p0", href: "/p0", label: "P0 dos contratos", grupo: "contratos", restrito: false, padraoPapeis: TODOS, descricao: "Ficha do contrato" },
   { id: "resultado_operacional", href: "/resultado-operacional", label: "Resultado operacional", grupo: "contratos", restrito: false, origem: ["medicao"], padraoPapeis: TODOS, descricao: "Receita, custo e resultado por contrato, com filtros e comparações. Precisa também de Receita e medição" },
+  { id: "rito_gestao", href: "/rito-de-gestao", label: "Rito de Gestão", grupo: "contratos", restrito: true, padraoPapeis: [], descricao: "Faturamento, resultado operacional, custo ADM e lucro por área e por contrato, mais a carteira de medição e o comercial, com os dados dos módulos Contratos, Financeiro e Comercial (Senior). Só consulta; nada é digitado" },
   { id: "aprovacoes_requisicao", href: "/aprovacoes/requisicao", label: "Aprovações de requisição", grupo: "contratos", restrito: true, origem: ["aprovacoes_oc", "aprovacoes_oc_todas"], padraoPapeis: [], descricao: "As requisições de estoque que aguardam a aprovação da pessoa na Senior (precisa do vínculo com o usuário do Senior). Precisa também de Aprovações de OC" },
   { id: "aprovadores_cc", href: "/aprovadores-cc", label: "Aprovadores por centro de custo", grupo: "contratos", restrito: true, origem: ["aprovacoes_oc", "aprovacoes_oc_todas"], padraoPapeis: [], descricao: "Quem aprova OC em cada centro de custo e nível (alçada do Senior, só leitura). Precisa também de Aprovações de OC" },
   // ---- administracao (so' ADMIN)
