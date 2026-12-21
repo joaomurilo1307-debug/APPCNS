@@ -12,6 +12,7 @@ import { dataHoraCurta, mesCurto, mesLongo, moeda, moedaCompacta, percentual } f
 import { GRUPOS_CENTRO, type GrupoCentro } from "@/lib/custoPessoal/escopo";
 import { nomeBonito } from "@/lib/custoPessoal/formato";
 import type { MesConferido } from "@/lib/timesheet/conferencia";
+import { conferirContratosDoRateio, contratosDoRateio, type PessoaDoRateio } from "@/lib/timesheet/porContrato";
 
 type Movimento = { codccu: string; mes: string; saiu: number; entrou: number; nome: string; grupo: GrupoCentro };
 type Resposta = {
@@ -30,20 +31,13 @@ type Resposta = {
   mesesFechados: string[];
   atualizadoEm: string | null;
 };
-type PessoaDoRateio = {
-  tipo: "CLT" | "PJ";
-  nome: string;
-  total: number;
-  origem: { codccu: string; nome: string; valor: number }[];
-  partes: { codccu: string; nome: string; valor: number; pct: number }[];
-};
 
 /** Soma em centavos inteiros (sem ruido de ponto flutuante). */
 const somar = (xs: ReadonlyArray<number>) => xs.reduce((s, v) => s + Math.round(v * 100), 0) / 100;
 const rotuloDoGrupo = (g: GrupoCentro) => GRUPOS_CENTRO.find((x) => x.id === g)?.rotulo ?? "";
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export default function RateioTimesheetView() {
+export default function RateioTimesheetView({ embutido = false, mesInicial = null }: { embutido?: boolean; mesInicial?: string | null }) {
   const [dados, setDados] = useState<Resposta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [mesEscolhido, setMesEscolhido] = useState<string | null>(null);
@@ -51,6 +45,7 @@ export default function RateioTimesheetView() {
   const [abrindo, setAbrindo] = useState(false);
   const [erroPessoas, setErroPessoas] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
+  const [modoDaLista, setModoDaLista] = useState<"pessoa" | "contrato">("pessoa");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,8 +63,8 @@ export default function RateioTimesheetView() {
   const mes: MesConferido | null = useMemo(() => {
     if (!dados || dados.meses.length === 0) return null;
     const comDivisao = dados.meses.filter((m) => m.pessoasClt + m.pessoasPj > 0);
-    return dados.meses.find((m) => m.mes === mesEscolhido) ?? comDivisao[comDivisao.length - 1] ?? dados.meses[dados.meses.length - 1];
-  }, [dados, mesEscolhido]);
+    return dados.meses.find((m) => m.mes === mesEscolhido) ?? dados.meses.find((m) => m.mes === mesInicial) ?? comDivisao[comDivisao.length - 1] ?? dados.meses[dados.meses.length - 1];
+  }, [dados, mesEscolhido, mesInicial]);
 
   const movimentos = useMemo(() => {
     if (!dados || !mes) return [];
@@ -88,7 +83,7 @@ export default function RateioTimesheetView() {
         <b>Como funciona:</b> quem tem o timesheet aprovado no mês (CLT e PJ do DP) tem o custo do mês dividido entre os contratos, pelas horas lançadas em cada um. Quem não tem timesheet aprovado fica no centro de custo de origem.
       </p>
       <p>
-        Esta aba mostra, mês a mês, quanto foi dividido, o que cada centro enviou e recebeu, e se o total de antes e o de depois é o mesmo, ao centavo. O custo dos núcleos ADM de quem <b>não</b> faz timesheet tem outra regra: aba <b>Rateio ADM</b>.
+        {embutido ? "Aqui" : "Esta aba"} mostra, mês a mês, quanto foi dividido, o que cada centro enviou e recebeu, pessoa a pessoa e contrato a contrato, e se o total de antes e o de depois é o mesmo, ao centavo. O custo dos núcleos ADM de quem <b>não</b> faz timesheet tem outra regra: {embutido ? <>o <b>Rateio ADM</b>, na outra parte deste demonstrativo.</> : <>aba <b>Rateio ADM</b>.</>}
       </p>
     </div>
   );
@@ -117,6 +112,9 @@ export default function RateioTimesheetView() {
   const lista = pessoas && pessoas.mes === mes.mes ? pessoas.lista : null;
   const filtro = semAcento(busca.trim());
   const listaVisivel = lista ? lista.filter((p) => !filtro || semAcento(p.nome).includes(filtro)) : [];
+  // a mesma lista, contrato a contrato (so' as pessoas da busca): o que cada contrato recebeu, de quem, com a parte das horas
+  const contratosDaLista = contratosDoRateio(listaVisivel);
+  const conferenciaDosContratos = conferirContratosDoRateio(listaVisivel);
   const horasTexto = (h: number) => `${h.toLocaleString("pt-BR")} h`;
   const pendencias = info.contratosSemCentro.length > 0 || info.semLigacao > 0 || info.homonimos > 0 || info.aproximadas > 0 || info.conflitos > 0;
 
@@ -151,6 +149,9 @@ export default function RateioTimesheetView() {
         for (const x of p.partes) linhas.push([mesCurto(pessoas!.mes), nomeBonito(p.nome), p.tipo, p.total, origem, `${x.nome} (CCU ${x.codccu})`, x.pct, x.valor]);
       }
       abas.push(abaDeLinhas("Pessoa a pessoa", linhas, `Pessoa a pessoa em ${mesLongo(pessoas!.mes)}. Dado de remuneração: uso restrito.`));
+      const porContrato: (string | number)[][] = [["Mês", "Contrato", "CCU", "Pessoa", "Tipo", "% das horas", "Valor no contrato", "Total do contrato"]];
+      for (const c of contratosDoRateio(lista)) for (const x of c.pessoas) porContrato.push([mesCurto(pessoas!.mes), c.nome, c.codccu, nomeBonito(x.nome), x.tipo, x.pct, x.valor, c.total]);
+      abas.push(abaDeLinhas("Contrato a contrato", porContrato, `Contrato a contrato em ${mesLongo(pessoas!.mes)}: quem teve o custo dividido para cada contrato. Dado de remuneração: uso restrito.`));
     }
     return abas;
   };
@@ -159,7 +160,7 @@ export default function RateioTimesheetView() {
     <div className="space-y-5">
       <Cartao
         titulo="Rateio timesheet"
-        subtitulo="Conferência: o custo de pessoal dividido pelas horas aprovadas no timesheet. Já vale nas telas de custo e no Resultado Operacional."
+        subtitulo={embutido ? "O custo de pessoal dividido pelas horas aprovadas no timesheet. Já vale no Pessoal dos contratos, aqui e no Resultado Operacional." : "Conferência: o custo de pessoal dividido pelas horas aprovadas no timesheet. Já vale nas telas de custo e no Resultado Operacional."}
         acao={<BotaoExcel arquivo="rateio-timesheet-custo-de-pessoal" gerar={abasExcel} />}
       >
         {explicacao}
@@ -272,7 +273,16 @@ export default function RateioTimesheetView() {
         )}
       </Cartao>
 
-      <Cartao titulo="Pessoa a pessoa" subtitulo={`Quem teve o custo dividido em ${mesLongo(mes.mes)}, de onde saiu e para onde foi · dado de remuneração: uso restrito`}>
+      <Cartao
+        titulo="Pessoa a pessoa e contrato a contrato" subtitulo={`Quem teve o custo dividido em ${mesLongo(mes.mes)}, de onde saiu, para onde foi e o que cada contrato recebeu · dado de remuneração: uso restrito`}
+        acao={lista && lista.length > 0 ? (
+          <div className="flex gap-1.5" role="tablist" aria-label="Forma de ver a divisão">
+            {([["pessoa", "Por pessoa"], ["contrato", "Por contrato"]] as const).map(([id, rotulo]) => (
+              <button key={id} type="button" role="tab" aria-selected={modoDaLista === id} onClick={() => setModoDaLista(id)} className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition ${modoDaLista === id ? "border-brand bg-brand text-white" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}>{rotulo}</button>
+            ))}
+          </div>
+        ) : undefined}
+      >
         {lista === null ? (
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={abrirPessoas} disabled={abrindo} className="rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-[13px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">{abrindo ? "Abrindo…" : `Abrir a lista de ${mesLongo(mes.mes)}`}</button>
@@ -287,6 +297,8 @@ export default function RateioTimesheetView() {
               <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pessoa" aria-label="Buscar pessoa" className="w-64 max-w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[13.5px] focus:border-brand focus:outline-none" />
               <span className="text-[12px] text-gray-500">{listaVisivel.length} de {lista.length} pessoas</span>
             </div>
+            {modoDaLista === "pessoa" ? (
+            <>
             <div className="overflow-x-auto rounded-xl border border-gray-100">
               <table className="w-full min-w-[860px] text-[13px] tabular-nums">
                 <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
@@ -315,6 +327,41 @@ export default function RateioTimesheetView() {
               </table>
             </div>
             <p className="mt-3 text-[12px] leading-snug text-gray-500">&quot;Fecha?&quot; = a soma do que foi dividido é igual ao custo da pessoa no mês. A parcela é a das horas aprovadas em cada contrato.</p>
+            </>
+            ) : (
+            <>
+              <div className="overflow-x-auto rounded-xl border border-gray-100">
+                <table className="w-full min-w-[720px] text-[13px] tabular-nums" aria-label="Timesheet contrato a contrato">
+                  <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Contrato</th>
+                      <th className="px-2.5 py-2 text-left">Pessoas que tiveram o custo dividido para ele</th>
+                      <th className="border-l border-gray-200 px-3 py-2 text-right">Recebeu pelo timesheet</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contratosDaLista.map((c) => (
+                      <tr key={c.codccu} data-ccu={c.codccu} className="border-t border-gray-100 align-top">
+                        <td className="px-3 py-1.5"><span className="font-medium text-gray-900">{c.nome}</span><span className="ml-2 text-[11px] text-gray-400">CCU {c.codccu}</span><span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500">{c.pessoas.length} {c.pessoas.length === 1 ? "pessoa" : "pessoas"}</span></td>
+                        <td className="px-2.5 py-1.5 text-[12.5px] text-gray-700">{c.pessoas.map((x, k) => <div key={`${x.tipo}|${x.nome}|${k}`}>{nomeBonito(x.nome)} <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10.5px] text-gray-500">{x.tipo}</span> <span className="text-gray-500">{percentual(x.pct, 1)} das horas · {moeda(x.valor)}</span></div>)}</td>
+                        <td className="border-l border-gray-100 px-3 py-1.5 text-right font-semibold text-gray-900">{moeda(c.total)}</td>
+                      </tr>
+                    ))}
+                    <tr className="border-t-2 border-gray-200 bg-gray-50/80 font-semibold text-gray-900">
+                      <td className="px-3 py-2">Total dividido</td>
+                      <td />
+                      <td className="border-l border-gray-200 px-3 py-2 text-right">{moeda(conferenciaDosContratos.dividido)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p role="status" className={`mt-3 text-[12px] leading-snug ${conferenciaDosContratos.fecha ? "text-emerald-800" : "font-medium text-red-700"}`}>
+                {conferenciaDosContratos.fecha
+                  ? `✓ A soma dos contratos (${moeda(conferenciaDosContratos.dividido)}) é igual ao custo das ${listaVisivel.length} ${listaVisivel.length === 1 ? "pessoa" : "pessoas"} no mês (${moeda(conferenciaDosContratos.custoDasPessoas)}), ao centavo.`
+                  : `Não fecha: os contratos somam ${moeda(conferenciaDosContratos.dividido)} e as pessoas custam ${moeda(conferenciaDosContratos.custoDasPessoas)}. Avise o Núcleo de Inovação.`}
+              </p>
+            </>
+            )}
           </>
         )}
       </Cartao>

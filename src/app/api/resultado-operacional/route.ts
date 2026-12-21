@@ -15,7 +15,7 @@ import type { AjusteNotaPj } from "@/lib/pjs/mesclar";
 import { ajustesDeNotasPj } from "@/lib/pjs/mesclarServidor";
 import { carregarLinhasSemRateio, custoRateado } from "@/lib/timesheet/servidor";
 import { rateioAdmDoBanco } from "@/lib/rateioAdm/servidor";
-import { movimentosDoRateioAdm, PESO_PESSOAS_PADRAO } from "@/lib/rateioAdm/calculo";
+import { movimentosDoRateioAdm, movimentosPjDoRateioAdm, PESO_PESSOAS_PADRAO } from "@/lib/rateioAdm/calculo";
 import { CCU_FINANCEIRO, redistribuirImpostos, type ImpostosDoCentro } from "@/lib/resultado/impostos";
 import { impostosLancados } from "@/lib/resultado/impostosServidor";
 
@@ -32,6 +32,8 @@ import { impostosLancados } from "@/lib/resultado/impostosServidor";
 // Impostos da empresa (17/12/2026, pedido do Joao): o PIS e a COFINS que a empresa paga, lancados quase todos nos centros administrativos, passam para os contratos pela receita bruta de cada
 // mes, e os demais impostos vao para o ADM Financeiro (src/lib/resultado/impostos.ts). A conta e' feita com TODOS os contratos (o peso de um depende dos outros); so' os centros que a pessoa ve
 // saem em `centros[].impostosEmpresa` (as duas bases do custo: o navegador escolhe). Soma zero em cada mes: o total da empresa nao muda. Falhou? Os impostos ficam onde estao.
+// CLT x PJ (Rito de Gestao, 21/12/2026): `centros[].pj` abre o PJ do `pessoal` de cada centro em tres partes (lancado pelo DP, efeito do timesheet e rateio ADM); o CLT e' o resto
+// (pessoal - PJ), calculado na tela, entao CLT + PJ e' sempre o `pessoal`, ao centavo. So' informa: se algo falhar `pj` vai null e a tela nao abre o pessoal em CLT e PJ.
 
 const MES_ISO = (m: string) => `${m}-01T00:00:00.000Z`;
 const centavos = (v: number) => Math.round(v * 100) / 100;
@@ -117,6 +119,8 @@ export async function GET() {
   let rateioAdm: { ativo: boolean; pesoPessoas: number; comSemNota: boolean; erro?: boolean; referencias?: { mes: string; referencia: string }[] } | null = null;
   const rateioAdmPorCentro = new Map<string, number[]>();
   const timesheetPorCentro = new Map<string, number[]>();
+  const pjPorCentro = new Map<string, { lancado: number[]; timesheet: number[]; rateioAdm: number[] }>();
+  let pjDisponivel = true;
   if (podePessoal) {
     // folha CLT e PJ ja divididos pelo timesheet aprovado (a soma dos centros e' a mesma de antes; sem timesheet aprovado nada muda). As linhas de antes ficam guardadas: a diferenca e' o efeito do timesheet.
     const original = await carregarLinhasSemRateio(prisma);
@@ -171,6 +175,29 @@ export async function GET() {
       timesheetPorCentro.set(codccu, meses.map((_, i) => centavos((d[i] ?? 0) - (a[i] ?? 0))));
     }
 
+    // PJ de cada centro (so' o PJ; o CLT e' o resto): o que o DP lancou, o que o timesheet moveu (depois - antes) e, mais abaixo, a parte PJ do rateio ADM
+    const pjDo = (codccu: string) => {
+      let p = pjPorCentro.get(codccu);
+      if (!p) {
+        p = { lancado: meses.map(() => 0), timesheet: meses.map(() => 0), rateioAdm: meses.map(() => 0) };
+        pjPorCentro.set(codccu, p);
+      }
+      return p;
+    };
+    for (const l of original.pj) {
+      const i = meses.indexOf(l.mes);
+      if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
+      const p = pjDo(l.codccu);
+      p.lancado[i] += l.valor;
+      p.timesheet[i] -= l.valor;
+    }
+    for (const r of rateado.pj) {
+      const l = r.linha;
+      const i = meses.indexOf(l.mes);
+      if (i < 0 || !podeVerCcu(visao, l.codccu)) continue;
+      pjDo(l.codccu).timesheet[i] += l.valor;
+    }
+
     // Rateio ADM: o custo dos nucleos ADM sai deles e entra nos contratos (soma zero em cada mes). Os pesos dependem de TODOS os contratos (a conta e' feita sem filtro de escopo);
     // so' os centros que a pessoa ve recebem o movimento. Qualquer erro deixa o custo onde esta (os movimentos so' sao aplicados depois de a conta inteira ficar pronta).
     try {
@@ -183,6 +210,17 @@ export async function GET() {
         const serie = rateioAdmPorCentro.get(mv.codccu) ?? meses.map(() => 0);
         serie[i] = Math.round((serie[i] + mv.valor) * 100) / 100;
         rateioAdmPorCentro.set(mv.codccu, serie);
+      }
+      // a parte PJ dos mesmos movimentos: se falhar, so' a abertura do pessoal em CLT e PJ some (o rateio ADM em si ja foi aplicado acima)
+      try {
+        for (const mv of movimentosPjDoRateioAdm(rat.meses)) {
+          const i = meses.indexOf(mv.mes);
+          if (i < 0 || !podeVerCcu(visao, mv.codccu)) continue;
+          pjDo(mv.codccu).rateioAdm[i] += mv.valor;
+        }
+      } catch (e) {
+        console.error("[resultado-operacional] PJ do rateio ADM falhou:", e instanceof Error ? e.message : e);
+        pjDisponivel = false;
       }
       // meses em aberto: a parcela do faturamento usou a proporcao de outro mes (o ultimo fechado); a tela avisa quais
       const referencias = rat.meses.flatMap((m) => (m.faturamentoDe ? [{ mes: m.mes, referencia: m.faturamentoDe }] : []));
@@ -206,6 +244,11 @@ export async function GET() {
   const todosCcus = [...new Set([...ccusComReceita, ...pessoal.keys(), ...timesheetPorCentro.keys(), ...impostosPorCentro.keys(), ...fichas.map((f) => f.codccu)])].filter((c) => podeVerCcu(visao, c));
   const nomes = await nomesDosCentros(prisma, todosCcus);
   const dia = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+  // o PJ de um centro como a API entrega: tres series em centavos exatos (centro sem PJ = zeros)
+  const pjDaApi = (p: { lancado: number[]; timesheet: number[]; rateioAdm: number[] } | undefined) => {
+    const exato = (serie: number[] | undefined) => (serie ?? meses.map(() => 0)).map((v) => centavos(v) || 0);
+    return { lancado: exato(p?.lancado), timesheet: exato(p?.timesheet), rateioAdm: exato(p?.rateioAdm) };
+  };
   const centros = todosCcus.map((codccu) => {
     const f = fichaDe.get(codccu);
     const r = alinharAosMeses(receita.get(codccu), meses);
@@ -227,6 +270,7 @@ export async function GET() {
       pessoal: podePessoal ? pessoal.get(codccu) ?? meses.map(() => 0) : null,
       rateioAdm: podePessoal ? rateioAdmPorCentro.get(codccu) ?? meses.map(() => 0) : null,
       timesheet: podePessoal ? timesheetPorCentro.get(codccu) ?? meses.map(() => 0) : null,
+      pj: podePessoal && pjDisponivel ? pjDaApi(pjPorCentro.get(codccu)) : null,
       impostosEmpresa: impostosPorCentro.get(codccu) ?? null,
     };
   });

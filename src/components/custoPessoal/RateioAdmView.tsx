@@ -33,7 +33,8 @@ const p2 = (v: number) => percentual(v, 2);
 const curto = (v: number) => (v ? moedaCompacta(v).replace("R$ ", "") : "–");
 const OPCOES_PESO = Array.from({ length: 11 }, (_, i) => i * 10);
 
-export default function RateioAdmView() {
+/** `embutido` = dentro do Rito de Gestao: so' o que foi aplicado (60% pessoas + 40% faturamento, com o medido ainda sem nota), sem a simulacao de outros pesos; `mesInicial` abre no mes do Rito. */
+export default function RateioAdmView({ embutido = false, mesInicial = null }: { embutido?: boolean; mesInicial?: string | null }) {
   const [pp, setPp] = useState(60);
   const [comSemNota, setComSemNota] = useState(true);
   const [dados, setDados] = useState<Resposta | null>(null);
@@ -57,8 +58,8 @@ export default function RateioAdmView() {
 
   const mes: MesDoRateioAdm | null = useMemo(() => {
     if (!dados || dados.meses.length === 0) return null;
-    return dados.meses.find((m) => m.mes === mesEscolhido) ?? dados.meses[dados.meses.length - 1];
-  }, [dados, mesEscolhido]);
+    return dados.meses.find((m) => m.mes === mesEscolhido) ?? dados.meses.find((m) => m.mes === mesInicial) ?? dados.meses[dados.meses.length - 1];
+  }, [dados, mesEscolhido, mesInicial]);
 
   if (erro) return <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800">{erro}</div>;
   if (!dados) return <div className="space-y-4" aria-busy><div className="h-28 animate-pulse rounded-2xl bg-gray-200/70" /><div className="h-72 animate-pulse rounded-2xl bg-gray-200/70" /></div>;
@@ -106,19 +107,25 @@ export default function RateioAdmView() {
     <div className="space-y-5">
       <Cartao
         titulo="Rateio ADM"
-        subtitulo="Conferência: o custo de pessoal que fica nos núcleos ADM, dividido entre os contratos. Já entra em Pessoal no Resultado Operacional."
+        subtitulo={embutido ? "O custo de pessoal que fica nos núcleos ADM, dividido entre os contratos. Já entra no Pessoal dos contratos, aqui e no Resultado Operacional." : "Conferência: o custo de pessoal que fica nos núcleos ADM, dividido entre os contratos. Já entra em Pessoal no Resultado Operacional."}
         acao={<BotaoExcel arquivo="rateio-adm-custo-de-pessoal" gerar={abasExcel} />}
       >
         <div className="space-y-3 text-[13.5px] leading-relaxed text-gray-700">
           <p>
-            <b>O que é dividido:</b> o custo de pessoal (folha, provisões, pró-labore e PJ do DP) que fica nos {dados.origensDoRateio.length} núcleos ADM depois do timesheet. Quem faz timesheet continua dividido pelas horas, na aba <b>Rateio timesheet</b>; o que sobra no núcleo dessas pessoas (horas em contrato sem centro, como férias, ou timesheet ainda não aprovado) entra neste rateio.
+            <b>O que é dividido:</b> o custo de pessoal (folha, provisões, pró-labore e PJ do DP) que fica nos {dados.origensDoRateio.length} núcleos ADM depois do timesheet. Quem faz timesheet continua dividido pelas horas, {embutido ? <>na outra parte deste demonstrativo, o <b>Timesheet</b></> : <>na aba <b>Rateio timesheet</b></>}; o que sobra no núcleo dessas pessoas (horas em contrato sem centro, como férias, ou timesheet ainda não aprovado) entra neste rateio.
           </p>
           <p>
             <b>Como é dividido:</b> mês a mês, entre os contratos. O peso do contrato é <b>{pp}% × sua parcela das pessoas</b> (CLT em tempo integral) + <b>{pf}% × sua parcela do faturamento bruto</b>. Um contrato com 20% das pessoas e 10% do faturamento fica com {n2(pp / 100)} × 20% + {n2(pf / 100)} × 10% = <b>{percentual((pp / 100) * 0.2 + (pf / 100) * 0.1, 1)}</b> do custo do mês. A soma das parcelas é feita só entre os contratos, então os pesos fecham em 100% e o custo todo é distribuído.
           </p>
-          <p>
-            <b>Onde entra:</b> este rateio já está em <b>Pessoal</b> no Resultado Operacional: o custo sai dos núcleos ADM e entra nos contratos, e a soma da empresa não muda. O Resultado usa sempre os pesos padrão (60% pessoas e 40% faturamento, com o medido ainda sem nota); mudar os pesos aqui só simula. A aba <b>Custo por centro</b> continua mostrando o custo no centro onde a pessoa está.
-          </p>
+          {embutido ? (
+            <p>
+              <b>Onde entra:</b> este rateio já está no <b>Pessoal</b> dos contratos, aqui no Rito e no Resultado Operacional: o custo sai dos núcleos ADM e entra nos contratos, e a soma da empresa não muda. Os pesos são sempre os mesmos: 60% pessoas e 40% faturamento, com o medido ainda sem nota.
+            </p>
+          ) : (
+            <p>
+              <b>Onde entra:</b> este rateio já está em <b>Pessoal</b> no Resultado Operacional: o custo sai dos núcleos ADM e entra nos contratos, e a soma da empresa não muda. O Resultado usa sempre os pesos padrão (60% pessoas e 40% faturamento, com o medido ainda sem nota); mudar os pesos aqui só simula. A aba <b>Custo por centro</b> continua mostrando o custo no centro onde a pessoa está.
+            </p>
+          )}
           {(pp !== 60 || !comSemNota) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">Você está simulando outros pesos: o Resultado Operacional continua com 60% pessoas, 40% faturamento e o medido ainda sem nota.</p>}
         </div>
         <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 border-t border-gray-100 pt-4">
@@ -128,20 +135,26 @@ export default function RateioAdmView() {
               {dados.meses.map((m) => <option key={m.mes} value={m.mes}>{mesLongo(m.mes).replace(" de ", " ")}{dados.mesesFechados.includes(m.mes) ? "" : " (em aberto)"}</option>)}
             </select>
           </label>
-          <label className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
-            Peso das pessoas
-            <select value={pp} onChange={(e) => setPp(Number(e.target.value))} className="mt-1 block rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[13.5px] font-normal normal-case text-gray-800 focus:border-brand focus:outline-none">
-              {OPCOES_PESO.map((v) => <option key={v} value={v}>{v}%{v === 60 ? " (padrão)" : ""}</option>)}
-            </select>
-          </label>
-          <div className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
-            Peso do faturamento
-            <p className="mt-1 rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-1.5 text-[13.5px] font-normal normal-case text-gray-800">{pf}%</p>
-          </div>
-          <label className="flex items-center gap-2 pb-1.5 text-[13px] text-gray-700">
-            <input type="checkbox" checked={comSemNota} onChange={(e) => setComSemNota(e.target.checked)} className="h-4 w-4 rounded border-gray-300" />
-            Contar no faturamento o que foi medido e ainda não tem nota
-          </label>
+          {embutido ? (
+            <p className="pb-1.5 text-[13px] text-gray-600">Pesos aplicados: <b>{pp}% pessoas</b> + <b>{pf}% faturamento</b> (o medido ainda sem nota conta no faturamento).</p>
+          ) : (
+            <>
+              <label className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
+                Peso das pessoas
+                <select value={pp} onChange={(e) => setPp(Number(e.target.value))} className="mt-1 block rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[13.5px] font-normal normal-case text-gray-800 focus:border-brand focus:outline-none">
+                  {OPCOES_PESO.map((v) => <option key={v} value={v}>{v}%{v === 60 ? " (padrão)" : ""}</option>)}
+                </select>
+              </label>
+              <div className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">
+                Peso do faturamento
+                <p className="mt-1 rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-1.5 text-[13.5px] font-normal normal-case text-gray-800">{pf}%</p>
+              </div>
+              <label className="flex items-center gap-2 pb-1.5 text-[13px] text-gray-700">
+                <input type="checkbox" checked={comSemNota} onChange={(e) => setComSemNota(e.target.checked)} className="h-4 w-4 rounded border-gray-300" />
+                Contar no faturamento o que foi medido e ainda não tem nota
+              </label>
+            </>
+          )}
           {dados.atualizadoEm && <p className="pb-1.5 text-xs text-gray-500">Folha do Senior de {dataHoraCurta(dados.atualizadoEm)}</p>}
         </div>
       </Cartao>

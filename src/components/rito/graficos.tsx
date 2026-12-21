@@ -7,15 +7,15 @@
 import { useId, useState, type PointerEvent as EventoPonteiro, type ReactNode } from "react";
 import { useLargura } from "@/components/custos/graficos";
 import { mesLongo, moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
-import { abreviar, areaSuave, caminhoSuave, escalaDoEixo, maisProximo, retanguloArredondado, trechos, type Ponto } from "@/lib/rito/curva";
+import { abreviar, areaSuave, caminhoSuave, escalaDoEixo, faixaDoMiniGrafico, maisProximo, retanguloArredondado, trechos, type Ponto } from "@/lib/rito/curva";
 import type { PassoDaPonte } from "@/lib/rito/ponte";
 import { abrevDoMes } from "./ui";
 
 export const TINTA = "#1f2937";
-const GRADE = "#e9ecf1";
-const EIXO = "#9aa5b1";
-const TEXTO = "#666666";
-const NEGATIVO = "#d92d20";
+export const GRADE = "#e9ecf1";
+export const EIXO = "#9aa5b1";
+export const TEXTO = "#666666";
+export const NEGATIVO = "#d92d20";
 const DESTAQUE_DO_MES = "rgba(0,169,157,0.07)";
 
 /** As cores de cada serie dos graficos (as mesmas do Resultado Operacional onde a coisa e' a mesma: receita em verde-agua, custo em laranja, pessoal em azul, ADM em violeta). */
@@ -130,23 +130,23 @@ export function GraficoSerie({ meses, series, mesRef, parcial, referencia = null
   const curvasDosDados: Ponto[][] = [];
   const desenhos = series.map((s) => {
     const solidos: string[] = [];
-    const tracejados: string[] = [];
     const areas: string[] = [];
     const soltos: Ponto[] = [];
+    const abertos: Ponto[] = [];
     for (const g of trechos(s.valores)) {
       const pts: Ponto[] = g.map((i) => ({ x: x(i), y: y(s.valores[i] as number) }));
-      if (pts.length === 1) { soltos.push(pts[0]); continue; }
-      curvasDosDados.push(pts);
+      // o mes em andamento nao entra na curva (os custos dele ainda nao estao completos: a linha despencaria ate ele): fica so' o marcador vazado, sobre a faixa hachurada
       const terminaNoAndamento = g[g.length - 1] === parcialIdx;
       const fechados = terminaNoAndamento ? pts.slice(0, -1) : pts;
-      // o degrade acompanha so' o que ja' fechou: o mes em andamento so' ganha o tracejado, sem a cunha de area descendo
-      if (s.area && fechados.length > 1) areas.push(areaSuave(fechados, y(0)));
-      if (terminaNoAndamento) {
-        if (fechados.length > 1) solidos.push(caminhoSuave(fechados));
-        tracejados.push(caminhoSuave(pts.slice(-2)));
-      } else solidos.push(caminhoSuave(pts));
+      if (terminaNoAndamento) abertos.push(pts[pts.length - 1]);
+      if (fechados.length === 1) soltos.push(fechados[0]);
+      if (fechados.length > 1) {
+        curvasDosDados.push(fechados);
+        if (s.area) areas.push(areaSuave(fechados, y(0)));
+        solidos.push(caminhoSuave(fechados));
+      }
     }
-    return { s, solidos, tracejados, areas, soltos };
+    return { s, solidos, areas, soltos, abertos };
   });
 
   const caminhoAnterior = anterior ? trechos(anterior.valores).filter((g) => g.length > 1).map((g) => {
@@ -169,27 +169,39 @@ export function GraficoSerie({ meses, series, mesRef, parcial, referencia = null
   const valorDe = (s: SerieDoGrafico, i: number): number | null => s.valores[i] ?? null;
   const anteriorEmHover = h !== null && anterior ? anterior.valores[h] ?? null : null;
 
+  // legenda so' quando ha o que distinguir (uma curva sozinha ja tem o titulo do quadro)
+  const itensDaLegenda = series.length + (referencia ? 1 : 0) + (anterior ? 1 : 0) + (temAndamento ? 1 : 0);
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-        {series.map((s) => (
-          <span key={s.id} className="flex items-center gap-1.5"><i className="inline-block h-[3px] w-4 rounded-full" style={{ background: s.cor }} />{s.rotulo}</span>
-        ))}
-        {referencia && <span className="flex items-center gap-1.5"><i className="inline-block h-0 w-4 border-t-[1.5px] border-dashed" style={{ borderColor: TEXTO }} />{referencia.rotulo}</span>}
-        {anterior && <span className="flex items-center gap-1.5"><i className="inline-block h-[2px] w-4 rounded-full" style={{ background: EIXO }} />{anterior.rotulo}</span>}
-        {temAndamento && <span className="text-gray-400">tracejado = mês em andamento</span>}
-      </div>
+      {itensDaLegenda > 1 && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+          {series.map((s) => (
+            <span key={s.id} className="flex items-center gap-1.5"><i className="inline-block h-[3px] w-4 rounded-full" style={{ background: s.cor }} />{s.rotulo}</span>
+          ))}
+          {referencia && <span className="flex items-center gap-1.5"><i className="inline-block h-0 w-4 border-t-[1.5px] border-dashed" style={{ borderColor: TEXTO }} />{referencia.rotulo}</span>}
+          {anterior && <span className="flex items-center gap-1.5"><i className="inline-block h-[2px] w-4 rounded-full" style={{ background: EIXO }} />{anterior.rotulo}</span>}
+          {temAndamento && <span className="flex items-center gap-1.5 text-gray-500"><i className="inline-block h-2.5 w-3.5 rounded-[3px] border border-gray-300" style={{ background: "repeating-linear-gradient(45deg,#cbd2da 0 1.5px,transparent 1.5px 5px)" }} />mês em andamento (incompleto)</span>}
+        </div>
+      )}
       <div ref={ref} className="relative w-full">
         <svg width={w} height={altura} role="img" aria-label={`${rotulo}: ${series.map((s) => s.rotulo).join(", ")}, de ${abrevDoMes(meses[0] ?? "")} a ${abrevDoMes(meses[n - 1] ?? "")}`} className="block">
           <defs>
-            {series.filter((s) => s.area).map((s) => (
-              <linearGradient key={s.id} id={`${uid}-${s.id}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor={s.cor} stopOpacity="0.2" />
-                <stop offset="1" stopColor={s.cor} stopOpacity="0.01" />
-              </linearGradient>
-            ))}
+            {series.filter((s) => s.area).map((s) => {
+              // o degrade parte do ponto mais alto da curva e chega a quase nada no ZERO (nunca no fundo do quadro): meses negativos nao ganham area positiva
+              const topo = Math.max(0, ...s.valores.filter((v): v is number => v !== null && Number.isFinite(v)));
+              return (
+                <linearGradient key={s.id} id={`${uid}-${s.id}`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={y(topo)} y2={y(0)}>
+                  <stop offset="0" stopColor={s.cor} stopOpacity="0.2" />
+                  <stop offset="1" stopColor={s.cor} stopOpacity="0.02" />
+                </linearGradient>
+              );
+            })}
+            <clipPath id={`${uid}-pos`}><rect x={m.l} y={m.t} width={areaW} height={Math.max(0, y(0) - m.t)} /></clipPath>
+            <clipPath id={`${uid}-neg`}><rect x={m.l} y={y(0)} width={areaW} height={Math.max(0, m.t + areaH - y(0))} /></clipPath>
+            <pattern id={`${uid}-hach`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#cbd2da" strokeWidth="1.5" /></pattern>
           </defs>
           {mesRef >= 0 && mesRef < n && <rect x={x(mesRef) - passoX / 2} y={m.t} width={passoX} height={areaH} fill={DESTAQUE_DO_MES} />}
+          {temAndamento && <rect x={x(parcialIdx) - passoX / 2} y={m.t} width={passoX} height={areaH} fill={`url(#${uid}-hach)`} opacity={0.55}><title>Mês em andamento: os custos dele ainda não estão completos</title></rect>}
           {escala.marcas.map((v) => (
             <g key={v}>
               <line x1={m.l} x2={w - m.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? EIXO : GRADE} strokeWidth={v === 0 ? 1.2 : 1} />
@@ -199,13 +211,18 @@ export function GraficoSerie({ meses, series, mesRef, parcial, referencia = null
           {meses.map((mes, i) => (
             <text key={mes} x={x(i)} y={altura - 9} textAnchor="middle" fontSize={11} fill={i === mesRef || i === h ? TINTA : TEXTO} fontWeight={i === mesRef || i === h ? 600 : 400}>{abrevDoMes(mes)}{mes === parcial ? "*" : ""}</text>
           ))}
-          {desenhos.map((d) => d.areas.map((a, k) => <path key={`${d.s.id}-a${k}`} d={a} fill={`url(#${uid}-${d.s.id})`} />))}
+          {desenhos.map((d) => d.areas.map((a, k) => (
+            <g key={`${d.s.id}-a${k}`}>
+              <path d={a} fill={`url(#${uid}-${d.s.id})`} clipPath={`url(#${uid}-pos)`} />
+              {escala.min < 0 && <path d={a} fill={NEGATIVO} fillOpacity={0.1} clipPath={`url(#${uid}-neg)`} />}
+            </g>
+          )))}
           {caminhoAnterior.map((d, k) => <path key={`ant${k}`} d={d} fill="none" stroke={EIXO} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />)}
           {desenhos.map((d) => (
             <g key={d.s.id}>
               {d.solidos.map((p, k) => <path key={`s${k}`} d={p} fill="none" stroke={d.s.cor} strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" />)}
-              {d.tracejados.map((p, k) => <path key={`t${k}`} d={p} fill="none" stroke={d.s.cor} strokeWidth={2} strokeLinecap="round" strokeDasharray="5 5" opacity={0.65} />)}
               {d.soltos.map((p, k) => <circle key={`o${k}`} cx={p.x} cy={p.y} r={4} fill={d.s.cor} stroke="#fff" strokeWidth={2} />)}
+              {d.abertos.map((p, k) => <circle key={`ab${k}`} cx={p.x} cy={p.y} r={4.5} fill="#fff" stroke={d.s.cor} strokeWidth={2} />)}
             </g>
           ))}
           {referencia && lugarDaReferencia && (
@@ -250,11 +267,8 @@ export function Sparkline({ valores, cor, mesRef, altura = 44, rotulo }: { valor
   const uid = useId().replace(/:/g, "");
   const nums = valores.filter((v): v is number => v !== null && Number.isFinite(v));
   if (nums.length < 2) return <div style={{ height: altura }} aria-hidden />;
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
-  const folga = (max - min || Math.abs(max) || 1) * 0.16;
-  const lo = min - folga;
-  const hi = max + folga;
+  // faixa minima: uma variacao pequena perto do tamanho do valor nao vira montanha-russa (ver `faixaDoMiniGrafico`)
+  const { lo, hi } = faixaDoMiniGrafico(Math.min(...nums), Math.max(...nums));
   const W = 100;
   const H = 40;
   const n = valores.length;
@@ -268,7 +282,7 @@ export function Sparkline({ valores, cor, mesRef, altura = 44, rotulo }: { valor
         <defs>
           <linearGradient id={`${uid}-g`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={cor} stopOpacity="0.22" /><stop offset="1" stopColor={cor} stopOpacity="0.01" /></linearGradient>
         </defs>
-        {lo < 0 && hi > 0 && <line x1="0" x2={W} y1={py(0)} y2={py(0)} stroke={EIXO} strokeWidth={1} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" opacity={0.7} />}
+        {lo < 0 && hi > 0 && <line x1="0" x2={W} y1={py(0)} y2={py(0)} stroke={EIXO} strokeWidth={1} vectorEffect="non-scaling-stroke" opacity={0.7} />}
         {grupos.map((pts, k) => (
           <g key={k}>
             <path d={areaSuave(pts, H)} fill={`url(#${uid}-g)`} />
@@ -290,17 +304,22 @@ const COR_PASSO: Record<PassoDaPonte["id"], string> = {
 };
 
 /** A ponte "da receita ao lucro" na horizontal: cada linha e' um passo, as barras flutuam de onde o passo anterior parou, e no fim fica o resultado. Cabe em qualquer largura. */
-export function PonteExecutiva({ passos, rotuloBase }: { passos: ReadonlyArray<PassoDaPonte>; rotuloBase: string }) {
+export function PonteExecutiva({ passos, rotuloBase, onAbrir, podeAbrir }: { passos: ReadonlyArray<PassoDaPonte>; rotuloBase: string; onAbrir?: (id: PassoDaPonte["id"]) => void; podeAbrir?: (id: PassoDaPonte["id"]) => boolean }) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const estreito = w < 520;
-  const colL = estreito ? 128 : 178;
+  const colL = estreito ? 136 : 190;
   const colV = estreito ? 92 : 112;
   const colP = estreito ? 0 : 46;
   const linha = 38;
+  const linhaParte = 26;
   const barraH = 16;
+  const barraParteH = 8;
   const larguraBarras = Math.max(60, w - colL - colV - colP - 12);
-  const alt = linha * passos.length + 6;
+  // cada passo ocupa uma linha; as partes dele (CLT e PJ no pessoal; custos dos nucleos e impostos da empresa no custo ADM) ocupam uma linha menor cada, logo abaixo
+  const alturas = passos.map((p) => linha + (p.partes?.length ?? 0) * linhaParte);
+  const topos = alturas.map((_, i) => alturas.slice(0, i).reduce((s, a) => s + a, 0));
+  const alt = alturas.reduce((s, a) => s + a, 0) + 6;
 
   let corrente = 0;
   const geom = passos.map((p) => {
@@ -322,10 +341,10 @@ export function PonteExecutiva({ passos, rotuloBase }: { passos: ReadonlyArray<P
 
   return (
     <div ref={ref} className="relative w-full">
-      <svg width={w} height={alt} role="img" aria-label={`Da receita ao lucro: ${passos.map((p) => `${p.rotulo} ${moeda(p.valor)}`).join("; ")}`} className="block">
+      <svg width={w} height={alt} role="img" aria-label={`Da receita ao lucro: ${passos.map((p) => `${p.rotulo} ${moeda(p.valor)}${p.partes?.length ? ` (${p.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join("; ")})` : ""}`).join("; ")}`} className="block">
         <line x1={sx(0)} x2={sx(0)} y1={0} y2={alt} stroke={EIXO} strokeWidth={1} />
         {geom.map((g, i) => {
-          const topo = i * linha;
+          const topo = topos[i];
           const yBarra = topo + (linha - barraH) / 2;
           const x1 = sx(g.ini);
           const larg = Math.max(2, sx(g.fim) - x1);
@@ -335,15 +354,34 @@ export function PonteExecutiva({ passos, rotuloBase }: { passos: ReadonlyArray<P
           const raios: readonly [number, number, number, number] = total ? (g.p.valor >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4]) : [4, 4, 4, 4];
           const proximo = geom[i + 1];
           const textoValor = g.p.tipo === "menos" ? `−${moedaCompacta(Math.abs(g.p.valor))}` : moedaCompacta(g.p.valor);
+          // o passo abre "de onde vem este numero" (com o teclado tambem: Enter ou espaco)
+          const abre = !!onAbrir && (!podeAbrir || podeAbrir(g.p.id));
           return (
-            <g key={g.p.id} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}>
-              <title>{`${g.p.rotulo}: ${moeda(g.p.valor)}${g.p.pct === null ? "" : ` · ${percentual(g.p.pct, 1)} da ${rotuloBase}`}${g.p.dica ? ` · ${g.p.dica}` : ""}`}</title>
-              <rect x={0} y={topo + 1} width={w} height={linha - 2} rx={8} fill={hover === i ? "#f4f6f8" : "transparent"} />
+            <g
+              key={g.p.id} data-passo={g.p.id} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}
+              role={abre ? "button" : undefined} tabIndex={abre ? 0 : undefined} aria-label={abre ? `${g.p.rotulo}: ver de onde vem este número` : undefined} style={abre ? { cursor: "pointer" } : undefined}
+              onClick={abre ? () => onAbrir?.(g.p.id) : undefined}
+              onKeyDown={abre ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAbrir?.(g.p.id); } } : undefined}
+            >
+              <title>{`${g.p.rotulo}: ${moeda(g.p.valor)}${g.p.pct === null ? "" : ` · ${percentual(g.p.pct, 1)} da ${rotuloBase}`}${g.p.dica ? ` · ${g.p.dica}` : ""}${g.p.partes?.length ? ` · ${g.p.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}` : ""}`}</title>
+              <rect x={0} y={topo + 1} width={w} height={alturas[i] - 2} rx={8} fill={hover === i ? "#f4f6f8" : "transparent"} />
               <text x={8} y={topo + linha / 2 + 4.5} fontSize={13} fill={total ? "#111827" : "#4b5563"} fontWeight={total ? 600 : 400}>{g.p.tipo === "menos" ? "− " : ""}{g.p.rotulo}</text>
               <path d={retanguloArredondado(x1, yBarra, larg, barraH, raios)} fill={cor} />
-              {proximo && <line x1={sx(g.alvo)} x2={sx(g.alvo)} y1={yBarra + barraH} y2={topo + linha + (linha - barraH) / 2} stroke="#c4cad4" strokeWidth={1} strokeDasharray="2 3" />}
+              {proximo && <line x1={sx(g.alvo)} x2={sx(g.alvo)} y1={yBarra + barraH} y2={topos[i + 1] + (linha - barraH) / 2} stroke="#d5dae1" strokeWidth={1} />}
               <text x={w - colP - 6} y={topo + linha / 2 + 4.5} textAnchor="end" fontSize={13} fill={negativoFinal ? NEGATIVO : "#111827"} fontWeight={total ? 600 : 400}>{textoValor}</text>
               {!estreito && g.p.pct !== null && <text x={w - 4} y={topo + linha / 2 + 4.5} textAnchor="end" fontSize={12} fill="#98a2b3">{percentual(g.p.pct, 0)}</text>}
+              {g.p.partes?.map((parte, k) => {
+                const yParte = topo + linha + k * linhaParte;
+                const larguraParte = Math.max(2, sx(g.ini + Math.abs(parte.valor)) - sx(g.ini));
+                return (
+                  <g key={parte.rotulo} data-parte={parte.rotulo}>
+                    <text x={22} y={yParte + linhaParte / 2 + 4} fontSize={12} fill="#6b7280">{estreito && parte.rotulo.length > 18 ? `${parte.rotulo.slice(0, 17)}…` : parte.rotulo}</text>
+                    <path d={retanguloArredondado(x1, yParte + (linhaParte - barraParteH) / 2, larguraParte, barraParteH, [3, 3, 3, 3])} fill={cor} opacity={0.5} />
+                    <text x={w - colP - 6} y={yParte + linhaParte / 2 + 4} textAnchor="end" fontSize={12} fill="#6b7280">{moedaCompacta(parte.valor)}</text>
+                    {!estreito && parte.pct !== null && <text x={w - 4} y={yParte + linhaParte / 2 + 4} textAnchor="end" fontSize={11.5} fill="#98a2b3">{percentual(parte.pct, 0)}</text>}
+                  </g>
+                );
+              })}
             </g>
           );
         })}
@@ -405,7 +443,7 @@ export function CurvaABC({ itens, altura = 290 }: { itens: ReadonlyArray<PontoDa
           ))}
           {zonas.filter((z) => z.ate > z.de).map((z) => (
             <g key={z.id}>
-              {z.de > 0 && <line x1={x(z.de)} x2={x(z.de)} y1={m.t} y2={m.t + areaH} stroke={EIXO} strokeWidth={1} strokeDasharray="2 4" />}
+              {z.de > 0 && <line x1={x(z.de)} x2={x(z.de)} y1={m.t} y2={m.t + areaH} stroke={GRADE} strokeWidth={1} />}
               {x(z.ate) - x(z.de) > 22 && (
                 <g>
                   <rect x={(x(z.de) + x(z.ate)) / 2 - 11} y={4} width={22} height={17} rx={8.5} fill={z.id === "A" ? "#d1fae5" : z.id === "B" ? "#fef3c7" : "#f3f4f6"} />
@@ -445,9 +483,23 @@ export function CurvaABC({ itens, altura = 290 }: { itens: ReadonlyArray<PontoDa
 
 export type SerieEmpilhada = { id: string; rotulo: string; cor: string; valores: ReadonlyArray<number> };
 
-/** Colunas mes a mes divididas por nucleo (o custo ADM de cada mes e de onde ele vem). Segmentos separados por uma folga de 2 px; a ponta de cima arredondada. */
-export function ColunasEmpilhadas({ meses, series, temDado, mesRef, parcial, altura = 290, rotulo }: {
+/**
+ * Colunas divididas em partes (o custo ADM de cada mes e de onde ele vem; o valor fechado de cada ano). Segmentos separados por uma folga de 2 px; a ponta de cima arredondada; o total fica
+ * escrito no topo da coluna (so' no mes de referencia e no que esta sob o mouse quando a coluna e' estreita) e a dica mostra cada parte e o total.
+ * Sem os parametros opcionais as colunas sao meses (abreviados no eixo, por extenso na dica, valores em reais).
+ */
+export function ColunasEmpilhadas({ meses, series, temDado, mesRef, parcial, altura = 290, rotulo, rotuloDoPonto = abrevDoMes, rotuloLongo = mesLongo, formatoValor = moeda, formatoEixo = abreviar, rotuloTotal = "Total do mês" }: {
+  /** Uma chave por coluna (aaaa-mm para meses; qualquer texto para outras colunas, como o ano). */
   meses: ReadonlyArray<string>; series: ReadonlyArray<SerieEmpilhada>; temDado: ReadonlyArray<boolean>; mesRef: number; parcial?: string; altura?: number; rotulo: string;
+  /** Nome curto da coluna no eixo. */
+  rotuloDoPonto?: (chave: string) => string;
+  /** Nome da coluna por extenso, na dica. */
+  rotuloLongo?: (chave: string) => string;
+  /** Valor completo (dica). */
+  formatoValor?: (v: number) => string;
+  /** Valor curto (eixo e topo da coluna). */
+  formatoEixo?: (v: number) => string;
+  rotuloTotal?: string;
 }) {
   const [ref, w] = useLargura<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -471,24 +523,33 @@ export function ColunasEmpilhadas({ meses, series, temDado, mesRef, parcial, alt
 
   const ultimaPositiva = (i: number): number => { for (let k = series.length - 1; k >= 0; k--) if ((series[k].valores[i] ?? 0) > 0) return k; return -1; };
   const ultimaNegativa = (i: number): number => { for (let k = series.length - 1; k >= 0; k--) if ((series[k].valores[i] ?? 0) < 0) return k; return -1; };
+  const totalDe = (i: number): number => empilhado[i].pos + empilhado[i].neg;
+  // o total no topo de todas as colunas so' quando elas sao largas o bastante para os numeros nao se tocarem
+  const totaisEmTodas = passoX >= 46;
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-        {series.map((s) => <span key={s.id} className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: s.cor }} />{s.rotulo}</span>)}
-      </div>
+      {series.length > 1 && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+          {series.map((s) => <span key={s.id} className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: s.cor }} />{s.rotulo}</span>)}
+        </div>
+      )}
       <div ref={ref} className="relative w-full">
         <svg width={w} height={altura} role="img" aria-label={`${rotulo}: ${series.map((s) => s.rotulo).join(", ")}`} className="block">
           {mesRef >= 0 && mesRef < n && <rect x={cx(mesRef) - passoX / 2} y={m.t} width={passoX} height={areaH} fill={DESTAQUE_DO_MES} />}
+          {hover !== null && temDado[hover] && hover !== mesRef && <rect x={cx(hover) - passoX / 2} y={m.t} width={passoX} height={areaH} fill="rgba(15,23,42,0.045)" />}
           {escala.marcas.map((v) => (
             <g key={v}>
               <line x1={m.l} x2={w - m.r} y1={y(v)} y2={y(v)} stroke={v === 0 ? EIXO : GRADE} strokeWidth={v === 0 ? 1.2 : 1} />
-              <text x={m.l - 10} y={y(v) + 4} textAnchor="end" fontSize={11} fill={TEXTO}>{abreviar(v)}</text>
+              <text x={m.l - 10} y={y(v) + 4} textAnchor="end" fontSize={11} fill={TEXTO}>{formatoEixo(v)}</text>
             </g>
           ))}
           {meses.map((mes, i) => (
             <g key={mes} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}>
-              <text x={cx(i)} y={altura - 9} textAnchor="middle" fontSize={11} fill={i === mesRef || i === hover ? TINTA : TEXTO} fontWeight={i === mesRef || i === hover ? 600 : 400}>{abrevDoMes(mes)}{mes === parcial ? "*" : ""}</text>
+              <text x={cx(i)} y={altura - 9} textAnchor="middle" fontSize={11} fill={i === mesRef || i === hover ? TINTA : TEXTO} fontWeight={i === mesRef || i === hover ? 600 : 400}>{rotuloDoPonto(mes)}{mes === parcial ? "*" : ""}</text>
+              {temDado[i] && Math.abs(totalDe(i)) >= 0.005 && (totaisEmTodas || i === mesRef || i === hover) && (
+                <text x={cx(i)} y={y(Math.max(0, empilhado[i].pos)) - 6} textAnchor="middle" fontSize={11} fontWeight={i === mesRef ? 600 : 400} fill={i === mesRef ? TINTA : TEXTO}>{formatoEixo(totalDe(i))}</text>
+              )}
               {temDado[i] && (() => {
                 let acPos = 0;
                 let acNeg = 0;
@@ -514,11 +575,11 @@ export function ColunasEmpilhadas({ meses, series, temDado, mesRef, parcial, alt
         </svg>
         {hover !== null && temDado[hover] && (
           <Dica esquerda={posicaoDaDica(cx(hover), w, 256)} topo={m.t} largura={256}>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-300">{mesLongo(meses[hover])}{meses[hover] === parcial ? " (em andamento)" : ""}</p>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-300">{rotuloLongo(meses[hover])}{meses[hover] === parcial ? " (em andamento)" : ""}</p>
             <div className="space-y-1">
-              {series.filter((s) => (s.valores[hover] ?? 0) !== 0).map((s) => <LinhaDaDica key={s.id} cor={s.cor} rotulo={s.rotulo} valor={moeda(s.valores[hover] ?? 0)} />)}
+              {series.filter((s) => (s.valores[hover] ?? 0) !== 0).map((s) => <LinhaDaDica key={s.id} cor={s.cor} rotulo={s.rotulo} valor={formatoValor(s.valores[hover] ?? 0)} />)}
             </div>
-            <div className="mt-1.5 border-t border-white/20 pt-1.5"><LinhaDaDica rotulo="Total do mês" valor={moeda(empilhado[hover].pos + empilhado[hover].neg)} /></div>
+            <div className="mt-1.5 border-t border-white/20 pt-1.5"><LinhaDaDica rotulo={rotuloTotal} valor={formatoValor(totalDe(hover))} /></div>
           </Dica>
         )}
       </div>

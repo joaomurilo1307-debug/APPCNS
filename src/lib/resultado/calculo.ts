@@ -26,6 +26,9 @@ export type FichaDoCentro = {
   valorContrato: number | null;
 };
 
+/** O PJ de um centro mes a mes em tres partes: o que o DP lancou no centro, o que o timesheet moveu (depois - antes) e a parte PJ do rateio ADM. PJ do mes = a soma das tres. */
+export type PjDoCentro = { lancado: number[]; timesheet: number[]; rateioAdm: number[] };
+
 /** Series mensais de UM centro de custo, todas alinhadas aos mesmos `meses`. `pessoal` = null quando a pessoa nao tem o acesso restrito. */
 export type SeriesDoCentro = {
   receita: number[];
@@ -37,6 +40,8 @@ export type SeriesDoCentro = {
   rateioAdm?: number[] | null;
   /** Quanto do `pessoal` do mes veio da divisao pelo timesheet (negativo no centro que perdeu custo para outros contratos, positivo no que recebeu). So' informa: o `pessoal` ja inclui. */
   timesheet?: number[] | null;
+  /** Quanto do `pessoal` do mes e' PJ, em tres partes (lancado, timesheet e rateio ADM). O CLT e' o resto (pessoal - PJ). So' informa: o `pessoal` ja inclui. Ausente ou null = a tela nao tem a abertura. */
+  pj?: PjDoCentro | null;
   /** Quanto do `custo` do mes e' imposto da empresa (PIS, COFINS, IRPJ...), na regra escolhida na tela. So' informa: o `custo` ja inclui. Ausente = a tela nao tem a informacao. */
   impostos?: number[];
 };
@@ -90,6 +95,8 @@ export function somarSeries(linhas: ReadonlyArray<SeriesDoCentro>, nMeses: numbe
   return {
     receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota),
     rateioAdm: soma1((l) => l.rateioAdm), timesheet: soma1((l) => l.timesheet), ...(linhas.some((l) => l.impostos) ? { impostos: soma1((l) => l.impostos) } : {}),
+    // o PJ so' existe na soma quando algum centro o tem; o centro sem a informacao conta zero (o CLT, que e' o resto, absorve o que faltar)
+    ...(linhas.some((l) => l.pj) ? { pj: { lancado: soma1((l) => l.pj?.lancado), timesheet: soma1((l) => l.pj?.timesheet), rateioAdm: soma1((l) => l.pj?.rateioAdm) } } : {}),
   };
 }
 

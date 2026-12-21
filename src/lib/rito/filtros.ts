@@ -74,6 +74,61 @@ export function filtrosAlterados(f: FiltrosDoRito, clienteValido: string, q: Qua
 /** Os parametros que "restauram o padrao" (todos os filtros de calculo, o periodo fica de fora). */
 export const PARAMETROS_DE_CALCULO = ["vis", "cli", "rec", "tipo", "base", "pes", "imp", "rad", "junto"] as const;
 
+// ------------------------------------------------------------------------------------------------ filtros guardados entre uma tela e outra
+
+/** O que o Rito guarda quando a pessoa sai da tela e volta: a aba, o periodo e os filtros de calculo. A gaveta aberta (contrato, composicao) e' de um momento so' e fica de fora. */
+export const PARAMETROS_SALVOS: ReadonlyArray<string> = ["aba", "ano", "mes", ...PARAMETROS_DE_CALCULO];
+export const CHAVE_DOS_FILTROS_SALVOS = "rito-de-gestao:filtros:v1";
+const TAMANHO_MAXIMO_DO_VALOR = 120;
+type Armazem = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** Os filtros conhecidos do Rito que estao no endereco, na ordem fixa, como texto "a=1&b=2" (so' valores curtos). Vazio = nada para guardar. */
+export function filtrosParaGuardar(p: FonteDeParametros): string {
+  const q = new URLSearchParams();
+  for (const k of PARAMETROS_SALVOS) {
+    const v = p.get(k);
+    if (v !== null && v !== "" && v.length <= TAMANHO_MAXIMO_DO_VALOR) q.set(k, v);
+  }
+  return q.toString();
+}
+
+/** O texto guardado vira so' as chaves conhecidas, com valor curto; texto vazio, estranho ou adulterado vira null (nada a restaurar). Os valores continuam passando pela leitura normal dos filtros. */
+export function filtrosGuardados(texto: string | null | undefined): Record<string, string> | null {
+  if (typeof texto !== "string" || texto === "" || texto.length > 2000) return null;
+  const q = new URLSearchParams(texto);
+  const saida: Record<string, string> = {};
+  for (const k of PARAMETROS_SALVOS) {
+    const v = q.get(k);
+    if (v !== null && v !== "" && v.length <= TAMANHO_MAXIMO_DO_VALOR) saida[k] = v;
+  }
+  return Object.keys(saida).length > 0 ? saida : null;
+}
+
+/** O endereco ja traz algum filtro do Rito (link compartilhado, botao voltar do navegador): ele manda e nada e' restaurado. */
+export function enderecoTemFiltros(p: FonteDeParametros): boolean {
+  return PARAMETROS_SALVOS.some((k) => (p.get(k) ?? "") !== "");
+}
+
+/** Le os filtros guardados; com o armazenamento bloqueado (navegacao privada, politica da empresa) ou com erro, nao restaura nada. */
+export function lerFiltrosGuardados(armazem: Armazem | null): Record<string, string> | null {
+  try {
+    return armazem ? filtrosGuardados(armazem.getItem(CHAVE_DOS_FILTROS_SALVOS)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Guarda os filtros (texto vazio apaga o que estava guardado). Com o armazenamento bloqueado os filtros so' nao ficam guardados: a tela continua funcionando. */
+export function guardarFiltros(armazem: Armazem | null, texto: string): void {
+  try {
+    if (!armazem) return;
+    if (texto) armazem.setItem(CHAVE_DOS_FILTROS_SALVOS, texto);
+    else armazem.removeItem(CHAVE_DOS_FILTROS_SALVOS);
+  } catch {
+    // armazenamento bloqueado: nada a fazer
+  }
+}
+
 /** O endereco do Resultado Operacional com os mesmos criterios e o mesmo periodo (de janeiro ao mes de referencia): e' onde se confere o numero do Rito. */
 export function enderecoDoResultadoOperacional(f: FiltrosDoRito, clienteValido: string, de: string, ate: string): string {
   const q = new URLSearchParams();

@@ -1,30 +1,33 @@
 "use client";
 
-// Rito de Gestao, aba "Comercial": o painel do modulo Comercial (propostas, taxa de fechamento contra a meta, contratos vigentes e vencimentos) e, acima dele, o comparativo por ano
-// que a Plataforma de Gestao mostrava. Os dados e as regras sao os do modulo Comercial (/api/comercial, indicador FOR 7.0.28): nada e' digitado nem recalculado aqui.
+// Rito de Gestao, aba "Comercial": o painel do modulo Comercial (propostas, taxa de fechamento contra a meta, contratos vigentes e vencimentos) e, acima dele, o comparativo por ano e as visoes
+// por setor (Ambiental e Civil) que a Plataforma de Gestao mostrava. Os dados e as regras sao os do modulo Comercial (/api/comercial, indicador FOR 7.0.28): nada e' digitado nem recalculado aqui.
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarrasMes, Legenda, type SerieBarra } from "@/components/comercial/Graficos";
+import { COR_STATUS } from "@/components/comercial/Graficos";
 import VisaoGeral from "@/components/comercial/VisaoGeral";
 import { Cartao } from "@/components/custos/ui";
 import type { ContratoTela, PropostaLeve } from "@/lib/comercial/tipos";
-import { moedaCompacta, percentual } from "@/lib/custos/formato";
-import { comparativoPorAno } from "@/lib/rito/comercial";
+import { moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
+import { comparativoPorAno, type SetorDoComercial } from "@/lib/rito/comercial";
+import { abreviar } from "@/lib/rito/curva";
+import ComercialPorSetor from "./ComercialPorSetor";
+import { ColunasEmpilhadas } from "./graficos";
 import { Aviso } from "./ui";
 
 type Dados = { propostas: PropostaLeve[]; contratos: ContratoTela[] };
 type Carga = { estado: "carregando" } | { estado: "erro"; mensagem: string } | { estado: "ok"; dados: Dados };
 
-const SERIES: SerieBarra[] = [
-  { chave: "ganho", rotulo: "Ganhamos", cor: "#0f9d6b" },
-  { chave: "naoGanho", rotulo: "Demais propostas apresentadas", cor: "#b8c0cc" },
-];
+const COR_DEMAIS = "#b8c0cc";
 
-// O eixo do BarrasMes reserva 52 unidades para os valores; os de centenas de milhoes ("R$ 166,55 mi") pedem mais, senao saem cortados.
-const MARGEM_EIXO = 72;
+/** Hoje no calendario local (aaaa-mm-dd), para quando a tela nao recebe a data do servidor. */
+const hojeLocal = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
-export default function ComercialRito() {
+export default function ComercialRito({ hoje, setorInicial = "todos" }: { hoje?: string; setorInicial?: SetorDoComercial }) {
   const router = useRouter();
   const [carga, setCarga] = useState<Carga>({ estado: "carregando" });
 
@@ -56,14 +59,14 @@ export default function ComercialRito() {
     <div className="space-y-5">
       {anos.length > 0 && (
         <Cartao titulo="Comparativo por ano" subtitulo="Valor das propostas apresentadas em cada ano, separado entre o que fechamos e o restante. A taxa de fechamento é o valor ganho dividido pelo valor apresentado">
-          <BarrasMes
-            meses={anos.map((a) => ({ rotulo: String(a.ano), valores: { ganho: a.ganho, naoGanho: a.naoGanho } }))}
-            series={SERIES}
-            formatar={moedaCompacta}
-            descricao="Valor apresentado por ano, dividido entre o que foi ganho e as demais propostas"
-            margemEsq={MARGEM_EIXO}
+          <ColunasEmpilhadas
+            meses={anos.map((a) => String(a.ano))} temDado={anos.map(() => true)} mesRef={anos.length - 1} rotulo="Valor apresentado por ano, dividido entre o que foi ganho e as demais propostas" altura={280}
+            series={[
+              { id: "ganho", rotulo: "Ganhamos", cor: COR_STATUS.SIM, valores: anos.map((a) => a.ganho) },
+              { id: "naoGanho", rotulo: "Demais propostas apresentadas", cor: COR_DEMAIS, valores: anos.map((a) => a.naoGanho) },
+            ]}
+            rotuloDoPonto={(c) => c} rotuloLongo={(c) => `Ano ${c}`} formatoValor={moeda} formatoEixo={abreviar} rotuloTotal="Total apresentado"
           />
-          <div className="mt-2"><Legenda itens={SERIES.map((s) => ({ rotulo: s.rotulo, cor: s.cor }))} /></div>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse text-[13px]">
               <thead>
@@ -94,6 +97,7 @@ export default function ComercialRito() {
           </div>
         </Cartao>
       )}
+      <ComercialPorSetor propostas={carga.dados.propostas} hoje={hoje ?? hojeLocal()} setorInicial={setorInicial} />
       <VisaoGeral propostas={carga.dados.propostas} contratos={carga.dados.contratos} onAbrir={() => router.push("/comercial")} />
     </div>
   );

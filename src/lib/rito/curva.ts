@@ -99,6 +99,18 @@ export function retanguloArredondado(x: number, y: number, w: number, h: number,
   return `M${r2(x + tl)},${r2(y)} H${r2(x + w - tr)}${arco(tr, x + w, y + tr)} V${r2(y + h - br)}${arco(br, x + w - br, y + h)} H${r2(x + bl)}${arco(bl, x, y + h - bl)} V${r2(y + tl)}${arco(tl, x + tl, y)} Z`;
 }
 
+/**
+ * Faixa vertical do mini grafico dos cartoes. A curva so' pode parecer uma montanha-russa quando a variacao e' grande perto do tamanho do valor: a faixa nunca fica menor que 25% da
+ * grandeza dos valores (e nunca zero), com folga de 14% de cada lado. Valores quase iguais ficam quase retos, no meio do quadro.
+ */
+export function faixaDoMiniGrafico(min: number, max: number): { lo: number; hi: number } {
+  const grande = Math.max(Math.abs(min), Math.abs(max));
+  const span = Math.max(max - min, grande > 0 ? grande * 0.25 : 1);
+  const centro = (max + min) / 2;
+  const folga = span * 0.14;
+  return { lo: centro - span / 2 - folga, hi: centro + span / 2 + folga };
+}
+
 /** Numero curto para o eixo e para rotulos, sem o simbolo de moeda: 1.234.567 = "1,2 mi"; 750.000 = "750 mil"; 980 = "980". */
 export function abreviar(v: number): string {
   const a = Math.abs(v);

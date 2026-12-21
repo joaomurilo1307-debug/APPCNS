@@ -39,6 +39,12 @@ export function Segmentado<T extends string>({ rotulo, valor, opcoes, onMudar, u
   );
 }
 
+/** O nome de um contrato: botao que abre a gaveta dele quando a tela recebe `onAbrir`; sem ela e' so' texto. */
+export function NomeAbre({ nome, codccu, onAbrir, className }: { nome: string; codccu: string; onAbrir?: (codccu: string) => void; className: string }) {
+  if (!onAbrir) return <span className={className} title={nome}>{nome}</span>;
+  return <button type="button" onClick={() => onAbrir(codccu)} title={`${nome} · abrir o contrato`} className={`${className} text-left hover:text-brand`}>{nome}</button>;
+}
+
 const AVISO: Record<"info" | "atencao" | "erro", string> = {
   info: "border-sky-200 bg-sky-50 text-sky-900",
   atencao: "border-amber-200 bg-amber-50 text-amber-900",

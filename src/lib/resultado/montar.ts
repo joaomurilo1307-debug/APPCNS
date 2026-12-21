@@ -4,14 +4,14 @@
 import { chaveMes, contratosNaBase, type BaseMes, type ContratoCusto, type TipoCusto } from "../custos/agregacao";
 import { serieDeCustoContrato } from "../contratos/curvas";
 import { areaDoCentro } from "../areas";
-import type { FichaDoCentro, LinhaDoResultado } from "./calculo";
+import type { FichaDoCentro, LinhaDoResultado, PjDoCentro } from "./calculo";
 import type { ImpostosDoCentro } from "./impostos";
 
 /** Impostos da empresa de um centro, nas duas bases do custo (o navegador escolhe a da tela). */
 export type ImpostosApi = Partial<Record<BaseMes, ImpostosDoCentro>>;
 
 export type CentroDaApi = FichaDoCentro & {
-  receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null; timesheet?: number[] | null; impostosEmpresa?: ImpostosApi | null;
+  receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null; timesheet?: number[] | null; pj?: PjDoCentro | null; impostosEmpresa?: ImpostosApi | null;
 };
 
 /** Escolhas da tela que mudam onde cada custo cai (nenhuma muda a soma da empresa). */
@@ -55,12 +55,14 @@ export function montarLinhas(
     // rateio ADM nos nucleos: tira do pessoal dos contratos o que veio dos nucleos (o dos nucleos volta a ter o custo)
     let pessoal = c.pessoal;
     let rateioAdm = c.rateioAdm;
+    let pj = c.pj;
     if (!rateioAdmNosContratos && c.pessoal && c.rateioAdm) {
       const rateio = c.rateioAdm;
       pessoal = c.pessoal.map((v, i) => centavos(v - (rateio[i] ?? 0)));
       rateioAdm = meses.map(() => 0);
+      if (pj) pj = { ...pj, rateioAdm: meses.map(() => 0) }; // a parte PJ do rateio volta junto: CLT + PJ continua sendo o pessoal
     }
-    return { ...resto, pessoal, rateioAdm, custo, ...(impostos ? { impostos } : {}) };
+    return { ...resto, pessoal, rateioAdm, ...(pj !== undefined ? { pj } : {}), custo, ...(impostos ? { impostos } : {}) };
   });
   // centro que so' tem custo (sem ficha, sem receita, sem folha): aparece mesmo assim, para o custo nao sumir do total
   const conhecidos = new Set(centros.map((c) => c.codccu));
