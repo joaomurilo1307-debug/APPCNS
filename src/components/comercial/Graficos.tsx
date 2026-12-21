@@ -55,12 +55,14 @@ export type SerieBarra = { chave: string; rotulo: string; cor: string };
 export function BarrasMes({ meses, series, formatar, descricao, margemEsq = 52 }: { meses: { rotulo: string; valores: Record<string, number> }[]; series: SerieBarra[]; formatar: (v: number) => string; descricao: string; margemEsq?: number }) {
   const largura = 640;
   const altura = 200;
-  const esq = margemEsq;
   const dir = 8;
   const topo = 10;
   const base = altura - 22;
   const totais = meses.map((m) => series.reduce((s, x) => s + (m.valores[x.chave] ?? 0), 0));
   const max = Math.max(0, ...totais);
+  // o eixo de valores cresce com o maior rotulo (fonte de 9 px, uns 5,4 px por caractere): "R$ 166,55 mi" nao pode ser cortado na borda do grafico
+  const rotulosDoEixo = [0, 0.5, 1].map((f) => (max > 0 ? formatar(max * f) : ""));
+  const esq = Math.max(margemEsq, Math.ceil(Math.max(...rotulosDoEixo.map((t) => t.length)) * 5.4) + 8);
   const escala = max > 0 ? (base - topo) / max : 0;
   const passo = (largura - esq - dir) / Math.max(meses.length, 1);
   const larg = passo * 0.62;

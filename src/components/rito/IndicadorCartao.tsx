@@ -31,7 +31,7 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
-export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota }: {
+export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota, parcial = false, onAbrir }: {
   titulo: string;
   /** A cor do numero nos graficos (o pontinho ao lado do titulo liga o cartao a curva). */
   cor: string;
@@ -48,6 +48,10 @@ export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mes
   /** Os 12 meses do ano, null onde nao ha dado. */
   serie: ReadonlyArray<number | null>;
   nota?: string;
+  /** O mes de referencia e' o mes em andamento: os custos dele ainda nao estao completos (aparece uma etiqueta no cartao). */
+  parcial?: boolean;
+  /** Abre "de onde vem este numero" (a composicao e o que mudou): o valor e o botao "Composicao" do cartao. */
+  onAbrir?: () => void;
 }) {
   const abrev = abrevDoMes(mes);
   const numeroDoMes = Number(mes.slice(5, 7));
@@ -60,8 +64,14 @@ export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mes
         <i aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: cor }} />
         <h3 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">{titulo}</h3>
       </header>
-      <p className="mt-3 whitespace-nowrap text-[26px] font-semibold leading-none tracking-tight text-gray-900">{moeda(resumo.mes)}</p>
-      <p className="mt-1.5 text-[12.5px] text-gray-500">em {mesLongo(mes)}{margem && margem.mes !== null ? ` · margem ${percentual(margem.mes, 1)}` : ""}</p>
+      {onAbrir ? (
+        <button type="button" onClick={onAbrir} aria-label={`${titulo}: ver de onde vem este número`} title="Ver de onde vem este número e o que mudou" className="group mt-3 block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+          <span className="block whitespace-nowrap text-[26px] font-semibold leading-none tracking-tight text-gray-900 decoration-gray-300 decoration-dotted underline-offset-4 transition group-hover:text-brand-dark group-hover:underline">{moeda(resumo.mes)}</span>
+        </button>
+      ) : (
+        <p className="mt-3 whitespace-nowrap text-[26px] font-semibold leading-none tracking-tight text-gray-900">{moeda(resumo.mes)}</p>
+      )}
+      <p className="mt-1.5 text-[12.5px] text-gray-500">em {mesLongo(mes)}{margem && margem.mes !== null ? ` · margem ${percentual(margem.mes, 1)}` : ""}{parcial && <span className="ml-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" title="Os custos deste mês ainda não estão completos">mês em andamento</span>}</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {resumo.mesAnterior === null ? <Pilula v={null} subirE={subirE} rotulo={abrevAnterior ? `vs ${abrevAnterior}` : "vs mês anterior"} /> : <Pilula v={variacaoPct(resumo.mes, resumo.mesAnterior)} subirE={subirE} rotulo={`vs ${abrevAnterior ?? "mês anterior"}`} />}
         {anteriorAno !== null && <Pilula v={variacaoPct(resumo.mes, anteriorAno)} subirE={subirE} rotulo={`vs ${abrev}/${anoAnterior}`} />}
@@ -76,6 +86,13 @@ export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mes
         {margem && <Linha rotulo="Margem acumulada" valor={margem.acumulada === null ? "–" : percentual(margem.acumulada, 1)} />}
       </dl>
       {nota && <p className="mt-2 text-[11.5px] leading-snug text-gray-400">{nota}</p>}
+      {onAbrir && (
+        <div className="mt-auto pt-3">
+          <button type="button" onClick={onAbrir} data-composicao title="Ver de onde vem este número e o que mudou" className="w-full rounded-lg bg-gray-50 px-3 py-2 text-left text-[12.5px] font-medium text-brand-dark transition hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+            De onde vem este número <span aria-hidden>›</span>
+          </button>
+        </div>
+      )}
     </article>
   );
 }

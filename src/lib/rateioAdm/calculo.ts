@@ -314,3 +314,20 @@ export function movimentosDoRateioAdm(meses: ReadonlyArray<MesDoRateioAdm>): Mov
   }
   return saida;
 }
+
+/**
+ * So' a parte PJ dos mesmos movimentos (Rito de Gestao, 21/12/2026): para abrir o custo de pessoal de cada centro em CLT e PJ. Vale a MESMA regra de `movimentosDoRateioAdm`: so' o mes em que
+ * o que sai dos nucleos e o que entra nos contratos fecham ao centavo move alguma coisa. O CLT e' o resto (movimento total - movimento PJ), entao CLT + PJ e' sempre o movimento todo.
+ */
+export function movimentosPjDoRateioAdm(meses: ReadonlyArray<MesDoRateioAdm>): MovimentoRateioAdm[] {
+  const cent = (v: number) => Math.round(v * 100);
+  const saida: MovimentoRateioAdm[] = [];
+  for (const m of meses) {
+    const sai = m.origens.reduce((s, o) => s + cent(o.total), 0);
+    const entra = m.contratos.reduce((s, c) => s + cent(c.valor), 0);
+    if (sai !== entra) continue;
+    for (const o of m.origens) if (cent(o.pj) !== 0) saida.push({ codccu: o.codccu, mes: m.mes, valor: -cent(o.pj) / 100 });
+    for (const c of m.contratos) if (cent(c.pj) !== 0) saida.push({ codccu: c.codccu, mes: m.mes, valor: cent(c.pj) / 100 });
+  }
+  return saida;
+}

@@ -9,11 +9,14 @@ import { mesesDoAno, resumirNumero, somar, variacaoPct, type NucleoAdm, type Rea
 import { COR_DEMAIS, ColunasEmpilhadas, GraficoSerie, PALETA_NUCLEOS, SERIE, type SerieEmpilhada } from "./graficos";
 import IndicadorCartao from "./IndicadorCartao";
 import { VariacaoAno, abrevDoMes, compacto } from "./ui";
+import type { AbrirDetalhe } from "./variacoes-ui";
 
 const ROTULO_DE_AREA: Record<string, string> = { ENGENHARIA: "ADM de Engenharia", AMBIENTAL: "ADM de Ambiental" };
 
-export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, nucleos, regime, notaRateio }: {
+export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, nucleos, regime, notaRateio, onAbrir }: {
   ano: number; mesRef: number; mesParcial: string; real: RealizadoDoAno; realAnt: RealizadoDoAno; nucleos: NucleoAdm[];
+  /** Abre "de onde vem este numero" do custo ADM (por nucleo, por tipo de custo e por conta). */
+  onAbrir?: AbrirDetalhe;
   /** "custos por data de pagamento" ou "custos por competência". */
   regime: string;
   /** Aviso curto quando o pessoal dos nucleos ADM esta dividido entre os contratos (o que aparece aqui e' o que sobrou nos nucleos). */
@@ -45,7 +48,7 @@ export default function CustoAdmRito({ ano, mesRef, mesParcial, real, realAnt, n
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-[360px_minmax(0,1fr)]">
-        <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={resumo} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura} nota={notaRateio} />
+        <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={resumo} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={realAnt.temDado[ate] ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura} nota={notaRateio} parcial={mesChave === mesParcial} onAbrir={onAbrir && (() => onAbrir("adm", null))} />
         <Cartao titulo="Custo ADM mês a mês" subtitulo={`Custos e pessoal dos centros administrativos, ${regime}. A linha tracejada é a média mensal até o mês de referência: abaixo dela é melhor`}>
           <GraficoSerie
             meses={meses} series={[{ id: "adm", rotulo: "Custo ADM", cor: SERIE.adm, valores: mensalAdm, area: true }]} mesRef={ate} parcial={mesParcial}

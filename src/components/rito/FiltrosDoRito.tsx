@@ -38,6 +38,8 @@ export type PropsFiltrosDoRito = {
   mostrarJuntar: boolean;
   alterados: string[];
   mudarUrl: (parcial: Record<string, string | null>) => void;
+  /** Os filtros vieram da ultima visita (o Rito guarda os filtros enquanto a aba do navegador esta aberta). */
+  restaurados?: boolean;
 };
 
 const ROTULO_CAMPO = "mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500";
@@ -132,6 +134,7 @@ export default function FiltrosDoRito(p: PropsFiltrosDoRito) {
               {p.alterados.length} {p.alterados.length === 1 ? "filtro alterado" : "filtros alterados"}
             </span>
           )}
+          {p.restaurados && p.alterados.length > 0 && <span data-restaurados className="text-[12px] font-normal text-gray-500" title="O Rito guarda os filtros neste navegador enquanto a aba estiver aberta. “Restaurar padrão” apaga o que foi guardado.">da sua última visita</span>}
         </div>
         {p.alterados.length > 0 && (
           <button type="button" onClick={restaurar} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-brand-dark transition hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
