@@ -1,10 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  ANO_MAXIMO, ANO_MINIMO, acumular, anoValido, composicaoAdm, contratosDoAno, mesDoAnoAnterior, mesesDoAno, pareto, realizadoDoAno, resumirMargem, resumirNumero, somar, ultimoMesComDado, variacaoPct,
+  ANO_MAXIMO, ANO_MINIMO, acumular, anoValido, composicaoAdm, contratosDoAno, mesDoAnoAnterior, mesesDoAno, pareto, realizadoDoAno, resumirMargem, resumirNumero, rotuloDoMesNaPlanilha, somar, textoDoPeriodo, ultimoMesComDado, variacaoPct,
 } from "../src/lib/rito/calculos";
 import { coberturaEmMeses, mediaUltimosMeses, medidoPorMes, resumirCarteira } from "../src/lib/rito/carteira";
 import { comparativoPorAno } from "../src/lib/rito/comercial";
+import { TOLERANCIA, conferirComResultadoOperacional, type EntradaDaConferencia } from "../src/lib/rito/conferencia";
+import { abreviar, areaSuave, caminhoSuave, escalaDoEixo, maisProximo, retanguloArredondado, trechos } from "../src/lib/rito/curva";
+import { PARAMETROS_DE_CALCULO, enderecoDoResultadoOperacional, filtrosAlterados, lerFiltros, type FiltrosDoRito, type QuaisControlesAparecem } from "../src/lib/rito/filtros";
+import { indicesDoAnoAteOMes, linhaDoCcu } from "../src/lib/rito/gaveta";
+import { ponteDoAno } from "../src/lib/rito/ponte";
 import { META_FECHAMENTO } from "../src/lib/comercial/regras";
 import type { PropostaLeve } from "../src/lib/comercial/tipos";
 import { resumir, type Area, type FichaDoCentro, type LinhaDoResultado, type Opcoes } from "../src/lib/resultado/calculo";
@@ -280,4 +285,260 @@ test("modulo rito_gestao: restrito e sem origem; ADMIN entra, os demais so' com 
   const liberado = new Map([["rito_gestao", true]]);
   assert.equal(nivelDoModulo(def, "COLABORADOR", liberado, new Map<string, NivelAcesso>([["rito_gestao", "VER"]])), "VER");
   assert.equal(nivelDoModulo(def, "COLABORADOR", nenhuma, new Map()), null, "sem liberacao nao ha nivel");
+});
+
+// ------------------------------------------------------------------------------------------------ filtros (os mesmos do Resultado Operacional) e texto do periodo
+
+const CTX = { temCompetencia: true, podePessoal: true };
+const params = (q: string): URLSearchParams => new URLSearchParams(q);
+const FILTROS_PADRAO: FiltrosDoRito = { area: "todas", cliente: "", liquida: true, tipo: "todos", base: "pagamento", comPessoal: true, impNosContratos: true, rateioAdmNos: true, juntar: true };
+const TUDO_ALTERADO: FiltrosDoRito = { area: "ENGENHARIA", cliente: "Cliente A", liquida: false, tipo: "proprio", base: "competencia", comPessoal: false, impNosContratos: false, rateioAdmNos: false, juntar: false };
+const TODOS_OS_CONTROLES: QuaisControlesAparecem = { podePessoal: true, mostrarImpostos: true, mostrarRateioAdm: true, mostrarJuntar: true, temCompetencia: true, periodoAlterado: false };
+
+test("filtros do Rito: sem parametros sao os padroes do Resultado Operacional e cada parametro muda so' o seu criterio", () => {
+  assert.deepEqual(lerFiltros(params(""), CTX), FILTROS_PADRAO);
+  assert.deepEqual(lerFiltros(params("vis=ENGENHARIA&cli=Cliente%20A&rec=bruta&tipo=proprio&base=competencia&pes=0&imp=0&rad=0&junto=0"), CTX), TUDO_ALTERADO);
+  assert.equal(lerFiltros(params("vis=AMBIENTAL"), CTX).area, "AMBIENTAL");
+  assert.equal(lerFiltros(params("tipo=reembolsavel"), CTX).tipo, "reembolsavel");
+  assert.deepEqual(lerFiltros(params("rec=bruta"), CTX), { ...FILTROS_PADRAO, liquida: false }, "so' o criterio pedido muda");
+});
+
+test("filtros do Rito: valor desconhecido, em outra caixa ou sem permissao volta ao padrao e nunca quebra a tela", () => {
+  for (const q of ["vis=XYZ", "vis=engenharia", "rec=xxx", "tipo=xxx", "base=foo", "pes=2", "imp=9", "rad=x", "junto=y", "cli="]) assert.deepEqual(lerFiltros(params(q), CTX), FILTROS_PADRAO, q);
+  assert.equal(lerFiltros(params("base=competencia"), { temCompetencia: false, podePessoal: true }).base, "pagamento", "sem custo por competencia no Senior so' existe a data de pagamento");
+  assert.equal(lerFiltros(params(""), { temCompetencia: true, podePessoal: false }).comPessoal, false, "sem acesso ao pessoal o custo de pessoal nunca entra");
+  assert.equal(lerFiltros(params("pes=1"), { temCompetencia: true, podePessoal: false }).comPessoal, false);
+});
+
+test("filtros alterados: lista so' o que foge do padrao e so' o que a tela mostra para a pessoa", () => {
+  assert.deepEqual(filtrosAlterados(FILTROS_PADRAO, "", TODOS_OS_CONTROLES), []);
+  assert.deepEqual(
+    filtrosAlterados({ ...TUDO_ALTERADO, area: "AMBIENTAL", tipo: "reembolsavel" }, "Cliente A", { ...TODOS_OS_CONTROLES, periodoAlterado: true }),
+    ["Período", "Visão", "Cliente", "Receita bruta", "Custos reembolsáveis", "Custo por competência", "Antes do pessoal", "Impostos onde foram lançados", "Sem rateio ADM", "210 e 230 separados"],
+  );
+  const semControles: QuaisControlesAparecem = { podePessoal: false, mostrarImpostos: false, mostrarRateioAdm: false, mostrarJuntar: false, temCompetencia: false, periodoAlterado: false };
+  assert.deepEqual(filtrosAlterados(TUDO_ALTERADO, "", semControles), ["Visão", "Receita bruta", "Custos próprios"], "controle que a pessoa nao ve nao conta como alterado");
+  assert.deepEqual(filtrosAlterados({ ...FILTROS_PADRAO, cliente: "Nome que nao existe" }, "", TODOS_OS_CONTROLES), [], "cliente fora da lista e' ignorado");
+});
+
+test("endereco do Resultado Operacional: mesmos criterios e mesmo periodo; o que o Rito le, o Resultado Operacional entende (ida e volta)", () => {
+  assert.equal(enderecoDoResultadoOperacional(FILTROS_PADRAO, "", "", ""), "/resultado-operacional");
+  assert.equal(enderecoDoResultadoOperacional(FILTROS_PADRAO, "", "2026-01", "2026-11"), "/resultado-operacional?de=2026-01&ate=2026-11");
+  const todos = enderecoDoResultadoOperacional(TUDO_ALTERADO, "Cliente A", "2026-01", "2026-03");
+  assert.equal(todos, "/resultado-operacional?de=2026-01&ate=2026-03&vis=ENGENHARIA&cli=Cliente+A&rec=bruta&tipo=proprio&base=competencia&pes=0&imp=0&rad=0&junto=0");
+  const chaves = Array.from(new URL(todos, "http://exemplo.teste").searchParams.keys()).filter((k) => k !== "de" && k !== "ate");
+  assert.deepEqual(chaves, [...PARAMETROS_DE_CALCULO], "cada parametro de calculo tem o seu lugar no endereco");
+  assert.equal(enderecoDoResultadoOperacional(TUDO_ALTERADO, "", "", "").includes("cli="), false, "cliente que nao existe nao vai para o endereco");
+  let combinacoes = 0;
+  for (const area of ["todas", "ENGENHARIA", "AMBIENTAL"] as const) {
+    for (const tipo of ["todos", "proprio", "reembolsavel"] as const) {
+      for (const base of ["pagamento", "competencia"] as const) {
+        for (const liquida of [true, false]) for (const comPessoal of [true, false]) for (const impNosContratos of [true, false]) for (const rateioAdmNos of [true, false]) for (const juntar of [true, false]) {
+          const f: FiltrosDoRito = { area, cliente: "", liquida, tipo, base, comPessoal, impNosContratos, rateioAdmNos, juntar };
+          const url = enderecoDoResultadoOperacional(f, "", "2026-01", "2026-06");
+          assert.deepEqual(lerFiltros(new URL(url, "http://exemplo.teste").searchParams, CTX), f, url);
+          combinacoes++;
+        }
+      }
+    }
+  }
+  assert.equal(combinacoes, 3 * 3 * 2 * 2 * 2 * 2 * 2 * 2);
+});
+
+test("texto do periodo: de janeiro ao mes de referencia; com so' janeiro nao repete o mes", () => {
+  assert.equal(textoDoPeriodo(10, "novembro de 2026"), "janeiro a novembro de 2026");
+  assert.equal(textoDoPeriodo(11, "dezembro de 2026"), "janeiro a dezembro de 2026");
+  assert.equal(textoDoPeriodo(0, "janeiro de 2026"), "janeiro de 2026");
+  assert.equal(textoDoPeriodo(-1, "janeiro de 2026"), "janeiro de 2026", "mes invalido nao gera 'janeiro a janeiro'");
+});
+
+test("planilha: so' o mes em andamento leva asterisco no titulo", () => {
+  assert.equal(rotuloDoMesNaPlanilha("2026-12", "2026-12", "dez/26"), "dez/26*");
+  assert.equal(rotuloDoMesNaPlanilha("2026-11", "2026-12", "nov/26"), "nov/26", "mes fechado fica como esta");
+  assert.equal(rotuloDoMesNaPlanilha("2026-11", "", "nov/26"), "nov/26", "sem mes em andamento informado, nenhum titulo recebe asterisco");
+  assert.equal(rotuloDoMesNaPlanilha("", "", "?"), "?", "texto vazio nao casa com 'sem mes em andamento'");
+});
+
+// ------------------------------------------------------------------------------------------------ conferencia com o Resultado Operacional
+
+const confere = (rito: EntradaDaConferencia["rito"], extra: Partial<EntradaDaConferencia> = {}) => conferirComResultadoOperacional({ linhas: TODAS, idx: [0, 1, 2], opcoes: LIQ, area: "todas", cliente: "", rito, ...extra });
+
+test("conferencia (empresa): faturamento, resultado, custo ADM e lucro do Rito contra o motor do Resultado Operacional, ao centavo", () => {
+  const certo = confere({ faturamento: 4300, resultado: 2440, custoAdm: 180, lucro: 2260 });
+  assert.deepEqual(certo.itens.map((i) => i.id), ["faturamento", "resultado", "custoAdm", "lucro"]);
+  assert.deepEqual(certo.itens.map((i) => i.ro), [4300, 2440, 180, 2260], "o lado do Resultado Operacional sai de `resumir` sobre as mesmas linhas");
+  assert.ok(certo.itens.every((i) => i.bate && i.diferenca === 0));
+  assert.equal(certo.bate, true);
+  assert.equal(certo.divergentes, 0);
+  assert.equal(TOLERANCIA, 0.015);
+  const umCentavo = confere({ faturamento: 4300.01, resultado: 2440, custoAdm: 180, lucro: 2260 });
+  assert.equal(umCentavo.bate, true, "um centavo e' arredondamento");
+  const doisCentavos = confere({ faturamento: 4300.02, resultado: 2440, custoAdm: 180, lucro: 2260 });
+  assert.equal(doisCentavos.bate, false, "dois centavos ja e' diferenca de verdade");
+  assert.equal(doisCentavos.itens[0].diferenca, 0.02);
+  assert.equal(doisCentavos.divergentes, 1);
+});
+
+test("conferencia: o numero errado do Rito e' acusado so' onde diverge", () => {
+  const errado = confere({ faturamento: 4300, resultado: 2441, custoAdm: 180, lucro: 2261 });
+  assert.deepEqual(errado.itens.filter((i) => !i.bate).map((i) => i.id), ["resultado", "lucro"]);
+  assert.equal(errado.itens[1].diferenca, 1);
+  assert.equal(errado.bate, false);
+  assert.equal(errado.divergentes, 2);
+  const semNada = confere({ faturamento: 0, resultado: 0, custoAdm: 0, lucro: 0 });
+  assert.equal(semNada.bate, false, "zerado nao bate com uma empresa que tem movimento");
+  assert.equal(semNada.divergentes, 4);
+});
+
+test("conferencia (area e cliente): so' os contratos, sem custo ADM nem lucro; o ADM da area fica fora, como na linha 'Total dos contratos'", () => {
+  const eng = confere({ faturamento: 2700, resultado: 1300, custoAdm: null, lucro: null }, { area: "ENGENHARIA" });
+  assert.deepEqual(eng.itens.map((i) => i.id), ["faturamento", "resultado"]);
+  assert.equal(eng.bate, true);
+  assert.equal(eng.itens[1].ro, 1300, "o ADM de Engenharia (102295) nao entra: com ele seria 1270");
+  const a = { ...ENG, cliente: "Cliente A" };
+  const b = { ...AMB, cliente: "Cliente B" };
+  const cli = confere({ faturamento: 2700, resultado: 1300, custoAdm: null, lucro: null }, { linhas: [a, b, ADM], cliente: "Cliente A" });
+  assert.deepEqual(cli.itens.map((i) => i.id), ["faturamento", "resultado"]);
+  assert.equal(cli.bate, true);
+  const vazia = confere({ faturamento: 0, resultado: 0, custoAdm: null, lucro: null }, { linhas: [ADM], area: "AMBIENTAL" });
+  assert.equal(vazia.bate, true, "area sem contrato: tudo zero, sem NaN");
+  assert.ok(vazia.itens.every((i) => i.rito === 0 && i.ro === 0 && Object.is(i.diferenca, 0)));
+});
+
+// ------------------------------------------------------------------------------------------------ ponte da receita ao lucro
+
+const CONTRATOS = TODAS.filter((l) => l.tipo === "CONTRATO");
+const CENTROS_ADM = TODAS.filter((l) => l.tipo === "ADMINISTRATIVO");
+const passo = (p: ReturnType<typeof ponteDoAno>, id: string) => p.find((x) => x.id === id)!;
+
+test("ponte da receita ao lucro (receita liquida): cada passo sai do motor do Resultado Operacional e a conta fecha", () => {
+  const p = ponteDoAno(CONTRATOS, CENTROS_ADM, [0, 1, 2], LIQ);
+  assert.deepEqual(p.map((x) => x.id), ["receita", "retencoes", "liquida", "custos", "pessoal", "resultado", "adm", "lucro"]);
+  assert.deepEqual(p.map((x) => x.valor), [4600, 300, 4300, 1110, 750, 2440, 180, 2260]);
+  assert.deepEqual(p.map((x) => x.tipo), ["total", "menos", "subtotal", "menos", "menos", "subtotal", "menos", "total"]);
+  assert.ok(Math.abs((passo(p, "resultado").pct as number) - 2440 / 4300) < 1e-12, "os percentuais sao sobre a receita liquida");
+  assert.ok(Math.abs((passo(p, "lucro").pct as number) - 2260 / 4300) < 1e-12);
+  assert.equal(passo(p, "liquida").valor - passo(p, "custos").valor - passo(p, "pessoal").valor, passo(p, "resultado").valor, "liquida - custos - pessoal = resultado");
+  assert.equal(passo(p, "resultado").valor - passo(p, "adm").valor, passo(p, "lucro").valor, "resultado - custo ADM = lucro");
+  const r = resumir(CONTRATOS, [0, 1, 2], LIQ);
+  assert.equal(passo(p, "resultado").valor, r.resultado, "o mesmo numero do Resultado Operacional");
+});
+
+test("ponte: na receita bruta nao ha retencoes nem receita liquida, e sem pessoal nao ha o passo de pessoal", () => {
+  const bruta = ponteDoAno(CONTRATOS, CENTROS_ADM, [0, 1, 2], BRUTA);
+  assert.deepEqual(bruta.map((x) => x.id), ["receita", "custos", "pessoal", "resultado", "adm", "lucro"]);
+  assert.deepEqual(bruta.map((x) => x.valor), [4600, 1110, 750, 2740, 180, 2560]);
+  assert.ok(Math.abs((passo(bruta, "resultado").pct as number) - 2740 / 4600) < 1e-12, "na bruta a base dos percentuais e' a receita bruta");
+  const semPessoal = ponteDoAno(CONTRATOS, CENTROS_ADM, [0, 1, 2], { liquida: true, comPessoal: false });
+  assert.deepEqual(semPessoal.map((x) => x.id), ["receita", "retencoes", "liquida", "custos", "resultado", "adm", "lucro"]);
+  assert.deepEqual(semPessoal.map((x) => x.valor), [4600, 300, 4300, 1110, 3190, 105, 3085]);
+});
+
+test("ponte: o imposto da empresa sai de dentro de Custos e vira passo proprio, sem mudar o resultado; sem ADM a ponte termina no resultado", () => {
+  const comImposto = { ...ENG, impostos: [10, 20, 0] };
+  const p = ponteDoAno([comImposto, AMB, SEM, PARADO], null, [0, 1, 2], LIQ);
+  assert.deepEqual(p.map((x) => x.id), ["receita", "retencoes", "liquida", "custos", "impostos", "pessoal", "resultado"]);
+  assert.equal(passo(p, "impostos").valor, 30);
+  assert.equal(passo(p, "custos").valor, 1080, "1.110 de custo total menos 30 de imposto");
+  assert.equal(passo(p, "resultado").valor, 2440, "o imposto ja estava no custo: o resultado nao muda");
+  assert.equal(passo(p, "resultado").tipo, "total", "sem ADM (area ou cliente) o resultado operacional e' o ultimo passo");
+});
+
+test("ponte sem receita: nenhum percentual e nenhum numero invalido", () => {
+  const p = ponteDoAno([PARADO], [ADM], [0, 1, 2], LIQ);
+  assert.deepEqual(p.map((x) => x.valor), [0, 0, 0, 0, 0, 0, 150, -150]);
+  assert.ok(p.every((x) => x.pct === null && Number.isFinite(x.valor)));
+  assert.deepEqual(ponteDoAno([], null, [], LIQ).map((x) => x.valor), [0, 0, 0, 0, 0, 0], "sem linha nenhuma tudo e' zero");
+});
+
+// ------------------------------------------------------------------------------------------------ gaveta do contrato
+
+test("gaveta do contrato: abre pelo CCU; 210 e 230 abrem a linha junta; ADM e codigo desconhecido nao abrem nada", () => {
+  const c = (codccu: string, tipo = "CONTRATO") => ({ codccu, tipo });
+  const separadas = [c("901"), c("210"), c("230"), c("904", "ADMINISTRATIVO")];
+  assert.equal(linhaDoCcu(separadas, "901"), separadas[0]);
+  assert.equal(linhaDoCcu(separadas, "210"), separadas[1], "separados: cada centro abre o seu");
+  assert.equal(linhaDoCcu(separadas, "904"), null, "o centro administrativo nao tem gaveta");
+  assert.equal(linhaDoCcu(separadas, "999"), null);
+  const juntas = [c("901"), c("210+230"), c("904", "ADMINISTRATIVO")];
+  assert.equal(linhaDoCcu(juntas, "210"), juntas[1]);
+  assert.equal(linhaDoCcu(juntas, "230"), juntas[1]);
+  assert.equal(linhaDoCcu(juntas, "210+230"), juntas[1]);
+  assert.equal(linhaDoCcu(juntas, "901"), juntas[0]);
+  assert.equal(linhaDoCcu([c("901")], "210"), null, "sem a linha junta, o 210 nao abre nada");
+  for (const vazio of [null, undefined, ""]) assert.equal(linhaDoCcu(juntas, vazio), null);
+});
+
+test("periodo da gaveta: de janeiro ao mes de referencia, so' do ano escolhido e so' dos meses que existem", () => {
+  const meses = ["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-12", "2027-01"];
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, 1), [2, 3]);
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, 11), [2, 3, 4, 5]);
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, 0), [2]);
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2027, 0), [6]);
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2030, 5), [], "ano sem dado");
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, 99), [2, 3, 4, 5], "acima de dezembro vale dezembro");
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, -3), [2], "abaixo de janeiro vale janeiro");
+  assert.deepEqual(indicesDoAnoAteOMes(meses, 2026, Number.NaN), [], "mes de referencia invalido: nenhum mes");
+  assert.deepEqual(indicesDoAnoAteOMes([], 2026, 5), []);
+});
+
+// ------------------------------------------------------------------------------------------------ geometria dos graficos
+
+test("curva: trechos de uma serie com buracos", () => {
+  assert.deepEqual(trechos([1, 2, null, 3, undefined, Number.NaN, 4, 5]), [[0, 1], [3], [6, 7]]);
+  assert.deepEqual(trechos([]), []);
+  assert.deepEqual(trechos([null, undefined]), []);
+  assert.deepEqual(trechos([0, 0, 0]), [[0, 1, 2]], "zero e' valor, nao buraco");
+  assert.deepEqual(trechos([Number.POSITIVE_INFINITY, 1]), [[1]], "numero invalido tambem separa os trechos");
+});
+
+test("curva suave: passa por todos os pontos, fica plana onde a serie muda de direcao e nao inventa picos", () => {
+  assert.equal(caminhoSuave([]), "");
+  assert.equal(caminhoSuave([{ x: 10, y: 20 }]), "M10,20");
+  assert.equal(caminhoSuave([{ x: 0, y: 0 }, { x: 30, y: 30 }]), "M0,0 C10,10 20,20 30,30", "dois pontos: uma reta");
+  assert.equal(
+    caminhoSuave([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 10 }, { x: 30, y: 0 }]),
+    "M0,0 C3.33,3.33 6.67,10 10,10 C13.33,10 16.67,10 20,10 C23.33,10 26.67,3.33 30,0",
+    "o topo plano fica plano",
+  );
+  const serie = [0, 5, 3, 8, 8, 2, 2, 7].map((y, i) => ({ x: i * 10, y }));
+  const numeros = (caminhoSuave(serie).match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const ordenadas = numeros.filter((_, i) => i % 2 === 1);
+  assert.ok(ordenadas.length > 0 && ordenadas.every((y) => y >= 0 && y <= 8), "a curva nunca passa de 8 nem fica abaixo de 0");
+  assert.equal(areaSuave([], 50), "");
+  assert.equal(areaSuave([{ x: 0, y: 0 }, { x: 30, y: 30 }], 50), "M0,0 C10,10 20,20 30,30 L30,50 L0,50 Z", "a area fecha ate a linha de base");
+});
+
+test("crosshair e eixo: mes mais proximo, escala com o zero e o mesmo passo para cima e para baixo", () => {
+  assert.equal(maisProximo(14, [0, 10, 20]), 1);
+  assert.equal(maisProximo(-5, [0, 10, 20]), 0);
+  assert.equal(maisProximo(99, [0, 10, 20]), 2);
+  assert.equal(maisProximo(5, [0, 10]), 0, "empate: fica o primeiro");
+  assert.equal(maisProximo(5, []), -1);
+  assert.deepEqual(escalaDoEixo(0, 0), { min: 0, max: 1, marcas: [0, 1] }, "sem valor nenhum: eixo de 0 a 1");
+  assert.deepEqual(escalaDoEixo(Number.NaN, Number.NaN), { min: 0, max: 1, marcas: [0, 1] });
+  assert.deepEqual(escalaDoEixo(0, 3_200_000), { min: 0, max: 4_000_000, marcas: [0, 1_000_000, 2_000_000, 3_000_000, 4_000_000] });
+  assert.deepEqual(escalaDoEixo(-500, 1200), { min: -500, max: 1500, marcas: [-500, 0, 500, 1000, 1500] }, "negativo e positivo com o mesmo passo");
+  assert.deepEqual(escalaDoEixo(-900, -100), { min: -1000, max: 250, marcas: [-1000, -750, -500, -250, 0, 250] }, "so' negativos: o zero continua no eixo");
+  const faixas: Array<[number, number]> = [[-3, 7], [0, 0.0004], [-1e7, 2e6], [5, 9]];
+  for (const [mn, mx] of faixas) {
+    const e = escalaDoEixo(mn, mx);
+    assert.ok(e.marcas.includes(0) && e.min <= Math.min(mn, 0) && e.max >= Math.max(mx, 0), `${mn} a ${mx}`);
+  }
+});
+
+test("retangulo arredondado: raio por canto, nunca maior que a metade do lado", () => {
+  assert.equal(retanguloArredondado(0, 0, 10, 10, [2, 2, 0, 0]), "M2,0 H8 A2,2 0 0 1 10,2 V10 H0 V2 A2,2 0 0 1 2,0 Z", "ponta dos dados arredondada e base reta");
+  assert.equal(retanguloArredondado(0, 0, 10, 4, [9, 9, 9, 9]), "M2,0 H8 A2,2 0 0 1 10,2 V2 A2,2 0 0 1 8,4 H2 A2,2 0 0 1 0,2 V2 A2,2 0 0 1 2,0 Z", "raio maior que a metade do lado e' reduzido");
+  assert.equal(retanguloArredondado(0, 0, 10, 10, [-3, 0, 0, 0]), "M0,0 H10 V10 H0 V0 Z", "raio negativo vira zero");
+});
+
+test("numero curto do eixo: milhoes, milhares e unidades, com sinal", () => {
+  assert.equal(abreviar(1_234_567), "1,2 mi");
+  assert.equal(abreviar(2_000_000), "2 mi");
+  assert.equal(abreviar(750_000), "750 mil");
+  assert.equal(abreviar(980), "980");
+  assert.equal(abreviar(0), "0");
+  assert.equal(abreviar(-2_500_000), "-2,5 mi");
+  assert.equal(abreviar(-3_400), "-3 mil");
 });
