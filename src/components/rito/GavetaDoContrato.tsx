@@ -3,7 +3,7 @@
 // Rito de Gestao: a gaveta de UM contrato, aberta pela lista "Por contrato" ou pela Carteira (?ccu=). E' a mesma gaveta do Resultado Operacional (DetalheDoResultado: ficha, prazo, resultado mes a
 // mes) com a DRE do contrato por tipo de custo (a visao "contrato" da Plataforma de Gestao). Tudo no periodo do Rito: de janeiro do ano ate o mes de referencia, nos mesmos criterios da tela.
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import ComposicaoDoResultado from "@/components/resultado/ComposicaoDoResultado";
 import DetalheDoResultado from "@/components/resultado/DetalheDoResultado";
 import type { ContratoCusto, TipoCusto } from "@/lib/custos/agregacao";
@@ -29,6 +29,14 @@ export default function GavetaDoContrato({ linha, meses, ano, mesRef, opcoes, re
 }) {
   const idx = useMemo(() => indicesDoAnoAteOMes(meses, ano, mesRef), [meses, ano, mesRef]);
   const mesesDoPeriodo = useMemo(() => idx.map((i) => meses[i]), [idx, meses]);
+  // Esc fecha a gaveta, como nas outras gavetas do app. Com outro dialogo aberto por cima (origem do numero, lancamentos da conta), o Esc fecha so' esse: ele tem o proprio tratamento.
+  useEffect(() => {
+    const fechar = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented && document.querySelectorAll('[role="dialog"]').length <= 1) onFechar();
+    };
+    window.addEventListener("keydown", fechar);
+    return () => window.removeEventListener("keydown", fechar);
+  }, [onFechar]);
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-gray-900/35 backdrop-blur-[1.5px]" onClick={onFechar}>
       <aside role="dialog" aria-modal="true" aria-label={`Resultado de ${linha.nome}`} className="flex h-full w-full max-w-6xl flex-col bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()}>

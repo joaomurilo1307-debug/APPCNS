@@ -31,6 +31,17 @@ function doze<T>(f: (i: number) => T): T[] {
 
 export const chaveDoMes = (ano: number, i: number): string => `${ano}-${String(i + 1).padStart(2, "0")}`;
 export const mesesDoAno = (ano: number): string[] => doze((i) => chaveDoMes(ano, i));
+
+/** Texto do periodo da tela: de janeiro ao mes de referencia ("janeiro a novembro de 2026"); com so' janeiro nao repete o mes ("janeiro de 2026"). `mesLongoDoRef` ja vem escrito ("novembro de 2026"). */
+export function textoDoPeriodo(mesRef: number, mesLongoDoRef: string): string {
+  return mesRef > 0 ? `janeiro a ${mesLongoDoRef}` : mesLongoDoRef;
+}
+
+/** Nome do mes na planilha: o mes em andamento leva asterisco (a tela marca "dez*"), porque os custos dele ainda nao estao completos. `mesCurtoDoMes` ja vem escrito ("dez/26"). */
+export function rotuloDoMesNaPlanilha(mes: string, mesParcial: string, mesCurtoDoMes: string): string {
+  return mesParcial !== "" && mes === mesParcial ? `${mesCurtoDoMes}*` : mesCurtoDoMes;
+}
+
 /** Mesmo mes do ano anterior ("2027-03" -> "2026-03"); null se o texto nao for aaaa-mm. */
 export function mesDoAnoAnterior(chave: string): string | null {
   const m = /^(\d{4})-(\d{2})$/.exec(chave);

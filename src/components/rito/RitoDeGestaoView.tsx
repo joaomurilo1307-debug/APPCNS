@@ -17,7 +17,7 @@ import { abaDeLinhas, type AbaExcel } from "@/lib/exportarExcel";
 import { descontarNotasPj, type AjusteNotaPj } from "@/lib/pjs/mesclar";
 import { CENTROS_JUNTOS, juntarCentros, margemDe, type Opcoes } from "@/lib/resultado/calculo";
 import { montarLinhas, type CentroDaApi } from "@/lib/resultado/montar";
-import { ANO_MINIMO, ROTULO_AREA_RITO, anoValido, composicaoAdm, contratosDoAno, mesesDoAno, pareto, realizadoDoAno, resumirNumero, somar, ultimoMesComDado } from "@/lib/rito/calculos";
+import { ANO_MINIMO, ROTULO_AREA_RITO, anoValido, composicaoAdm, contratosDoAno, mesesDoAno, pareto, realizadoDoAno, resumirNumero, rotuloDoMesNaPlanilha, somar, textoDoPeriodo, ultimoMesComDado } from "@/lib/rito/calculos";
 import { conferirComResultadoOperacional } from "@/lib/rito/conferencia";
 import { enderecoDoResultadoOperacional, filtrosAlterados, lerFiltros } from "@/lib/rito/filtros";
 import { indicesDoAnoAteOMes, linhaDoCcu } from "@/lib/rito/gaveta";
@@ -185,7 +185,7 @@ export default function RitoDeGestaoView() {
   const regime = base === "competencia" ? "custos por competência" : "custos por data de pagamento";
   const rotuloBase = liquida ? "receita líquida" : "receita bruta";
   const alterados = filtrosAlterados(filtros, cliente, { podePessoal, mostrarImpostos, mostrarRateioAdm, mostrarJuntar, temCompetencia, periodoAlterado: ano !== padraoAno || mesRef !== padraoMesDoAno });
-  const periodoTexto = `janeiro a ${mesLongo(mesChave)}`;
+  const periodoTexto = textoDoPeriodo(mesRef, mesLongo(mesChave));
   const enderecoRO = enderecoDoResultadoOperacional(filtros, cliente, meses.includes(`${ano}-01`) ? `${ano}-01` : "", meses.includes(mesChave) ? mesChave : "");
 
   const mesesSemFolha = comPessoal ? mesesDoAno(ano).filter((m, i) => i <= mesRef && real.temDado[i] && m !== mesParcial && !dados.mesesComFolha.includes(m)) : [];
@@ -211,33 +211,35 @@ export default function RitoDeGestaoView() {
 
   const exportarTudo = (): AbaExcel[] => {
     const ate = mesRef;
-    const nota = `Rito de Gestão ${ano} · até ${mesLongo(mesChave)} · ${area !== "todas" ? `área ${ROTULO_AREA_RITO[area]} · ` : ""}${cliente ? `cliente ${cliente} · ` : ""}receita ${liquida ? "líquida (após retenções)" : "bruta"} · custo por ${base === "competencia" ? "competência" : "data de pagamento"} · ${comPessoal ? "com custo de pessoal" : podePessoal ? "antes do custo de pessoal" : "SEM custo de pessoal (sem acesso)"}${rateioLigado ? " · pessoal dos núcleos ADM dividido entre os contratos" : ""}${dados.selecaoAtiva ? ` · filtro de contratos ativo (${dados.selecaoAtiva})` : ""}`;
     const mesesAno = mesesDoAno(ano);
+    // o mes em andamento leva asterisco nos titulos (a tela marca "dez*"): os custos dele ainda nao estao completos
+    const rotulo = (m: string): string => rotuloDoMesNaPlanilha(m, mesParcial, mesCurto(m));
+    const nota = `Rito de Gestão ${ano} · até ${mesLongo(mesChave)} · ${area !== "todas" ? `área ${ROTULO_AREA_RITO[area]} · ` : ""}${cliente ? `cliente ${cliente} · ` : ""}receita ${liquida ? "líquida (após retenções)" : "bruta"} · custo por ${base === "competencia" ? "competência" : "data de pagamento"} · ${comPessoal ? "com custo de pessoal" : podePessoal ? "antes do custo de pessoal" : "SEM custo de pessoal (sem acesso)"}${rateioLigado ? " · pessoal dos núcleos ADM dividido entre os contratos" : ""}${dados.selecaoAtiva ? ` · filtro de contratos ativo (${dados.selecaoAtiva})` : ""}${mesesAno.includes(mesParcial) ? " · * mês em andamento (os custos dele ainda não estão completos)" : ""}`;
     const dado = (i: number, v: number): number | null => (real.temDado[i] ? v : null);
     let geral: (string | number | null)[][];
     if (!recorte) {
       const e = real.empresa;
       const fat = resumirNumero(e.faturamento, real.temDado, ate), ro = resumirNumero(e.resultado, real.temDado, ate), adm = resumirNumero(e.custoAdm, real.temDado, ate), lu = resumirNumero(e.lucro, real.temDado, ate);
       geral = [["Mês", "Faturamento", "Resultado operacional", "Margem", "Custo ADM", "Lucro"]];
-      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, e.faturamento[i]), dado(i, e.resultado[i]), real.temDado[i] ? margemDe(e.resultado[i], e.faturamento[i]) : null, dado(i, e.custoAdm[i]), dado(i, e.lucro[i])]));
+      mesesAno.forEach((mes, i) => geral.push([rotulo(mes), dado(i, e.faturamento[i]), dado(i, e.resultado[i]), real.temDado[i] ? margemDe(e.resultado[i], e.faturamento[i]) : null, dado(i, e.custoAdm[i]), dado(i, e.lucro[i])]));
       geral.push(["Média mensal", fat.media, ro.media, fat.media !== null && ro.media !== null ? margemDe(ro.media, fat.media) : null, adm.media, lu.media]);
       geral.push([`Acumulado até ${mesCurto(mesChave)}`, fat.acumulado, ro.acumulado, margemDe(ro.acumulado, fat.acumulado), adm.acumulado, lu.acumulado]);
     } else {
       const s = area === "todas" ? real.empresa : real.areas[area];
       const fat = resumirNumero(s.faturamento, real.temDado, ate), ro = resumirNumero(s.resultado, real.temDado, ate);
       geral = [["Mês", "Faturamento", "Resultado operacional", "Margem"]];
-      mesesAno.forEach((mes, i) => geral.push([mesCurto(mes), dado(i, s.faturamento[i]), dado(i, s.resultado[i]), real.temDado[i] ? margemDe(s.resultado[i], s.faturamento[i]) : null]));
+      mesesAno.forEach((mes, i) => geral.push([rotulo(mes), dado(i, s.faturamento[i]), dado(i, s.resultado[i]), real.temDado[i] ? margemDe(s.resultado[i], s.faturamento[i]) : null]));
       geral.push(["Média mensal", fat.media, ro.media, fat.media !== null && ro.media !== null ? margemDe(ro.media, fat.media) : null]);
       geral.push([`Acumulado até ${mesCurto(mesChave)}`, fat.acumulado, ro.acumulado, margemDe(ro.acumulado, fat.acumulado)]);
     }
     const ordenados = [...contratos].sort((a, b) => b.acumulado - a.acumulado);
     const faixas = new Map(pareto(ordenados.map((c) => ({ chave: c.codccu, valor: c.acumulado }))).map((p) => [p.chave, p] as const));
-    const porContrato: (string | number | null)[][] = [["Contrato", "CCU", "Cliente", "Área", ...mesesAno.map((m) => mesCurto(m)), "Acumulado", "Faturamento acumulado", "Margem", "Curva ABC", "Participação"]];
+    const porContrato: (string | number | null)[][] = [["Contrato", "CCU", "Cliente", "Área", ...mesesAno.map(rotulo), "Acumulado", "Faturamento acumulado", "Margem", "Curva ABC", "Participação"]];
     for (const c of ordenados) {
       const p = faixas.get(c.codccu);
       porContrato.push([c.nome, c.codccu, c.cliente, c.area === "ENGENHARIA" || c.area === "AMBIENTAL" ? ROTULO_AREA_RITO[c.area] : "Sem área", ...c.resultado.map((v, i) => dado(i, v)), c.acumulado, c.baseAcumulada, c.margem, p?.faixa ?? "", p ? p.participacao : null]);
     }
-    const adm: (string | number | null)[][] = [["Núcleo", "CCU", "Pertence a", ...mesesAno.map((m) => mesCurto(m)), "Acumulado", "Participação"]];
+    const adm: (string | number | null)[][] = [["Núcleo", "CCU", "Pertence a", ...mesesAno.map(rotulo), "Acumulado", "Participação"]];
     for (const n of nucleos) adm.push([n.nome, n.codccu, n.deArea ? ROTULO_PARTE[n.deArea] ?? "Estrutura da empresa" : "Estrutura da empresa", ...n.total.map((v, i) => dado(i, v)), n.acumulado, n.participacao]);
     adm.push(["Custo ADM (total)", "", "", ...real.empresa.custoAdm.map((v, i) => dado(i, v)), somar(real.empresa.custoAdm.slice(0, ate + 1)), null]);
     const pct = { "Margem": "percentual", "Participação": "percentual" } as const;
