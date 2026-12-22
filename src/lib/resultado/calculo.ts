@@ -36,6 +36,11 @@ export type SeriesDoCentro = {
   custo: number[];
   pessoal: number[] | null;
   semNota?: number[];
+  /** Notas fiscais (valor bruto da nota) e notas de debito do mes: a receita bruta e' nf + nd + semNota. So' informam (a API as entrega por centro; ausentes = a tela nao tem a abertura). */
+  nf?: number[];
+  nd?: number[];
+  /** As retencoes do centro foram colocadas DENTRO de `custo` e de `impostos` (so' o Rito de Gestao faz isso, na receita bruta): ali as retencoes sao impostos e o resultado e' o mesmo da receita liquida. So' informa. */
+  retencoesNosImpostos?: boolean;
   /** Quanto do `pessoal` do mes veio do rateio ADM (negativo no nucleo ADM que perdeu o custo, positivo no contrato que recebeu). So' informa: o `pessoal` ja inclui. */
   rateioAdm?: number[] | null;
   /** Quanto do `pessoal` do mes veio da divisao pelo timesheet (negativo no centro que perdeu custo para outros contratos, positivo no que recebeu). So' informa: o `pessoal` ja inclui. */
@@ -95,15 +100,25 @@ export function somarSeries(linhas: ReadonlyArray<SeriesDoCentro>, nMeses: numbe
   return {
     receita: soma1((l) => l.receita), retencoes: soma1((l) => l.retencoes), custo: soma1((l) => l.custo), pessoal: temPessoal ? soma1((l) => l.pessoal) : null, semNota: soma1((l) => l.semNota),
     rateioAdm: soma1((l) => l.rateioAdm), timesheet: soma1((l) => l.timesheet), ...(linhas.some((l) => l.impostos) ? { impostos: soma1((l) => l.impostos) } : {}),
+    // a abertura da receita (notas fiscais e notas de debito) e a marca "retencoes dentro dos impostos" so' existem na soma quando algum centro as tem
+    ...(linhas.some((l) => l.nf) ? { nf: soma1((l) => l.nf) } : {}), ...(linhas.some((l) => l.nd) ? { nd: soma1((l) => l.nd) } : {}),
+    ...(linhas.some((l) => l.retencoesNosImpostos) ? { retencoesNosImpostos: true } : {}),
     // o PJ so' existe na soma quando algum centro o tem; o centro sem a informacao conta zero (o CLT, que e' o resto, absorve o que faltar)
     ...(linhas.some((l) => l.pj) ? { pj: { lancado: soma1((l) => l.pj?.lancado), timesheet: soma1((l) => l.pj?.timesheet), rateioAdm: soma1((l) => l.pj?.rateioAdm) } } : {}),
   };
 }
 
-/** Soma, nos meses `indices`, de uma das series informativas (timesheet, rateio ADM ou impostos) de varios centros. */
-export function somaInformativa(linhas: ReadonlyArray<SeriesDoCentro>, indices: ReadonlyArray<number>, campo: "timesheet" | "rateioAdm" | "impostos"): number {
+/** Soma, nos meses `indices`, de uma das series informativas (timesheet, rateio ADM, impostos ou a abertura da receita: notas fiscais, notas de debito e medido sem nota) de varios centros. */
+export function somaInformativa(linhas: ReadonlyArray<SeriesDoCentro>, indices: ReadonlyArray<number>, campo: "timesheet" | "rateioAdm" | "impostos" | "nf" | "nd" | "semNota"): number {
   let t = 0;
   for (const l of linhas) for (const i of indices) t += l[campo]?.[i] ?? 0;
+  return arred(t);
+}
+
+/** As retencoes que a receita bruta do Rito colocou DENTRO dos impostos (e do custo), nos meses `indices`; so' conta os centros marcados com `retencoesNosImpostos`. Zero na receita liquida. */
+export function retencoesDentroDosImpostos(linhas: ReadonlyArray<SeriesDoCentro>, indices: ReadonlyArray<number>): number {
+  let t = 0;
+  for (const l of linhas) if (l.retencoesNosImpostos) for (const i of indices) t += l.retencoes[i] ?? 0;
   return arred(t);
 }
 

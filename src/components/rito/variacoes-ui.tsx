@@ -9,8 +9,8 @@ import type { ItemDeVariacao, MetricaId, PeriodoDaVariacao } from "@/lib/rito/va
 
 export type Sentido = "maior" | "menor";
 
-/** Abre "de onde vem este numero": a metrica, o mes (0 a 11; null = o mes de referencia da tela) e se e' o acumulado de janeiro ate ele. */
-export type AbrirDetalhe = (metrica: MetricaId, mes: number | null, acumulado?: boolean) => void;
+/** Abre "de onde vem este numero": a metrica, o mes (0 a 11; null = o mes de referencia da tela), se e' o acumulado de janeiro ate ele e, quando vem de uma parte do cartao, qual linha a gaveta ja abre aberta. */
+export type AbrirDetalhe = (metrica: MetricaId, mes: number | null, acumulado?: boolean, parte?: string | null) => void;
 
 /** "outubro de 2026" (o mes anterior) ou "média de jan/26 a out/26" (os meses fechados do ano antes dele); null sem base de comparacao. */
 export function rotuloDaBase(per: PeriodoDaVariacao, meses: ReadonlyArray<string>): string | null {

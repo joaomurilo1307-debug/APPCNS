@@ -4,7 +4,7 @@
 //   faturamento - custos - impostos - pessoal = resultado      (area ou cliente: so' os contratos)
 // Os custos do ADM saem do proprio custo ADM da tela (custos do ADM = custo ADM - impostos - pessoal), entao a soma nunca depende de um arredondamento diferente do dos cartoes.
 
-import { resumir, somaInformativa, type LinhaDoResultado, type Opcoes } from "../resultado/calculo";
+import { resumir, retencoesDentroDosImpostos, somaInformativa, type LinhaDoResultado, type Opcoes } from "../resultado/calculo";
 import { mesesDoAno } from "./calculos";
 import { pjDoPessoal } from "./variacao";
 
@@ -19,18 +19,25 @@ export type PessoalPorOnde = CustoPorOnde & {
   pj: number[] | null;
 };
 
+/** O faturamento (receita bruta) aberto em notas fiscais, notas de debito e medido ainda sem nota, mes a mes: a soma das tres e' a receita bruta, ao centavo. */
+export type ComposicaoDaReceita = { notasFiscais: number[]; notasDeDebito: number[]; semNota: number[] };
+
 export type PartesDoAno = {
   ano: number;
-  /** A receita considerada e' a liquida? Na receita bruta as retencoes nao entram na conta. */
+  /** A receita considerada e' a liquida? Na receita bruta as retencoes entram nos IMPOSTOS (o resultado e' o mesmo da liquida). */
   liquida: boolean;
   receitaBruta: number[];
   retencoes: number[];
   /** A receita considerada (liquida ou bruta): o faturamento da tela. */
   faturamento: number[];
+  /** O faturamento em notas fiscais + notas de debito + medido sem nota; null = a API nao trouxe a abertura (ou ela nao fecha com a receita bruta). */
+  composicaoDaReceita: ComposicaoDaReceita | null;
   /** Custos de fornecedores e da operacao, sem os impostos e sem o pessoal. */
   custos: CustoPorOnde;
-  /** null = esta visao nao separa os impostos (ficam dentro dos custos). */
+  /** null = esta visao nao separa os impostos (ficam dentro dos custos). Na receita bruta incluem as retencoes das notas (veja `retidos`). */
   impostos: CustoPorOnde | null;
+  /** Na receita bruta: a parte dos `impostos` que e' retencao das notas (o resto sao os impostos dos contratos e da empresa); null na receita liquida (elas ja saem do faturamento). */
+  retidos: CustoPorOnde | null;
   /** null = sem pessoal na conta (sem acesso ou "antes do pessoal"). */
   pessoal: PessoalPorOnde | null;
 };
@@ -47,20 +54,39 @@ export function partesDoAno(contratos: ReadonlyArray<LinhaDoResultado>, adm: Rea
   const comImpostos = todos.some((l) => !!l.impostos);
   const comPessoal = o.comPessoal && todos.some((l) => !!l.pessoal);
   const comAberturaDePj = comPessoal && todos.some((l) => !!l.pj);
+  const comRetidos = todos.some((l) => !!l.retencoesNosImpostos);
+  const comNotas = contratos.some((l) => !!l.nf && !!l.nd);
   const receitaBruta = doze(() => 0);
   const retencoes = doze(() => 0);
   const faturamento = doze(() => 0);
   const custos = vazia();
   const impostos = vazia();
+  const retidos = vazia();
   const pessoal = vazia();
   const clt = doze(() => 0);
   const pj = doze(() => 0);
+  const notasFiscais = doze(() => 0);
+  const notasDeDebito = doze(() => 0);
+  const semNota = doze(() => 0);
+  let notasFecham = true;
   posicao.forEach((p, i) => {
     if (p < 0) return;
     const c = resumir(contratos, [p], o);
     receitaBruta[i] = c.receita;
     retencoes[i] = c.retencoes;
     faturamento[i] = c.base;
+    if (comNotas) {
+      notasFiscais[i] = somaInformativa(contratos, [p], "nf");
+      notasDeDebito[i] = somaInformativa(contratos, [p], "nd");
+      semNota[i] = somaInformativa(contratos, [p], "semNota");
+      // a abertura so' vale se as tres partes fecham com a receita bruta (senao a tela nao mostra uma abertura que nao bate)
+      if (Math.abs(arred(notasFiscais[i] + notasDeDebito[i] + semNota[i]) - c.receita) >= 0.01) notasFecham = false;
+    }
+    if (comRetidos) {
+      retidos.contratos[i] = retencoesDentroDosImpostos(contratos, [p]);
+      retidos.adm[i] = adm ? retencoesDentroDosImpostos(adm, [p]) : 0;
+      retidos.total[i] = arred(retidos.contratos[i] + retidos.adm[i]);
+    }
     const impostoC = comImpostos ? somaInformativa(contratos, [p], "impostos") : 0;
     custos.contratos[i] = arred(c.custo - impostoC);
     impostos.contratos[i] = impostoC;
@@ -86,7 +112,9 @@ export function partesDoAno(contratos: ReadonlyArray<LinhaDoResultado>, adm: Rea
   });
   return {
     ano, liquida: o.liquida, receitaBruta, retencoes, faturamento, custos,
+    composicaoDaReceita: comNotas && notasFecham ? { notasFiscais, notasDeDebito, semNota } : null,
     impostos: comImpostos ? impostos : null,
+    retidos: comRetidos && comImpostos ? retidos : null,
     pessoal: comPessoal ? { ...pessoal, clt: comAberturaDePj ? clt : null, pj: comAberturaDePj ? pj : null } : null,
   };
 }

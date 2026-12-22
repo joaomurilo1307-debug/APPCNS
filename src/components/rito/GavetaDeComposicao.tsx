@@ -8,7 +8,7 @@ import type { ContratoCusto, TipoCusto } from "@/lib/custos/agregacao";
 import { mesLongo, moeda, percentual } from "@/lib/custos/formato";
 import type { LinhaDoResultado, Opcoes } from "@/lib/resultado/calculo";
 import { textoDoPeriodo } from "@/lib/rito/calculos";
-import { ID_IMPOSTOS, ID_PESSOAL, altasEQuedas, centrosDaConta, contasDoEscopo, detalheDaComposicao, explicar, listaPorConta, periodoAcumulado, periodoDoMes, porImpacto, porValor, type Comparador, type ItemDeVariacao, type MetricaId } from "@/lib/rito/variacao";
+import { ID_IMPOSTOS, ID_PESSOAL, altasEQuedas, centrosDaConta, contasDoEscopo, detalheDaComposicao, explicar, listaPorConta, periodoAcumulado, periodoDoMes, porImpacto, porValor, type Comparador, type ItemDeVariacao, type LinhaDoQuadro, type MetricaId } from "@/lib/rito/variacao";
 import { Aviso, Segmentado, abrevDoMes } from "./ui";
 import { LinhaDeVariacao, PilulaDeVariacao, corDoDelta, deltaTexto, rotuloDaBase, setaDoDelta } from "./variacoes-ui";
 
@@ -32,7 +32,7 @@ const COMO: Record<MetricaId, string> = {
 const COMO_IMPOSTOS_LANCADOS = "Cada imposto está onde o Senior o lançou, sem dividir entre os contratos: aqui ficam os lançados nos próprios contratos e, no Custo ADM, os lançados nos núcleos administrativos. As retenções das notas já saem da receita e não contam duas vezes.";
 const COMO_IMPOSTOS_TOTAL_LANCADOS = "Cada imposto está onde o Senior o lançou, sem dividir entre os contratos: o total soma os lançados nos próprios contratos e nos núcleos administrativos. As retenções das notas já saem da receita e não contam duas vezes.";
 /** Com os impostos "onde foram lancados" o PIS e a COFINS nao sao divididos: os textos que falam deles mudam. */
-const comoSeCalcula = (m: MetricaId, nosContratos: boolean): string => {
+const textoDoComo = (m: MetricaId, nosContratos: boolean): string => {
   if (nosContratos) return COMO[m];
   if (m === "impostos") return COMO_IMPOSTOS_LANCADOS;
   if (m === "impostosTotal") return COMO_IMPOSTOS_TOTAL_LANCADOS;
@@ -40,6 +40,17 @@ const comoSeCalcula = (m: MetricaId, nosContratos: boolean): string => {
   if (m === "adm") return "Custos, pessoal e impostos lançados nos centros administrativos, incluindo o PIS e a COFINS, que aqui não são divididos entre os contratos. Com o rateio ADM ligado, o pessoal dos núcleos ADM vai para os contratos e aqui fica o que sobrou nos núcleos.";
   return COMO[m];
 };
+const FRASE_ANTIGA_DAS_RETENCOES = " As retenções das notas já saem da receita e não contam duas vezes.";
+const RETENCOES_EM_IMPOSTOS = "Na receita bruta, as retenções das notas (o que o cliente retém ao pagar a nota fiscal) entram em Impostos, e o resultado fica igual ao da receita líquida.";
+/** Na receita bruta as retencoes das notas estao dentro dos impostos: o texto de "como e' calculado" diz isso (e deixa de dizer que elas saem da receita). */
+const comoSeCalcula = (m: MetricaId, nosContratos: boolean, retencoesEmImpostos = false): string => {
+  const t = textoDoComo(m, nosContratos);
+  if (!retencoesEmImpostos) return t;
+  if (m === "impostos" || m === "impostosTotal") return t.includes(FRASE_ANTIGA_DAS_RETENCOES) ? t.replace(FRASE_ANTIGA_DAS_RETENCOES, ` ${RETENCOES_EM_IMPOSTOS}`) : `${t} ${RETENCOES_EM_IMPOSTOS}`;
+  if (m === "ro" || m === "lucro" || m === "margem" || m === "custo") return `${t} ${RETENCOES_EM_IMPOSTOS}`;
+  return t;
+};
+const SEM_ABERTOS: ReadonlySet<string> = new Set<string>();
 const LIMITE = 8;
 const LIMITE_DO_DETALHE = 6;
 
@@ -86,6 +97,8 @@ export type PropsDaGavetaDeComposicao = {
   enderecoRO?: string;
   /** PIS e COFINS divididos entre os contratos (padrao) ou cada imposto onde foi lancado: so' muda o texto dos impostos. */
   impostosNosContratos?: boolean;
+  /** A linha do quadro (ou do primeiro detalhe) que a gaveta ja abre aberta: o clique numa parte do cartao ou do passo da ponte (?detp=). */
+  parte?: string | null;
   /** So' contrato abre a gaveta do contrato (o ADM nao tem). */
   podeAbrir: (codccu: string) => boolean;
   onAbrirContrato: (codccu: string) => void;
@@ -101,7 +114,10 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
   const [visao, setVisao] = useState<"mudou" | "feito">("mudou");
   const [todos, setTodos] = useState(false);
   const [todosDaMargem, setTodosDaMargem] = useState(false);
-  const [abertos, setAbertos] = useState<ReadonlySet<string>>(new Set());
+  // as linhas abertas valem para o contexto em que foram abertas (metrica, mes, periodo, dimensao, comparador, visao): mudou o contexto, fecham; a gaveta pode nascer com uma delas aberta (`parte`)
+  const chaveDoContexto = `${metrica}|${mesChave}|${periodo}|${dimId ?? ""}|${comparador}|${visao}`;
+  const [linhasAbertas, setLinhasAbertas] = useState<{ chave: string; ids: ReadonlySet<string> }>(() => ({ chave: chaveDoContexto, ids: p.parte ? new Set([`q:${p.parte}`, p.parte]) : SEM_ABERTOS }));
+  const abertos: ReadonlySet<string> = linhasAbertas.chave === chaveDoContexto ? linhasAbertas.ids : SEM_ABERTOS;
   const fechar = useRef<HTMLButtonElement | null>(null);
 
   // Esc fecha a gaveta, como nas outras (com outro dialogo por cima, o Esc e' dele). O foco vai para o botao de fechar ao abrir.
@@ -114,7 +130,7 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   }, [onFechar]);
-  useEffect(() => { setAbertos(new Set()); setTodos(false); setTodosDaMargem(false); }, [metrica, mesChave, periodo, dimId, comparador, visao]);
+  useEffect(() => { setTodos(false); setTodosDaMargem(false); }, [metrica, mesChave, periodo, dimId, comparador, visao]);
 
   const acumulado = periodo === "acumulado";
   const per = useMemo(() => (acumulado ? periodoAcumulado(meses, mesChave) : periodoDoMes(meses, mesChave, comparador, mesParcial)), [acumulado, meses, mesChave, comparador, mesParcial]);
@@ -153,10 +169,10 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
     if (dim.id === "tipo") return { rotulo: "Contas", itens: listaPorConta(contas.filter((c) => `grupo:${c.grupoCodigo}` === item.id)).itens };
     return detalheDaComposicao({ metrica, dimId: dim.id, itemId: item.id, contratos, adm, periodo: per, opcoes, impostosNosContratos });
   };
-  const alternar = (id: string) => setAbertos((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const alternar = (id: string) => setLinhasAbertas((s) => { const n = new Set<string>(s.chave === chaveDoContexto ? s.ids : SEM_ABERTOS); if (n.has(id)) n.delete(id); else n.add(id); return { chave: chaveDoContexto, ids: n }; });
 
-  const lista = (xs: ReadonlyArray<ItemDeVariacao>, sent: "maior" | "menor", m: "mudou" | "feito", esc: number, totalAtual: number | null, aninhada: boolean) => (
-    <ul className={aninhada ? "" : "divide-y-0"} data-dimensao={dim?.id}>
+  const lista = (xs: ReadonlyArray<ItemDeVariacao>, sent: "maior" | "menor", m: "mudou" | "feito", esc: number, totalAtual: number | null, aninhada: boolean, marca?: string) => (
+    <ul className={aninhada ? "" : "divide-y-0"} data-dimensao={marca ?? dim?.id}>
       {xs.map((it) => {
         const aberto = !aninhada ? detalhe(it) : null;
         const filhos = aberto ? aberto.itens : null;
@@ -184,6 +200,67 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
   const diferenca = dim && referencia !== null ? Math.round((dim.lista.total.atual - referencia) * 100) / 100 : 0;
   const alvo = ehMargem ? "o resultado operacional" : "o número da tela";
 
+  // O quadro "de que e' feito" / "onde esta": cada linha abre, centro a centro (contratos ou nucleos ADM), e o que abre soma o valor da linha ao centavo. No faturamento e nos impostos ele vem
+  // primeiro (e' a resposta a "de que e' feito"); no pessoal fica depois das listas.
+  const quadro = expl?.quadro ?? null;
+  const quadroPrimeiro = metrica === "fat" || metrica === "impostos" || metrica === "impostosTotal";
+  const conteudoDoQuadro = (l: LinhaDoQuadro) => {
+    const filhos = l.detalhe?.itens ?? [];
+    const relevantes = modo === "mudou" ? filhos.filter((x) => x.delta !== null && Math.abs(x.delta) >= 0.005) : filhos;
+    const ordenados = (modo === "mudou" ? porImpacto(relevantes) : porValor(relevantes)).slice(0, LIMITE_DO_DETALHE);
+    if (ordenados.length === 0) return <p className="py-2 text-[12.5px] text-gray-500">Nada a detalhar neste período.</p>;
+    const esc = Math.max(0, ...ordenados.map((x) => Math.abs(modo === "mudou" ? x.delta ?? 0 : x.atual)));
+    const daLinha: ItemDeVariacao = { id: l.id, rotulo: l.rotulo, sub: l.sub, codccu: null, atual: l.atual, base: l.base, delta: l.base === null ? null : Math.round((l.atual - l.base) * 100) / 100, pct: null };
+    return <>{lista(ordenados, sentido, modo, esc, null, true, "quadro-detalhe")}<FechamentoDoDetalhe linha={daLinha} partes={relevantes} mostradas={ordenados} modo={modo} /></>;
+  };
+  const secaoDoQuadro = quadro ? (
+    <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-soft" aria-label={quadro.titulo} data-quadro={metrica}>
+      <h3 className="text-[14px] font-semibold text-gray-900">{quadro.titulo}</h3>
+      <ul className="mt-2" data-dimensao="quadro">
+        {quadro.linhas.map((l) => {
+          const idAberto = `q:${l.id}`;
+          const aberta = abertos.has(idAberto);
+          return (
+            <li key={l.id} data-item={l.id} className="border-b border-gray-100 py-2.5 last:border-b-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-medium text-gray-900">{l.rotulo}{l.esteNumero && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-dark">este número</span>}</p>
+                  {l.sub && <p className="text-[12px] text-gray-500">{l.sub}</p>}
+                  {l.partes.length > 0 && <p className="text-[12px] tabular-nums text-gray-500">{l.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}</p>}
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-gray-900" data-valor={l.atual}>{moeda(l.atual)}</p>
+                  {l.pct !== null && <p className="whitespace-nowrap text-[12px] tabular-nums text-gray-500">{percentual(l.pct, 1)} da receita bruta</p>}
+                  {l.base !== null && Math.abs(l.atual - l.base) >= 0.005 && <p className={`whitespace-nowrap text-[12px] tabular-nums ${corDoDelta(l.atual - l.base, sentido)}`}>{setaDoDelta(l.atual - l.base)} {deltaTexto(l.atual - l.base)}</p>}
+                </div>
+              </div>
+              {l.detalhe && (
+                <div className="mt-1.5">
+                  <button type="button" onClick={() => alternar(idAberto)} aria-expanded={aberta} className="rounded-md px-1.5 py-0.5 text-[11.5px] font-medium text-brand-dark hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
+                    {aberta ? "Fechar" : l.detalhe.rotulo}
+                  </button>
+                </div>
+              )}
+              {l.detalhe && aberta && <div className="mt-2 rounded-lg bg-gray-50 px-3 py-1">{conteudoDoQuadro(l)}</div>}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex items-start justify-between gap-3 border-t border-gray-200 pt-3" data-item="total">
+        <div className="min-w-0">
+          <p className="text-[13.5px] font-semibold text-gray-900">{quadro.total.rotulo}{quadro.total.esteNumero && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-dark">este número</span>}</p>
+          {quadro.total.sub && <p className="text-[12px] text-gray-500">{quadro.total.sub}</p>}
+          {quadro.total.partes.length > 0 && <p className="text-[12px] tabular-nums text-gray-500">{quadro.total.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}</p>}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-gray-900" data-valor={quadro.total.atual}>{moeda(quadro.total.atual)}</p>
+          {quadro.total.pct !== null && <p className="whitespace-nowrap text-[12px] tabular-nums text-gray-500">{percentual(quadro.total.pct, 1)} da receita bruta</p>}
+          {quadro.total.base !== null && Math.abs(quadro.total.atual - quadro.total.base) >= 0.005 && <p className={`whitespace-nowrap text-[12px] tabular-nums ${corDoDelta(quadro.total.atual - quadro.total.base, sentido)}`}>{setaDoDelta(quadro.total.atual - quadro.total.base)} {deltaTexto(quadro.total.atual - quadro.total.base)}</p>}
+        </div>
+      </div>
+      {quadro.nota && <p className="mt-3 text-[12.5px] leading-relaxed text-gray-500">{quadro.nota}</p>}
+    </section>
+  ) : null;
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-gray-900/35 backdrop-blur-[1.5px]" onClick={p.onFechar}>
       <aside role="dialog" aria-modal="true" aria-label={`Composição de ${titulo}`} data-metrica={metrica} className="flex h-full w-full max-w-3xl flex-col bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -256,6 +333,8 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
                 </section>
               )}
 
+              {quadroPrimeiro && secaoDoQuadro}
+
               {dim && (
                 <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-soft" aria-label="Composição">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -283,44 +362,11 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
                 </section>
               )}
 
-              {expl.quadro && (
-                <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-soft" aria-label={expl.quadro.titulo} data-quadro={metrica}>
-                  <h3 className="text-[14px] font-semibold text-gray-900">{expl.quadro.titulo}</h3>
-                  <ul className="mt-2" data-dimensao="quadro">
-                    {expl.quadro.linhas.map((l) => (
-                      <li key={l.id} data-item={l.id} className="flex items-start justify-between gap-3 border-b border-gray-100 py-2.5 last:border-b-0">
-                        <div className="min-w-0">
-                          <p className="text-[13.5px] font-medium text-gray-900">{l.rotulo}{l.esteNumero && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-dark">este número</span>}</p>
-                          {l.sub && <p className="text-[12px] text-gray-500">{l.sub}</p>}
-                          {l.partes.length > 0 && <p className="text-[12px] tabular-nums text-gray-500">{l.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}</p>}
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-gray-900" data-valor={l.atual}>{moeda(l.atual)}</p>
-                          {l.pct !== null && <p className="whitespace-nowrap text-[12px] tabular-nums text-gray-500">{percentual(l.pct, 1)} da receita bruta</p>}
-                          {l.base !== null && Math.abs(l.atual - l.base) >= 0.005 && <p className={`whitespace-nowrap text-[12px] tabular-nums ${corDoDelta(l.atual - l.base, "menor")}`}>{setaDoDelta(l.atual - l.base)} {deltaTexto(l.atual - l.base)}</p>}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex items-start justify-between gap-3 border-t border-gray-200 pt-3" data-item="total">
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-semibold text-gray-900">{expl.quadro.total.rotulo}{expl.quadro.total.esteNumero && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-dark">este número</span>}</p>
-                      {expl.quadro.total.sub && <p className="text-[12px] text-gray-500">{expl.quadro.total.sub}</p>}
-                      {expl.quadro.total.partes.length > 0 && <p className="text-[12px] tabular-nums text-gray-500">{expl.quadro.total.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}</p>}
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="whitespace-nowrap text-[13.5px] font-semibold tabular-nums text-gray-900" data-valor={expl.quadro.total.atual}>{moeda(expl.quadro.total.atual)}</p>
-                      {expl.quadro.total.pct !== null && <p className="whitespace-nowrap text-[12px] tabular-nums text-gray-500">{percentual(expl.quadro.total.pct, 1)} da receita bruta</p>}
-                      {expl.quadro.total.base !== null && Math.abs(expl.quadro.total.atual - expl.quadro.total.base) >= 0.005 && <p className={`whitespace-nowrap text-[12px] tabular-nums ${corDoDelta(expl.quadro.total.atual - expl.quadro.total.base, "menor")}`}>{setaDoDelta(expl.quadro.total.atual - expl.quadro.total.base)} {deltaTexto(expl.quadro.total.atual - expl.quadro.total.base)}</p>}
-                    </div>
-                  </div>
-                  {expl.quadro.nota && <p className="mt-3 text-[12.5px] leading-relaxed text-gray-500">{expl.quadro.nota}</p>}
-                </section>
-              )}
+              {!quadroPrimeiro && secaoDoQuadro}
 
               <section className="rounded-2xl border border-gray-100 bg-white p-5 text-[13px] leading-relaxed text-gray-600 shadow-soft" aria-label="Como é calculado">
                 <h3 className="text-[13.5px] font-semibold text-gray-800">Como este número é calculado</h3>
-                <p className="mt-1">{comoSeCalcula(metrica, impostosNosContratos !== false)}</p>
+                <p className="mt-1">{comoSeCalcula(metrica, impostosNosContratos !== false, contratos.some((l) => !!l.retencoesNosImpostos))}</p>
                 <p className="mt-2 text-[12.5px] text-gray-500">Critérios: {p.regime} · {p.rotuloBase}. {acumulado ? "Acumulado de janeiro até o mês escolhido." : per.base ? (per.comparador === "media" ? "A média do ano considera só os meses fechados antes do escolhido." : "O mês anterior é o mês de calendário imediatamente antes.") : ""}</p>
                 {p.enderecoRO && <p className="mt-2"><a href={p.enderecoRO} className="font-medium text-brand-dark hover:underline">Conferir no Resultado Operacional ›</a></p>}
               </section>

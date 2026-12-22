@@ -13,6 +13,7 @@ import type { QuadroDaArea } from "@/lib/rito/areaAdm";
 import { mesesDoAno, resumirMargem, resumirNumero, type AreaDoRito, type RealizadoDoAno } from "@/lib/rito/calculos";
 import type { PartesDoAno } from "@/lib/rito/partes";
 import { metricaDoPasso, type PassoDaPonte } from "@/lib/rito/ponte";
+import { ID_CLT, ID_PJ, type MetricaId } from "@/lib/rito/variacao";
 import ContaQueFecha, { type ColunaDaConta, type ContaDoPeriodo } from "./ContaQueFecha";
 import { GraficoSerie, PonteExecutiva, SERIE, type SerieDoGrafico } from "./graficos";
 import IndicadorCartao from "./IndicadorCartao";
@@ -112,24 +113,62 @@ export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, re
   const pessoal = partes?.pessoal ? resumirNumero(partes.pessoal.total, real.temDado, ate) : null;
   const doAnoAnterior = (v: ReadonlyArray<number> | undefined): number | null => (temAnt && v ? v[ate] ?? null : null);
   const daPartida = (v: ReadonlyArray<number> | undefined): number => v?.[ate] ?? 0;
+  // cada parte de um cartao abre o demonstrativo dela: a gaveta do numero, ja com a linha aberta (`parte`) quando ela tem o que abrir
+  const abrirParte = (metrica: MetricaId, parte: string | null = null): (() => void) | undefined => (onAbrir ? () => onAbrir(metrica, null, false, parte) : undefined);
   const nCartoes2 = (custos ? 1 : 0) + (impostos ? 1 : 0) + (pessoal ? 1 : 0);
   // com 1 ou 3 cartoes na fileira o ultimo ocupa a largura toda onde a grade tem 2 colunas (nunca sobra um cartao sozinho de lado); com 3 colunas (a partir de ~1180 px, cada cartao com ~280 px) cada um tem o seu lugar
   const ultimo = pessoal ? "pessoal" : impostos ? "impostos" : "custos";
   const larguraDe = (id: string): string => (nCartoes2 % 2 === 1 && id === ultimo ? (nCartoes2 === 3 ? "min-[760px]:col-span-2 min-[1180px]:col-span-1" : "min-[760px]:col-span-2") : "");
-  const partesDaReceita = partes && partes.liquida ? [{ rotulo: "Receita bruta", valor: daPartida(partes.receitaBruta) }, { rotulo: "(−) Retenções", valor: daPartida(partes.retencoes) }] : undefined;
+  // o faturamento: notas fiscais + notas de debito + o medido ainda sem nota (a receita bruta); na receita liquida, menos as retencoes (so' as notas fiscais tem retencao). Sem a abertura da API, so' a receita bruta e as retencoes
+  const comp = partes?.composicaoDaReceita ?? null;
+  const partesDaReceita = partes
+    ? [
+      ...(comp
+        ? [{ rotulo: "Notas fiscais", valor: daPartida(comp.notasFiscais), abrir: abrirParte("fat", "nf") }, { rotulo: "Notas de débito", valor: daPartida(comp.notasDeDebito), abrir: abrirParte("fat", "nd") }, { rotulo: "Medido ainda sem nota", valor: daPartida(comp.semNota), abrir: abrirParte("fat", "sem-nota") }]
+        : partes.liquida ? [{ rotulo: "Receita bruta", valor: daPartida(partes.receitaBruta), abrir: abrirParte("fat") }] : []),
+      ...(partes.liquida ? [{ rotulo: "(−) Retenções", valor: daPartida(partes.retencoes), abrir: abrirParte("fat", comp ? "retencoes" : null), dica: "O que o cliente retém ao pagar a nota fiscal. Clique para ver por contrato" }] : []),
+    ]
+    : undefined;
+  const notaDoFaturamento = partes
+    ? partes.liquida
+      ? "Notas fiscais + notas de débito + o medido ainda sem nota, menos as retenções. Só as notas fiscais têm retenção; a nota de débito faz parte do faturamento."
+      : "Notas fiscais + notas de débito + o medido ainda sem nota. A nota de débito faz parte do faturamento; as retenções não saem daqui: entram em Impostos."
+    : undefined;
+  const notaDoRo = partes
+    ? partes.liquida
+      ? "Faturamento − custos − impostos − pessoal, só dos contratos. Começa na receita líquida."
+      : "Faturamento − custos − impostos − pessoal, só dos contratos. Os impostos já levam as retenções: o resultado é o mesmo da receita líquida."
+    : undefined;
+  // os impostos: na receita bruta as retencoes das notas entram aqui (e o resultado nao muda); na liquida elas ja sairam do faturamento
+  const retidosDoMes = daPartida(partes?.retidos?.total);
+  const partesDosImpostos = partes?.impostos
+    ? partes.retidos
+      ? [
+        { rotulo: "Retenções nas notas", valor: retidosDoMes, abrir: abrirParte("impostosTotal", "retidos"), dica: "O que o cliente retém ao pagar a nota fiscal (como PIS, COFINS, CSLL, IRRF e ISS). Clique para ver por contrato" },
+        { rotulo: "Dos contratos", valor: arred(daPartida(partes.impostos.contratos) - daPartida(partes.retidos.contratos)), abrir: abrirParte("impostosTotal", "contratos") },
+        ...(empresa ? [{ rotulo: "Da empresa (ADM)", valor: arred(daPartida(partes.impostos.adm) - daPartida(partes.retidos.adm)), abrir: abrirParte("impostosTotal", "empresa") }] : []),
+      ]
+      : empresa ? [{ rotulo: "Dos contratos", valor: daPartida(partes.impostos.contratos), abrir: abrirParte("impostosTotal", "contratos") }, { rotulo: "Da empresa (ADM)", valor: daPartida(partes.impostos.adm), abrir: abrirParte("impostosTotal", "empresa") }] : undefined
+    : undefined;
+  const retencaoForaDosImpostos = !!partes?.impostos && !partes.retidos && partes.liquida && Math.abs(daPartida(partes.retencoes)) >= 0.005;
+  const notaDosImpostos = partes?.impostos
+    ? partes.retidos
+      ? "Inclui as retenções das notas (o que o cliente retém ao pagar a nota fiscal), que na receita líquida já saem direto do faturamento."
+      : retencaoForaDosImpostos ? `As retenções das notas (${moeda(daPartida(partes?.retencoes))} no mês) já saíram do faturamento: não estão aqui.` : undefined
+    : undefined;
   const impostoDoAdm = daPartida(partes?.impostos?.adm);
-  const partesDoAdm = partes && Math.abs(impostoDoAdm) >= 0.005 ? [{ rotulo: partes.pessoal ? "Custos e pessoal dos núcleos" : "Custos dos núcleos", valor: arred(daPartida(partes.custos.adm) + daPartida(partes.pessoal?.adm)) }, { rotulo: "Impostos da empresa", valor: impostoDoAdm }] : undefined;
-  const partesDoLucro = lucro && adm ? [{ rotulo: "Resultado operacional", valor: ro.mes }, { rotulo: "(−) Custo ADM", valor: adm.mes }] : undefined;
+  const partesDoAdm = partes && Math.abs(impostoDoAdm) >= 0.005 ? [{ rotulo: partes.pessoal ? "Custos e pessoal dos núcleos" : "Custos dos núcleos", valor: arred(daPartida(partes.custos.adm) + daPartida(partes.pessoal?.adm)), abrir: abrirParte("adm") }, { rotulo: "Impostos da empresa", valor: impostoDoAdm, abrir: abrirParte("adm") }] : undefined;
+  const partesDoLucro = lucro && adm ? [{ rotulo: "Resultado operacional", valor: ro.mes, abrir: abrirParte("ro") }, { rotulo: "(−) Custo ADM", valor: adm.mes, abrir: abrirParte("adm") }] : undefined;
   // o resultado operacional e' o dos contratos: o faturamento menos o que sai deles (custos, impostos e pessoal), as mesmas contas dos cartoes de baixo, so' a parte dos contratos
   const partesDoRo = partes && custos
     ? [
-      { rotulo: "Faturamento", valor: fat.mes },
+      { rotulo: "Faturamento", valor: fat.mes, abrir: abrirParte("fat") },
       { rotulo: "(−) Custos", valor: daPartida(partes.custos.contratos) },
-      ...(partes.impostos ? [{ rotulo: "(−) Impostos", valor: daPartida(partes.impostos.contratos) }] : []),
-      ...(partes.pessoal ? [{ rotulo: "(−) Pessoal", valor: daPartida(partes.pessoal.contratos) }] : []),
+      ...(partes.impostos ? [{ rotulo: "(−) Impostos", valor: daPartida(partes.impostos.contratos), abrir: abrirParte("impostos") }] : []),
+      ...(partes.pessoal ? [{ rotulo: "(−) Pessoal", valor: daPartida(partes.pessoal.contratos), abrir: abrirParte("pessoal") }] : []),
     ]
     : undefined;
-  const partesDeOnde = (p: { contratos: ReadonlyArray<number>; adm: ReadonlyArray<number> } | null | undefined) => (empresa && p ? [{ rotulo: "Nos contratos", valor: daPartida(p.contratos) }, { rotulo: "No ADM", valor: daPartida(p.adm) }] : undefined);
+  const partesDeOnde = (p: { contratos: ReadonlyArray<number>; adm: ReadonlyArray<number> } | null | undefined, metrica: MetricaId, ids: [string | null, string | null]) => (empresa && p ? [{ rotulo: "Nos contratos", valor: daPartida(p.contratos), abrir: abrirParte(metrica, ids[0]) }, { rotulo: "No ADM", valor: daPartida(p.adm), abrir: abrirParte(metrica, ids[1]) }] : undefined);
 
   // "Como o lucro fecha": a conta dos cartoes, no mes e no acumulado. O resultado de cada linha e' o do cartao (nao e' recalculado): se nao fechar, a tela mostra a diferenca.
   const rotuloDoMes = mesLongo(mesChave).replace(/^./, (c) => c.toUpperCase());
@@ -166,20 +205,20 @@ export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, re
   return (
     <div className="space-y-5">
       <div className={`grid grid-cols-1 gap-4 min-[760px]:grid-cols-2 ${empresa ? "min-[1360px]:grid-cols-4" : ""}`}>
-        <IndicadorCartao titulo="Faturamento" cor={SERIE.faturamento} resumo={fat} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.faturamento[ate] : null} serie={miniatura(sr.faturamento)} partes={partesDaReceita} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("fat", null))} />
-        <IndicadorCartao titulo="Resultado operacional" cor={SERIE.resultado} resumo={ro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.resultado[ate] : null} margem={margem} serie={miniatura(sr.resultado)} partes={partesDoRo} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("ro", null))} />
+        <IndicadorCartao titulo="Faturamento" legenda={partes ? (partes.liquida ? "receita líquida" : "receita bruta") : undefined} cor={SERIE.faturamento} resumo={fat} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.faturamento[ate] : null} serie={miniatura(sr.faturamento)} partes={partesDaReceita} nota={notaDoFaturamento} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("fat", null))} />
+        <IndicadorCartao titulo="Resultado operacional" legenda="dos contratos" cor={SERIE.resultado} resumo={ro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.resultado[ate] : null} margem={margem} serie={miniatura(sr.resultado)} partes={partesDoRo} nota={notaDoRo} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("ro", null))} />
         {adm && <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={adm} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura(real.empresa.custoAdm)} partes={partesDoAdm} nota={notaAdm} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("adm", null))} />}
         {lucro && <IndicadorCartao titulo="Lucro" cor={SERIE.lucro} resumo={lucro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.lucro[ate] : null} serie={miniatura(real.empresa.lucro)} partes={partesDoLucro} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("lucro", null))} />}
       </div>
 
       {partes && custos && (
         <div data-segunda-fileira className={`grid grid-cols-1 gap-4 min-[760px]:grid-cols-2 ${nCartoes2 === 3 ? "min-[1180px]:grid-cols-3" : ""}`}>
-          <IndicadorCartao titulo="Custos" legenda="fornecedores e operação" cor={COR_CUSTOS} resumo={custos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.custos.total)} serie={miniatura(partes.custos.total)} partes={partesDeOnde(partes.custos)} parcial={emAndamento} className={larguraDe("custos")} onAbrir={onAbrir && (() => onAbrir("custos", null))} />
+          <IndicadorCartao titulo="Custos" legenda="fornecedores e operação" cor={COR_CUSTOS} resumo={custos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.custos.total)} serie={miniatura(partes.custos.total)} partes={partesDeOnde(partes.custos, "custos", [null, null])} parcial={emAndamento} className={larguraDe("custos")} onAbrir={onAbrir && (() => onAbrir("custos", null))} />
           {impostos && partes.impostos && (
-            <IndicadorCartao titulo="Impostos" legenda={empresa ? "contratos e empresa" : "dos contratos"} cor={COR_IMPOSTOS} resumo={impostos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.impostos?.total)} serie={miniatura(partes.impostos.total)} partes={empresa ? [{ rotulo: "Dos contratos", valor: daPartida(partes.impostos.contratos) }, { rotulo: "Da empresa (ADM)", valor: daPartida(partes.impostos.adm) }] : undefined} parcial={emAndamento} className={larguraDe("impostos")} onAbrir={onAbrir && (() => onAbrir("impostosTotal", null))} />
+            <IndicadorCartao titulo="Impostos" legenda={partes.retidos ? (empresa ? "retenções, contratos e empresa" : "retenções e contratos") : empresa ? "contratos e empresa" : "dos contratos"} cor={COR_IMPOSTOS} resumo={impostos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.impostos?.total)} serie={miniatura(partes.impostos.total)} partes={partesDosImpostos} nota={notaDosImpostos} aoAbrirNota={retencaoForaDosImpostos ? abrirParte("impostosTotal", "retidos") : undefined} parcial={emAndamento} className={larguraDe("impostos")} onAbrir={onAbrir && (() => onAbrir("impostosTotal", null))} />
           )}
           {pessoal && partes.pessoal && (
-            <IndicadorCartao titulo="Custo de pessoal" legenda="CLT e PJ" cor={COR_PESSOAL} resumo={pessoal} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.pessoal?.total)} serie={miniatura(partes.pessoal.total)} partes={partes.pessoal.clt && partes.pessoal.pj ? [{ rotulo: "CLT", valor: daPartida(partes.pessoal.clt) }, { rotulo: "PJ da sede", valor: daPartida(partes.pessoal.pj) }] : partesDeOnde(partes.pessoal)} parcial={emAndamento} className={larguraDe("pessoal")} onAbrir={onAbrir && (() => onAbrir("pessoalTotal", null))} />
+            <IndicadorCartao titulo="Custo de pessoal" legenda="CLT e PJ" cor={COR_PESSOAL} resumo={pessoal} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.pessoal?.total)} serie={miniatura(partes.pessoal.total)} partes={partes.pessoal.clt && partes.pessoal.pj ? [{ rotulo: "CLT", valor: daPartida(partes.pessoal.clt), abrir: abrirParte("pessoalTotal", ID_CLT) }, { rotulo: "PJ da sede", valor: daPartida(partes.pessoal.pj), abrir: abrirParte("pessoalTotal", ID_PJ) }] : partesDeOnde(partes.pessoal, "pessoalTotal", ["contratos", "nucleos"])} parcial={emAndamento} className={larguraDe("pessoal")} onAbrir={onAbrir && (() => onAbrir("pessoalTotal", null))} />
           )}
         </div>
       )}
@@ -230,8 +269,13 @@ export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, re
         <Cartao titulo={empresa ? "Da receita ao lucro" : "Da receita ao resultado operacional"} subtitulo={`Acumulado de janeiro a ${abrevDoMes(mesChave)}, na ${rotuloBase} · ${regime}. Os percentuais são sobre a ${rotuloBase}`}>
           <PonteExecutiva
             passos={passos} rotuloBase={rotuloBase}
-            podeAbrir={onAbrir ? (id) => metricaDoPasso(id, passos) !== null : undefined}
-            onAbrir={onAbrir ? (id) => { const m = metricaDoPasso(id, passos); if (m) onAbrir(m, null, true); } : undefined}
+            podeAbrir={onAbrir ? (id) => id === "retencoes" || metricaDoPasso(id, passos) !== null : undefined}
+            onAbrir={onAbrir ? (id) => {
+              // as retencoes (receita liquida) nao tem gaveta propria: abrem o faturamento, ja na linha delas
+              if (id === "retencoes") { onAbrir("fat", null, true, passos.some((p) => p.id === "retencoes") && partes?.composicaoDaReceita ? "retencoes" : null); return; }
+              const m = metricaDoPasso(id, passos);
+              if (m) onAbrir(m, null, true);
+            } : undefined}
           />
         </Cartao>
       </div>

@@ -93,8 +93,11 @@ export function montarComposicao(e: EntradaComposicao): Composicao {
   const retencoes = soma((l, i) => mes(l, i).retencoes);
   const base = receita.map((v, k) => (opcoes.liquida ? arred(v - retencoes[k]) : v));
   const custoTotal = soma((l, i) => mes(l, i).custo);
-  const impostos = soma((l, i) => l.impostos?.[i] ?? 0);
-  const custos = custoTotal.map((v, k) => arred(v - impostos[k]));
+  const impostosTotais = soma((l, i) => l.impostos?.[i] ?? 0);
+  // receita bruta no Rito: as retencoes das notas estao dentro do custo e dos impostos do centro; aqui elas viram uma linha propria e o resto dos impostos e' o da empresa
+  const retidos = soma((l, i) => (l.retencoesNosImpostos ? mes(l, i).retencoes : 0));
+  const impostos = impostosTotais.map((v, k) => arred(v - retidos[k]));
+  const custos = custoTotal.map((v, k) => arred(v - impostosTotais[k]));
   const pessoal = soma((l, i) => mes(l, i).pessoal);
   const comPessoal = opcoes.comPessoal && linhas.some((l) => !!l.pessoal);
   const resultado = base.map((v, k) => arred(v - custoTotal[k] - pessoal[k]));
@@ -123,6 +126,9 @@ export function montarComposicao(e: EntradaComposicao): Composicao {
   for (const x of principais) out.push({ id: `custo-${x.g.codigo}`, rotulo: rotuloDoTipo(x.g.nome), nivel: 1, sentido: "custo", valores: x.v, pai: "Custos", dica: dicaDoTipo(x.g.nome) });
   if (principais.length > 0 && temDemais) out.push({ id: "custo-demais", rotulo: "Demais tipos de custo", nivel: 1, sentido: "custo", valores: demais, pai: "Custos" });
 
+  if (retidos.some(relevante)) {
+    out.push({ id: "retidos", rotulo: "(−) Impostos retidos pelo cliente nas notas", nivel: 0, sentido: "custo", valores: retidos, dica: "Na receita bruta, o que o cliente retém nas notas fiscais (ISS, INSS, PIS, COFINS, IRRF...) entra aqui, em impostos. Na receita líquida esse valor já sai da receita." });
+  }
   if (impostos.some(relevante)) {
     out.push({ id: "impostos", rotulo: "(−) Impostos da empresa", nivel: 0, sentido: "custo", valores: impostos, dica: "PIS, COFINS, IRPJ, CSLL, IPTU e taxas que a empresa paga por conta própria. Com a opção “Nos contratos”, o PIS e a COFINS são divididos entre os contratos pela receita de cada mês e os demais vão para o ADM Financeiro." });
   }

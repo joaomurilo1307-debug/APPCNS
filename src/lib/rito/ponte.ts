@@ -1,7 +1,7 @@
 // Rito de Gestao: a ponte "da receita ao lucro" do periodo (PURA). Cada passo sai do MESMO motor do Resultado Operacional (`resumir` e `somaInformativa`), com as mesmas opcoes da tela,
 // entao a ponte do Rito e' a "Da receita ao resultado" do Resultado Operacional, com o custo ADM e o lucro no fim.
 
-import { margemDe, resumir, somaInformativa, type LinhaDoResultado, type Opcoes } from "../resultado/calculo";
+import { margemDe, resumir, retencoesDentroDosImpostos, somaInformativa, type LinhaDoResultado, type Opcoes } from "../resultado/calculo";
 import { pjDoPessoal, type MetricaId } from "./variacao";
 
 /** Uma parte de um passo (CLT e PJ no pessoal; custos dos nucleos e impostos da empresa no custo ADM): a soma das partes e' o valor do passo, ao centavo. */
@@ -54,7 +54,19 @@ export function ponteDoAno(contratos: ReadonlyArray<LinhaDoResultado>, adm: Read
   }
   const custos = arred(r.custo - imposto);
   passos.push({ id: "custos", rotulo: "Custos", valor: custos, tipo: "menos", dica: Math.abs(imposto) >= 0.005 ? "fornecedores e operação, sem os impostos" : "fornecedores e operação", pct: pct(custos) });
-  if (Math.abs(imposto) >= 0.005) passos.push({ id: "impostos", rotulo: "Impostos dos contratos", valor: imposto, tipo: "menos", dica: impostosNosContratos ? "PIS e COFINS da empresa, divididos entre os contratos pela receita" : "impostos que o Senior lançou nos próprios contratos", pct: pct(imposto) });
+  if (Math.abs(imposto) >= 0.005) {
+    // receita bruta: as retencoes das notas estao dentro dos impostos (o resultado e' o mesmo da receita liquida); o passo mostra cada coisa no seu lugar
+    const retidos = arred(retencoesDentroDosImpostos(contratos, idx));
+    const demais = arred(imposto - retidos);
+    const dosContratos = impostosNosContratos ? "PIS e COFINS da empresa, divididos entre os contratos pela receita" : "impostos que o Senior lançou nos próprios contratos";
+    const partes: ParteDoPasso[] | undefined = Math.abs(retidos) >= 0.005
+      ? [{ rotulo: "Retenções nas notas", valor: retidos, pct: pct(retidos) }, ...(Math.abs(demais) >= 0.005 ? [{ rotulo: "Impostos dos contratos", valor: demais, pct: pct(demais) }] : [])]
+      : undefined;
+    passos.push({
+      id: "impostos", rotulo: partes ? "Impostos" : "Impostos dos contratos", valor: imposto, tipo: "menos",
+      dica: partes ? `retenções das notas (retidas pelo cliente) + ${dosContratos}` : dosContratos, pct: pct(imposto), ...(partes ? { partes } : {}),
+    });
+  }
   if (o.comPessoal) {
     // o pessoal e' um passo so' (CLT e PJ somados); a abertura em CLT e PJ aparece logo abaixo e fecha com ele
     const pj = pjDoPessoal(contratos, idx, o);

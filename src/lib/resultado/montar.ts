@@ -11,7 +11,7 @@ import type { ImpostosDoCentro } from "./impostos";
 export type ImpostosApi = Partial<Record<BaseMes, ImpostosDoCentro>>;
 
 export type CentroDaApi = FichaDoCentro & {
-  receita: number[]; retencoes: number[]; semNota: number[]; pessoal: number[] | null; rateioAdm?: number[] | null; timesheet?: number[] | null; pj?: PjDoCentro | null; impostosEmpresa?: ImpostosApi | null;
+  receita: number[]; retencoes: number[]; semNota: number[]; nf?: number[]; nd?: number[]; pessoal: number[] | null; rateioAdm?: number[] | null; timesheet?: number[] | null; pj?: PjDoCentro | null; impostosEmpresa?: ImpostosApi | null;
 };
 
 /** Escolhas da tela que mudam onde cada custo cai (nenhuma muda a soma da empresa). */
@@ -22,6 +22,11 @@ export type OpcoesDeMontagem = {
   impostosNosContratos?: boolean;
   /** Custo dos nucleos ADM dividido entre os contratos (padrao); false = fica nos nucleos. */
   rateioAdmNosContratos?: boolean;
+  /**
+   * Receita bruta (Rito de Gestao): as retencoes (impostos que o cliente retem nas notas) entram DENTRO do custo e dos impostos de cada centro. O resultado fica igual ao da receita liquida
+   * (o resultado operacional comeca sempre pela receita liquida) e a retencao aparece em Impostos. Padrao desligado: o Resultado Operacional continua como era.
+   */
+  retencoesComoImposto?: boolean;
 };
 
 const centavos = (v: number) => Math.round(v * 100) / 100 || 0;
@@ -62,7 +67,13 @@ export function montarLinhas(
       rateioAdm = meses.map(() => 0);
       if (pj) pj = { ...pj, rateioAdm: meses.map(() => 0) }; // a parte PJ do rateio volta junto: CLT + PJ continua sendo o pessoal
     }
-    return { ...resto, pessoal, rateioAdm, ...(pj !== undefined ? { pj } : {}), custo, ...(impostos ? { impostos } : {}) };
+    // receita bruta no Rito: a retencao e' imposto, entao entra no custo e nos impostos do centro (a soma da empresa so' muda de nome: receita - custo continua dando o resultado da receita liquida)
+    const retidas = f.retencoesComoImposto ? c.retencoes : null;
+    if (retidas && retidas.some((v) => v !== 0)) {
+      custo = custo.map((v, i) => centavos(v + (retidas[i] ?? 0)));
+      impostos = (impostos ?? meses.map(() => 0)).map((v, i) => centavos(v + (retidas[i] ?? 0)));
+    }
+    return { ...resto, pessoal, rateioAdm, ...(pj !== undefined ? { pj } : {}), custo, ...(impostos ? { impostos } : {}), ...(f.retencoesComoImposto ? { retencoesNosImpostos: true } : {}) };
   });
   // centro que so' tem custo (sem ficha, sem receita, sem folha): aparece mesmo assim, para o custo nao sumir do total
   const conhecidos = new Set(centros.map((c) => c.codccu));

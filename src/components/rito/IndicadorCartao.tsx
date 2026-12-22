@@ -22,21 +22,27 @@ function Pilula({ v, subirE, rotulo }: { v: number | null; subirE: "bom" | "ruim
   );
 }
 
-function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
+const BOTAO_DA_LINHA = "rounded text-left decoration-gray-300 decoration-dotted underline-offset-2 transition hover:text-brand-dark hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40";
+
+/** Uma linha do cartao; com `aoAbrir` o nome e o valor abrem "de onde vem este numero" ja nessa parte. */
+function Linha({ rotulo, valor, aoAbrir, dica }: { rotulo: string; valor: string; aoAbrir?: () => void; dica?: string }) {
+  const titulo = dica ?? "Ver de onde vem";
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-gray-500">{rotulo}</dt>
-      <dd className="text-right tabular-nums text-gray-800">{valor}</dd>
+      <dt className="text-gray-500">{aoAbrir ? <button type="button" onClick={aoAbrir} title={titulo} className={BOTAO_DA_LINHA}>{rotulo}</button> : rotulo}</dt>
+      <dd className="text-right tabular-nums text-gray-800">{aoAbrir ? <button type="button" onClick={aoAbrir} title={titulo} aria-label={`${rotulo}: ${valor}. Ver de onde vem`} className={`${BOTAO_DA_LINHA} text-right`}>{valor}</button> : valor}</dd>
     </div>
   );
 }
 
-export default function IndicadorCartao({ titulo, legenda, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota, parcial = false, onAbrir, partes, className = "" }: {
+export default function IndicadorCartao({ titulo, legenda, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota, aoAbrirNota, parcial = false, onAbrir, partes, className = "" }: {
   titulo: string;
   /** Duas ou tres palavras ao lado do titulo que dizem do que o numero e' feito ("fornecedores e operação"). */
   legenda?: string;
-  /** Do que o numero do mes e' feito, em linhas que SOMAM o valor do cartao (ao centavo): a tela mostra a conta feita, sem a pessoa abrir nada. */
-  partes?: ReadonlyArray<{ rotulo: string; valor: number }>;
+  /** Do que o numero do mes e' feito, em linhas que SOMAM o valor do cartao (ao centavo): a tela mostra a conta feita, sem a pessoa abrir nada. Com `abrir`, a linha abre o demonstrativo dela. */
+  partes?: ReadonlyArray<{ rotulo: string; valor: number; abrir?: () => void; dica?: string }>;
+  /** A nota do cartao vira botao e abre o demonstrativo do que ela cita. */
+  aoAbrirNota?: () => void;
   /** Classes a mais no cartao (a largura na grade). */
   className?: string;
   /** A cor do numero nos graficos (o pontinho ao lado do titulo liga o cartao a curva). */
@@ -84,7 +90,7 @@ export default function IndicadorCartao({ titulo, legenda, cor, resumo, sentido,
       </div>
       {partes && partes.length > 0 && (
         <dl data-partes={titulo} aria-label={`${titulo}: de que é feito em ${mesLongo(mes)}`} className="mt-3 space-y-1 rounded-xl bg-gray-50 px-3 py-2 text-[12.5px]">
-          {partes.map((p) => <Linha key={p.rotulo} rotulo={p.rotulo} valor={moeda(p.valor)} />)}
+          {partes.map((p) => <Linha key={p.rotulo} rotulo={p.rotulo} valor={moeda(p.valor)} aoAbrir={p.abrir} dica={p.dica} />)}
         </dl>
       )}
       <div className="mt-3">
@@ -96,7 +102,9 @@ export default function IndicadorCartao({ titulo, legenda, cor, resumo, sentido,
         <Linha rotulo={`Média mensal (jan a ${abrev})`} valor={resumo.media === null ? "–" : moeda(resumo.media)} />
         {margem && <Linha rotulo="Margem acumulada" valor={margem.acumulada === null ? "–" : percentual(margem.acumulada, 1)} />}
       </dl>
-      {nota && <p className="mt-2 text-[11.5px] leading-snug text-gray-400">{nota}</p>}
+      {nota && (aoAbrirNota
+        ? <button type="button" onClick={aoAbrirNota} title="Ver de onde vem" className="mt-2 block rounded text-left text-[11.5px] leading-snug text-gray-500 decoration-gray-300 decoration-dotted underline-offset-2 transition hover:text-brand-dark hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">{nota} <span aria-hidden>›</span></button>
+        : <p className="mt-2 text-[11.5px] leading-snug text-gray-400">{nota}</p>)}
       {onAbrir && (
         <div className="mt-auto pt-3">
           <button type="button" onClick={onAbrir} data-composicao title="Ver de onde vem este número e o que mudou" className="w-full rounded-lg bg-gray-50 px-3 py-2 text-left text-[12.5px] font-medium text-brand-dark transition hover:bg-brand/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">

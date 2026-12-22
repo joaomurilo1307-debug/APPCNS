@@ -28,7 +28,8 @@ import {
 import type { ContaDoContrato, ContratoCusto } from "../src/lib/custos/agregacao";
 import { META_FECHAMENTO } from "../src/lib/comercial/regras";
 import type { PropostaLeve } from "../src/lib/comercial/tipos";
-import { juntarCentros, margemDe, resumir, type Area, type FichaDoCentro, type LinhaDoResultado, type Opcoes, type PjDoCentro } from "../src/lib/resultado/calculo";
+import { juntarCentros, margemDe, resumir, somarSeries, type Area, type FichaDoCentro, type LinhaDoResultado, type Opcoes, type PjDoCentro } from "../src/lib/resultado/calculo";
+import { montarComposicao } from "../src/lib/resultado/composicao";
 import { montarLinhas, type CentroDaApi } from "../src/lib/resultado/montar";
 import { movimentosDoRateioAdm, movimentosPjDoRateioAdm, type MesDoRateioAdm } from "../src/lib/rateioAdm/calculo";
 import { conferirContratosDoRateio, contratosDoRateio, type PessoaDoRateio } from "../src/lib/timesheet/porContrato";
@@ -344,9 +345,9 @@ test("endereco do Resultado Operacional: mesmos criterios e mesmo periodo; o que
   assert.equal(enderecoDoResultadoOperacional(FILTROS_PADRAO, "", "", ""), "/resultado-operacional");
   assert.equal(enderecoDoResultadoOperacional(FILTROS_PADRAO, "", "2026-01", "2026-11"), "/resultado-operacional?de=2026-01&ate=2026-11");
   const todos = enderecoDoResultadoOperacional(TUDO_ALTERADO, "Cliente A", "2026-01", "2026-03");
-  assert.equal(todos, "/resultado-operacional?de=2026-01&ate=2026-03&vis=ENGENHARIA&cli=Cliente+A&rec=bruta&tipo=proprio&base=competencia&pes=0&imp=0&rad=0&junto=0");
+  assert.equal(todos, "/resultado-operacional?de=2026-01&ate=2026-03&vis=ENGENHARIA&cli=Cliente+A&tipo=proprio&base=competencia&pes=0&imp=0&rad=0&junto=0", "na receita bruta do Rito o Resultado Operacional abre na liquida: o resultado e' o mesmo");
   const chaves = Array.from(new URL(todos, "http://exemplo.teste").searchParams.keys()).filter((k) => k !== "de" && k !== "ate");
-  assert.deepEqual(chaves, [...PARAMETROS_DE_CALCULO], "cada parametro de calculo tem o seu lugar no endereco");
+  assert.deepEqual(chaves, PARAMETROS_DE_CALCULO.filter((k) => k !== "rec"), "cada parametro de calculo tem o seu lugar no endereco (a receita bruta nao vai: o resultado operacional comeca sempre na receita liquida)");
   assert.equal(enderecoDoResultadoOperacional(TUDO_ALTERADO, "", "", "").includes("cli="), false, "cliente que nao existe nao vai para o endereco");
   let combinacoes = 0;
   for (const area of ["todas", "ENGENHARIA", "AMBIENTAL"] as const) {
@@ -355,7 +356,7 @@ test("endereco do Resultado Operacional: mesmos criterios e mesmo periodo; o que
         for (const liquida of [true, false]) for (const comPessoal of [true, false]) for (const impNosContratos of [true, false]) for (const rateioAdmNos of [true, false]) for (const juntar of [true, false]) {
           const f: FiltrosDoRito = { area, cliente: "", liquida, tipo, base, comPessoal, impNosContratos, rateioAdmNos, juntar };
           const url = enderecoDoResultadoOperacional(f, "", "2026-01", "2026-06");
-          assert.deepEqual(lerFiltros(new URL(url, "http://exemplo.teste").searchParams, CTX), f, url);
+          assert.deepEqual(lerFiltros(new URL(url, "http://exemplo.teste").searchParams, CTX), { ...f, liquida: true }, url);
           combinacoes++;
         }
       }
@@ -1957,4 +1958,229 @@ test("o numero do cartao e o da gaveta sao o mesmo: custos, impostos e pessoal e
     }
   }
   assert.ok(conferidas > 0);
+});
+
+
+// ------------------------------------------------------------------------------------------------ receita bruta: as retencoes entram em Impostos (22/12/2026)
+// Dados INVENTADOS. O resultado operacional comeca sempre na receita liquida: na receita bruta do Rito as retencoes (impostos que o cliente retem nas notas) passam a ser parte dos impostos, e
+// faturamento - custos - impostos - pessoal da o mesmo resultado nas duas receitas. O faturamento e' notas fiscais + notas de debito + o medido ainda sem nota.
+
+const rbConta = (nome: string, valores: number[]) => ({
+  contaFinanceira: nome, total: valores.reduce((a, b) => a + b, 0), codigo: 100, grupoCodigo: "g", grupoNome: "Grupo", reembolsavel: false, inativa: false,
+  meses: valores.map((valor, i) => ({ competencia: `2026-0${i + 1}-01T00:00:00.000Z`, valor })),
+});
+const rbCusto = (codccu: string, contas: ReturnType<typeof rbConta>[]) => ({ codccu, contrato: `${codccu} - X`, nome: `Centro ${codccu}`, teamId: null, teamName: null, projectName: null, totalGeral: 0, ultimaCompetencia: null, contas }) as unknown as ContratoCusto;
+const rbCentro = (codccu: string, tipo: FichaDoCentro["tipo"], area: Area, s: { nf: number[]; nd: number[]; semNota: number[]; retencoes: number[]; pessoal: number[]; rateado: number[]; lancado: number[] }): CentroDaApi => ({
+  ...ficha(codccu, tipo, area),
+  receita: s.nf.map((v, i) => v + s.nd[i] + s.semNota[i]), retencoes: s.retencoes, semNota: s.semNota, nf: s.nf, nd: s.nd, pessoal: s.pessoal,
+  impostosEmpresa: { pagamento: { lancado: s.lancado, rateado: s.rateado } },
+});
+const RB_CENTROS: CentroDaApi[] = [
+  rbCentro("921", "CONTRATO", "ENGENHARIA", { nf: [900, 1800, 600], nd: [50, 0, 40], semNota: [50, 200, 0], retencoes: [90, 180, 60], pessoal: [100, 100, 100], rateado: [20, 30, 10], lancado: [0, 0, 0] }),
+  rbCentro("922", "CONTRATO", "AMBIENTAL", { nf: [400, 0, 0], nd: [0, 100, 0], semNota: [0, 0, 300], retencoes: [40, 0, 0], pessoal: [50, 50, 50], rateado: [10, 10, 10], lancado: [0, 0, 0] }),
+  rbCentro("923", "ADMINISTRATIVO", "ADMINISTRATIVO", { nf: [0, 0, 0], nd: [0, 0, 0], semNota: [0, 0, 0], retencoes: [0, 0, 0], pessoal: [130, 130, 130], rateado: [0, 0, 0], lancado: [30, 40, 20] }),
+];
+const RB_CUSTOS = [rbCusto("921", [rbConta("Combustivel", [200, 300, 100])]), rbCusto("922", [rbConta("Aluguel", [50, 50, 50])]), rbCusto("923", [rbConta("Escritorio", [80, 80, 80])])];
+const rbLinhas = (bruta: boolean) => montarLinhas(RB_CENTROS, RB_CUSTOS, MESES, { base: "pagamento", tipo: "todos", retencoesComoImposto: bruta });
+const RB_LIQ = rbLinhas(false);
+const RB_BRUTA = rbLinhas(true);
+const rbContratos = (ls: ReadonlyArray<LinhaDoResultado>) => ls.filter((l) => l.tipo === "CONTRATO");
+const rbAdm = (ls: ReadonlyArray<LinhaDoResultado>) => ls.filter((l) => l.tipo === "ADMINISTRATIVO");
+const RB_IDX = [0, 1, 2];
+const cent = (v: number): number => Math.round(v * 100) / 100;
+
+test("receita bruta do Rito: a retencao entra no custo e nos impostos de cada centro e o resultado operacional e o lucro ficam iguais aos da receita liquida", () => {
+  assert.deepEqual(montarLinhas(RB_CENTROS, RB_CUSTOS, MESES, { base: "pagamento", tipo: "todos", retencoesComoImposto: false }), RB_LIQ, "desligado = como era");
+  assert.deepEqual(montarLinhas(RB_CENTROS, RB_CUSTOS, MESES, { base: "pagamento", tipo: "todos" }), RB_LIQ, "sem a opcao = como era");
+  assert.ok(RB_LIQ.every((l) => l.retencoesNosImpostos === undefined), "sem a opcao nenhum centro e' marcado");
+  assert.ok(RB_BRUTA.every((l) => l.retencoesNosImpostos === true));
+  RB_BRUTA.forEach((b, k) => {
+    const l = RB_LIQ[k];
+    assert.deepEqual(b.custo, l.custo.map((v, i) => cent(v + l.retencoes[i])), `${b.codccu}: custo + retencoes`);
+    assert.deepEqual(b.impostos, (l.impostos ?? []).map((v, i) => cent(v + l.retencoes[i])), `${b.codccu}: impostos + retencoes`);
+    assert.deepEqual([b.receita, b.retencoes, b.pessoal], [l.receita, l.retencoes, l.pessoal], "a receita, as retencoes e o pessoal nao mudam");
+  });
+  const roLiq = resumir(rbContratos(RB_LIQ), RB_IDX, LIQ);
+  const roBruta = resumir(rbContratos(RB_BRUTA), RB_IDX, BRUTA);
+  assert.deepEqual([roLiq.receita, roLiq.retencoes, roLiq.base, roLiq.resultado], [4440, 370, 4070, 2780]);
+  assert.deepEqual([roBruta.receita, roBruta.base, roBruta.resultado], [4440, 4440, 2780], "o resultado operacional e' o mesmo: so' o faturamento mostrado muda");
+  assert.equal(resumir(RB_LIQ, RB_IDX, LIQ).resultado, 2240);
+  assert.equal(resumir(RB_BRUTA, RB_IDX, BRUTA).resultado, 2240, "o lucro tambem");
+  for (const i of RB_IDX) assert.equal(resumir(RB_BRUTA, [i], BRUTA).resultado, resumir(RB_LIQ, [i], LIQ).resultado, `mes ${i + 1}`);
+  // so' o centro que tem retencao muda; o ADM (sem receita) fica como estava
+  assert.deepEqual(RB_BRUTA[2].custo, RB_LIQ[2].custo);
+});
+
+test("receita bruta do Rito: o cartao de Impostos leva as retencoes, os Custos nao mudam e a conta fecha ao centavo nas duas receitas", () => {
+  const liq = partesDoAno(rbContratos(RB_LIQ), rbAdm(RB_LIQ), MESES, 2026, LIQ);
+  const bruta = partesDoAno(rbContratos(RB_BRUTA), rbAdm(RB_BRUTA), MESES, 2026, BRUTA);
+  const tres = (v: ReadonlyArray<number>) => v.slice(0, 3);
+  assert.equal(liq.retidos, null, "na receita liquida as retencoes ja saem do faturamento");
+  assert.deepEqual(tres(bruta.retidos!.contratos), [130, 180, 60]);
+  assert.deepEqual(tres(bruta.retidos!.total), [130, 180, 60]);
+  assert.deepEqual(tres(liq.impostos!.contratos), [30, 40, 20]);
+  assert.deepEqual(tres(bruta.impostos!.contratos), [160, 220, 80], "impostos dos contratos + retencoes");
+  assert.deepEqual(tres(bruta.impostos!.contratos).map((v, i) => cent(v - bruta.retidos!.contratos[i])), tres(liq.impostos!.contratos), "tirando as retencoes sobram os impostos de antes");
+  assert.deepEqual(tres(bruta.custos.total), tres(liq.custos.total), "os custos de fornecedores e da operacao nao mudam");
+  assert.deepEqual(tres(bruta.pessoal!.total), tres(liq.pessoal!.total));
+  assert.deepEqual(tres(liq.faturamento), [1270, 1920, 880]);
+  assert.deepEqual(tres(bruta.faturamento), [1400, 2100, 940]);
+  for (const [nome, p, ls, o] of [["liquida", liq, RB_LIQ, LIQ], ["bruta", bruta, RB_BRUTA, BRUTA]] as const) {
+    for (const i of RB_IDX) {
+      const ro = resumir(rbContratos(ls), [i], o).resultado;
+      assert.equal(diferencaDaConta(p.faturamento[i], [p.custos.contratos[i], p.impostos!.contratos[i], p.pessoal!.contratos[i]], ro), 0, `${nome}, mes ${i + 1}: resultado operacional`);
+      const lucro = resumir(ls, [i], o).resultado;
+      assert.equal(diferencaDaConta(p.faturamento[i], [p.custos.total[i], p.impostos!.total[i], p.pessoal!.total[i]], lucro), 0, `${nome}, mes ${i + 1}: lucro`);
+    }
+  }
+});
+
+test("receita bruta do Rito: a abertura do faturamento (notas fiscais, notas de debito e medido sem nota) fecha com a receita bruta; sem a abertura da API ou com ela quebrada, nada e' mostrado", () => {
+  for (const [ls, o] of [[RB_LIQ, LIQ], [RB_BRUTA, BRUTA]] as const) {
+    const p = partesDoAno(rbContratos(ls), rbAdm(ls), MESES, 2026, o);
+    assert.deepEqual(tresPrimeiros(p.composicaoDaReceita!.notasFiscais), [1300, 1800, 600]);
+    assert.deepEqual(tresPrimeiros(p.composicaoDaReceita!.notasDeDebito), [50, 100, 40]);
+    assert.deepEqual(tresPrimeiros(p.composicaoDaReceita!.semNota), [50, 200, 300]);
+    for (const i of RB_IDX) assert.equal(cent(p.composicaoDaReceita!.notasFiscais[i] + p.composicaoDaReceita!.notasDeDebito[i] + p.composicaoDaReceita!.semNota[i]), p.receitaBruta[i], "as tres partes somam a receita bruta");
+  }
+  const [a, b] = rbContratos(RB_BRUTA);
+  const semAbertura = [{ ...a, nf: undefined, nd: undefined }, { ...b, nf: undefined, nd: undefined }];
+  assert.equal(partesDoAno(semAbertura, null, MESES, 2026, BRUTA).composicaoDaReceita, null, "sem as notas da API nao ha abertura");
+  assert.equal(partesDoAno([{ ...a, nf: [1, 1, 1] }, b], null, MESES, 2026, BRUTA).composicaoDaReceita, null, "uma abertura que nao fecha com a receita nao aparece");
+  const soma = somarSeries([a, b], 3);
+  assert.deepEqual([soma.nf, soma.nd, soma.retencoesNosImpostos], [[1300, 1800, 600], [50, 100, 40], true]);
+  assert.equal("nf" in somarSeries(semAbertura, 3), false, "a soma tambem nao inventa a abertura");
+  const junta = juntarCentros([{ ...a, codccu: "210" }, { ...b, codccu: "230" }])[0];
+  assert.deepEqual([junta.nf, junta.retencoesNosImpostos], [[1300, 1800, 600], true], "210 + 230 juntos levam a abertura e a marca");
+});
+const tresPrimeiros = (v: ReadonlyArray<number>) => v.slice(0, 3);
+
+test("receita bruta do Rito: a ponte, a composicao e a natureza mostram a retencao dentro dos impostos e fecham no mesmo resultado da receita liquida", () => {
+  const ponteL = ponteDoAno(rbContratos(RB_LIQ), rbAdm(RB_LIQ), RB_IDX, LIQ);
+  const ponteB = ponteDoAno(rbContratos(RB_BRUTA), rbAdm(RB_BRUTA), RB_IDX, BRUTA);
+  assert.deepEqual(ponteB.map((x) => x.id), ["receita", "custos", "impostos", "pessoal", "resultado", "adm", "lucro"]);
+  assert.equal(passo(ponteB, "impostos").valor, 460);
+  assert.equal(passo(ponteB, "impostos").rotulo, "Impostos");
+  assert.deepEqual(passo(ponteB, "impostos").partes?.map((x) => [x.rotulo, x.valor]), [["Retenções nas notas", 370], ["Impostos dos contratos", 90]], "cada coisa no seu lugar e a soma e' o passo");
+  assert.equal(passo(ponteL, "impostos").rotulo, "Impostos dos contratos");
+  assert.equal(passo(ponteL, "impostos").partes, undefined, "na liquida o passo e' so' os impostos dos contratos");
+  assert.equal(passo(ponteB, "custos").valor, passo(ponteL, "custos").valor);
+  for (const id of ["resultado", "adm", "lucro"] as const) assert.equal(passo(ponteB, id).valor, passo(ponteL, id).valor, id);
+  assert.equal(passo(ponteB, "receita").valor - passo(ponteB, "custos").valor - passo(ponteB, "impostos").valor - passo(ponteB, "pessoal").valor, passo(ponteB, "resultado").valor, "faturamento - custos - impostos - pessoal = resultado");
+
+  const comp = (ls: ReadonlyArray<LinhaDoResultado>, o: Opcoes) => montarComposicao({ linhas: rbContratos(ls), contratos: [], meses: MESES, tipo: "todos", opcoes: o, periodos: [RB_IDX] });
+  const cB = comp(RB_BRUTA, BRUTA);
+  const cL = comp(RB_LIQ, LIQ);
+  const v = (c: ReturnType<typeof comp>, id: string) => c.linhas.find((l) => l.id === id)?.valores[0];
+  assert.equal(v(cL, "retidos"), undefined, "na liquida nao ha linha de retidos");
+  assert.deepEqual(["receita", "custos", "retidos", "impostos", "pessoal", "resultado"].map((id) => v(cB, id)), [4440, 750, 370, 90, 450, 2780]);
+  assert.equal(cent((v(cB, "receita") as number) - (v(cB, "custos") as number) - (v(cB, "retidos") as number) - (v(cB, "impostos") as number) - (v(cB, "pessoal") as number)), v(cB, "resultado"), "as linhas fecham no resultado");
+  assert.equal(v(cB, "resultado"), v(cL, "resultado"));
+
+  const per = periodoAcumulado(MESES, "2026-03")!;
+  const nat = (ls: ReadonlyArray<LinhaDoResultado>, o: Opcoes) => listaDaNatureza(rbContratos(ls), null, per, o);
+  const imp = nat(RB_BRUTA, BRUTA).itens.find((i) => i.id === "natureza:impostos")!;
+  assert.deepEqual([imp.rotulo, imp.atual], ["(−) Impostos (retenções das notas + dos contratos)", -460]);
+  assert.equal(nat(RB_BRUTA, BRUTA).total.atual, 2780, "a natureza fecha no resultado operacional");
+  assert.equal(nat(RB_LIQ, LIQ).total.atual, 2780);
+});
+
+test("receita bruta do Rito: o quadro do faturamento abre notas fiscais, notas de debito e medido sem nota (retencoes so' na liquida) e o quadro dos impostos nao conta a retencao duas vezes", () => {
+  const per = periodoAcumulado(MESES, "2026-03")!;
+  const ex = (metrica: MetricaId, ls: ReadonlyArray<LinhaDoResultado>, o: Opcoes) => explicar({ metrica, contratos: rbContratos(ls), adm: null, custos: [], meses: MESES, tipo: "todos", opcoes: o, periodo: per })!;
+  const fatB = ex("fat", RB_BRUTA, BRUTA);
+  assert.deepEqual(fatB.quadro!.linhas.map((l) => [l.id, l.atual]), [["nf", 3700], ["nd", 190], ["sem-nota", 550]]);
+  assert.deepEqual([fatB.quadro!.total.atual, fatB.quadro!.total.esteNumero, fatB.atual], [4440, true, 4440]);
+  const fatL = ex("fat", RB_LIQ, LIQ);
+  assert.deepEqual(fatL.quadro!.linhas.map((l) => [l.id, l.atual]), [["nf", 3700], ["nd", 190], ["sem-nota", 550], ["retencoes", -370]]);
+  assert.deepEqual([fatL.quadro!.total.atual, fatL.atual], [4070, 4070], "o quadro fecha com o numero do cartao");
+  assert.equal(explicar({ metrica: "fat", contratos: [{ ...rbContratos(RB_BRUTA)[0], nf: [1, 1, 1] }, rbContratos(RB_BRUTA)[1]], adm: null, custos: [], meses: MESES, tipo: "todos", opcoes: BRUTA, periodo: per })!.quadro, null, "abertura que nao fecha: sem quadro");
+
+  const impB = ex("impostos", RB_BRUTA, BRUTA);
+  assert.equal(impB.atual, 460, "o cartao de impostos na bruta leva as retencoes");
+  assert.deepEqual(impB.quadro!.linhas.map((l) => [l.id, l.atual, l.esteNumero]), [["retidos", 370, true], ["contratos", 90, true]], "as retencoes saem dos impostos dos contratos: nao contam duas vezes");
+  assert.equal(impB.quadro!.total.atual, 460);
+  const impL = ex("impostos", RB_LIQ, LIQ);
+  assert.equal(impL.atual, 90);
+  assert.deepEqual(impL.quadro!.linhas.map((l) => [l.id, l.atual, l.esteNumero]), [["retidos", 370, false], ["contratos", 90, true]]);
+  assert.equal(impL.quadro!.total.atual, 460, "o total de impostos (retidos + contratos) e' o mesmo nas duas receitas");
+  // a frase do total diz qual numero e' o da tela: na bruta o total E' o numero; na liquida o numero da tela nao leva as retencoes e a frase avisa
+  assert.deepEqual([impB.quadro!.total.esteNumero, impB.quadro!.total.sub], [true, "retenções + contratos: é o número desta tela"]);
+  assert.deepEqual([impL.quadro!.total.esteNumero, impL.quadro!.total.sub], [false, "retenções + contratos. O número desta tela não leva as retenções: na receita líquida elas já saíram do faturamento"]);
+  const empB = explicar({ metrica: "impostosTotal", contratos: rbContratos(RB_BRUTA), adm: rbAdm(RB_BRUTA), custos: [], meses: MESES, tipo: "todos", opcoes: BRUTA, periodo: periodoAcumulado(MESES, "2026-03")! })!;
+  assert.deepEqual([empB.quadro!.total.esteNumero, empB.quadro!.total.sub], [true, "retenções + contratos + empresa: é o número desta tela"]);
+  // a gaveta por contrato soma o numero do cartao nas duas receitas
+  for (const [ls, o] of [[RB_LIQ, LIQ], [RB_BRUTA, BRUTA]] as const) for (const m of ["fat", "ro", "impostos", "custos"] as const) {
+    const e = ex(m, ls, o);
+    for (const d of e.dimensoes) assert.ok(d.fecha, `${m} / ${d.id}: a soma da abertura e' o numero`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ cada linha do quadro abre centro a centro (22/12/2026)
+// Dados INVENTADOS. Clicar numa parte (retencoes, notas fiscais, impostos dos contratos...) abre o demonstrativo dela: os contratos que a formam, somando ao centavo o valor da linha.
+
+test("ajustar centavos com alvo: a soma dos arredondados e' exatamente o alvo pedido, para mais ou para menos, e sem alvo nada muda", () => {
+  const v = [0.333, 0.333, 0.333];
+  assert.equal(ajustarCentavos(v).total, 100);
+  assert.equal(somaCentavos(ajustarCentavos(v, 101).centavos.map((c) => c / 100)), 101, "um centavo a mais que o arredondamento");
+  const menos = ajustarCentavos(v, 99);
+  assert.equal(menos.centavos.reduce((s, c) => s + c, 0), 99, "um centavo a menos");
+  assert.ok(menos.centavos.every((c) => c >= 32 && c <= 34), "cada parte continua a um centavo do valor dela");
+  assert.equal(ajustarCentavos(v, 98).centavos.reduce((s, c) => s + c, 0), 98, "dois centavos a menos");
+  assert.deepEqual(ajustarCentavos([1.005, 2.5, 0.001]), ajustarCentavos([1.005, 2.5, 0.001], undefined), "sem alvo: o mesmo de sempre");
+  assert.deepEqual(ajustarCentavos([], 0).centavos, [], "lista vazia nao quebra");
+});
+
+test("quadros: cada linha abre contrato a contrato e o que abre soma, ao centavo, o valor da linha (faturamento, impostos e pessoal; receita liquida e bruta; acumulado, mes anterior e media)", () => {
+  const pers = [periodoAcumulado(MESES, "2026-03")!, periodoDoMes(MESES, "2026-03", "anterior", "2026-12")!, periodoDoMes(MESES, "2026-03", "media", "2026-12")!];
+  let conferidas = 0;
+  const comBase: string[] = [];
+  for (const [ls, o] of [[RB_LIQ, LIQ], [RB_BRUTA, BRUTA]] as const) {
+    for (const per of pers) {
+      for (const m of ["fat", "impostos", "impostosTotal", "pessoalTotal"] as const) {
+        const ex = explicar({ metrica: m, contratos: rbContratos(ls), adm: rbAdm(ls), custos: [], meses: MESES, tipo: "todos", opcoes: o, periodo: per });
+        for (const l of ex?.quadro?.linhas ?? []) {
+          if (!l.detalhe) continue;
+          const onde = `${m}/${l.id} (${o.liquida ? "liquida" : "bruta"}, ${per.comparador ?? "acumulado"})`;
+          assert.equal(somaCentavos(l.detalhe.itens.map((i) => i.atual)), Math.round(l.atual * 100), `${onde}: o que abre soma a linha`);
+          if (l.base !== null) { assert.equal(somaCentavos(l.detalhe.itens.map((i) => i.base ?? 0)), Math.round(l.base * 100), `${onde}: e a base tambem`); comBase.push(onde); }
+          else assert.ok(l.detalhe.itens.every((i) => i.base === null), `${onde}: sem comparacao os itens nao inventam base`);
+          assert.ok(l.detalhe.itens.every((i) => i.codccu !== null), `${onde}: cada item e' um centro e abre o contrato`);
+          conferidas++;
+        }
+      }
+    }
+  }
+  assert.ok(conferidas >= 50, `linhas conferidas: ${conferidas}`);
+  assert.ok(comBase.length >= 30, "a comparacao com o mes anterior e com a media tambem fecha");
+  // o que cada linha abre, com os numeros do exemplo: as retencoes (370) estao nos dois contratos que tem nota fiscal retida
+  const per = pers[0];
+  const imp = explicar({ metrica: "impostosTotal", contratos: rbContratos(RB_BRUTA), adm: rbAdm(RB_BRUTA), custos: [], meses: MESES, tipo: "todos", opcoes: BRUTA, periodo: per })!;
+  const retidos = imp.quadro!.linhas.find((l) => l.id === "retidos")!;
+  assert.deepEqual([retidos.rotulo, retidos.atual, retidos.esteNumero, retidos.detalhe?.rotulo], ["Retenções nas notas", 370, true, "Quais contratos"]);
+  assert.deepEqual(retidos.detalhe!.itens.map((i) => [i.codccu, i.atual]), [["921", 330], ["922", 40]]);
+  const contratosLinha = imp.quadro!.linhas.find((l) => l.id === "contratos")!;
+  assert.deepEqual(contratosLinha.detalhe!.itens.map((i) => [i.codccu, i.atual]), [["921", 60], ["922", 30]], "os impostos dos contratos nao levam a retencao de novo");
+  const fat = explicar({ metrica: "fat", contratos: rbContratos(RB_LIQ), adm: null, custos: [], meses: MESES, tipo: "todos", opcoes: LIQ, periodo: per })!;
+  const ret = fat.quadro!.linhas.find((l) => l.id === "retencoes")!;
+  assert.deepEqual(ret.detalhe!.itens.map((i) => [i.codccu, i.atual]), [["921", -330], ["922", -40]], "a retencao abre por contrato, com o sinal de menos da receita liquida");
+  assert.deepEqual(fat.quadro!.linhas.find((l) => l.id === "nd")!.detalhe!.itens.map((i) => [i.codccu, i.atual]), [["921", 90], ["922", 100]], "a nota de debito abre por contrato");
+});
+
+test("quadros: com centavos soltos o que abre a linha continua somando o valor ARREDONDADO dela (a linha pode ter levado ou perdido um centavo no ajuste do quadro)", () => {
+  const mini = (codccu: string) => rbCentro(codccu, "CONTRATO", "ENGENHARIA", { nf: [0.004, 0.004, 0.004], nd: [0.004, 0.004, 0.004], semNota: [0.004, 0.004, 0.004], retencoes: [0, 0, 0], pessoal: [0, 0, 0], rateado: [0, 0, 0], lancado: [0, 0, 0] });
+  const ls = montarLinhas([mini("941"), mini("942"), mini("943")], [], MESES, { base: "pagamento", tipo: "todos", retencoesComoImposto: true });
+  const ex = explicar({ metrica: "fat", contratos: ls, adm: null, custos: [], meses: MESES, tipo: "todos", opcoes: BRUTA, periodo: periodoAcumulado(MESES, "2026-03")! })!;
+  const linhas = ex.quadro!.linhas;
+  assert.deepEqual(linhas.map((l) => Math.round(l.atual * 100)).sort((a, b) => a - b), [3, 4, 4], "o ajuste do quadro leva dois centavos a mais para duas das tres linhas");
+  for (const l of linhas) {
+    assert.equal(somaCentavos(l.detalhe!.itens.map((i) => i.atual)), Math.round(l.atual * 100), `${l.id}: os tres contratos somam o que a linha mostra`);
+  }
+  assert.equal(somaCentavos(linhas.map((l) => l.atual)), Math.round(ex.quadro!.total.atual * 100), "e as linhas continuam somando o total");
+  // sem o que abrir (nenhum contrato tem retencao) a linha nao ganha botao: nada de lista vazia
+  const semRet = explicar({ metrica: "impostos", contratos: ls, adm: null, custos: [], meses: MESES, tipo: "todos", opcoes: BRUTA, periodo: periodoAcumulado(MESES, "2026-03")! });
+  assert.ok(semRet, "os impostos existem");
+  const semRetidos = semRet.quadro?.linhas.find((l) => l.id === "retidos");
+  assert.ok(semRetidos, "a linha das retencoes continua no quadro");
+  assert.equal(semRetidos.detalhe, undefined);
 });
