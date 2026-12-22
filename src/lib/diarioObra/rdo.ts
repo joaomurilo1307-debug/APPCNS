@@ -145,6 +145,19 @@ export function rdoTemConteudo(r: Rdo): boolean {
   return Object.values(resto).some((v) => (Array.isArray(v) ? v.length > 0 : !!v));
 }
 
+/** Os dois relatorios dizem a mesma coisa? (compara ja' limpos: linhas vazias e espacos nao contam) */
+export const mesmoRdo = (a: unknown, b: unknown): boolean => JSON.stringify(normalizarRdo(a)) === JSON.stringify(normalizarRdo(b));
+
+/**
+ * Gravar por cima apagaria o trabalho de outra pessoa? `base` = a versao (atualizadoEm) que a tela tinha quando comecou a editar; null = "nao
+ * havia relatorio"; undefined = quem chamou nao informou (nao confere). Nao e' conflito: mesma versao, conteudo igual (reenvio de algo que ja
+ * chegou) ou relatorio que so' existe porque uma foto foi anexada antes.
+ */
+export function conflitoDeVersao(atual: { atualizadoEm: string; rdo: Rdo } | null, base: string | null | undefined, novo: Rdo): boolean {
+  if (!atual || base === undefined || atual.atualizadoEm === base) return false;
+  return !mesmoRdo(atual.rdo, {}) && !mesmoRdo(atual.rdo, novo);
+}
+
 /** Total de horas trabalhadas no dia (fim - inicio) em "HH:MM"; "" se faltar um dos dois. */
 export function duracao(inicio: string, fim: string): string {
   if (!inicio || !fim || fim <= inicio) return "";

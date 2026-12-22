@@ -21,6 +21,8 @@ export default withAuth(
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    // Diario de Obra (22/12/2026): e' um aplicativo no celular; passando por aqui o login recebe o callbackUrl e devolve a pessoa ao Diario
+    "/diario-obra-svpm/:path*",
     "/equipes/:path*",
     "/projetos/:path*",
     "/tarefas/:path*",

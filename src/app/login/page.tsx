@@ -6,6 +6,18 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import ConsominasLogo from "@/components/ConsominasLogo";
 
+/** Quem abriu o aplicativo do Diario de Obra sem estar logado volta para ele; os demais seguem para a tela inicial, como sempre. */
+function destinoAposLogin(): string {
+  const volta = new URLSearchParams(window.location.search).get("callbackUrl") ?? "";
+  try {
+    const u = new URL(volta, window.location.origin);
+    if (u.origin === window.location.origin && u.pathname === "/diario-obra-svpm") return u.pathname + u.search;
+  } catch {
+    // callbackUrl invalido: tela inicial
+  }
+  return "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -27,7 +39,7 @@ export default function LoginPage() {
       setError(res.error === "CredentialsSignin" ? "E-mail ou senha inválidos." : res.error);
       return;
     }
-    router.push("/");
+    router.push(destinoAposLogin());
     router.refresh();
   }
 

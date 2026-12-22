@@ -1,0 +1,17 @@
+{
+  "id": "/diario-obra-svpm",
+  "name": "Diário de Obra SVPM | Consominas",
+  "short_name": "Diário de Obra",
+  "description": "RDO de topografia do SVPM: um relatório por dia, com fotos e assinatura. Funciona sem internet.",
+  "start_url": "/diario-obra-svpm",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#00A99D",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/diario-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/diario-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/diario-icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

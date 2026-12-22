@@ -14,7 +14,8 @@ import { useEffect } from "react";
 
 const GATEWAY = [502, 503, 504];
 // Consultas em segundo plano (chat, presença, agenda): não vale insistir, a próxima rodada tenta de novo.
-const SEM_REPETICAO = /^\/api\/(?:messages|presence|events|auth)\b/;
+// Diário de Obra: funciona sem internet (usa a cópia guardada no aparelho), então precisa saber na hora que caiu.
+const SEM_REPETICAO = /^\/api\/(?:messages|presence|events|auth|diario-obra-svpm)\b/;
 const TENTATIVAS = 6;
 const ESPERA_MS = 4000;
 
