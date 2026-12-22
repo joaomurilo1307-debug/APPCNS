@@ -176,6 +176,8 @@ model User {
   escopoProjetos String @default("PROPRIOS")
   // modulos liberados ou negados para esta pessoa (sobrepoe o padrao do papel; ver src/lib/acesso/catalogo.ts)
   acessosModulo AcessoModulo[]
+  carteiraItens CarteiraItem[] @relation("CarteiraResponsavel")
+  carteiraRegistros CarteiraRegistro[] @relation("CarteiraRegistroAutor")
   vinculosSenior VinculoSenior[]
   contestacoesFeitas ContestacaoCusto[] @relation("ContestacaoAutor")
   contestacoesIndicado ContestacaoCusto[] @relation("ContestacaoIndicado")
@@ -757,6 +759,7 @@ model Project {
   acessos       AcessoProjeto[] @relation("AcessosProjetoProject")
   demanda       Demanda?        @relation("DemandaProjeto")
   atualizacoes  AtualizacaoProjeto[]
+  carteiraItem  CarteiraItem? @relation("CarteiraProjeto")
   coordenadores User[]   @relation("ProjectCoordenador")
   folders       Folder[]
   attachments   Attachment[]
@@ -2606,4 +2609,73 @@ model DiarioObraSvpmAnexo {
   criadoEm      DateTime       @default(now())
 
   @@index([diarioId])
+}
+
+// ---------------------------------------------------------------------------
+// Carteira de projetos do Nucleo de Inovacao (portfolio: horizonte, prioridade, responsavel, proximo passo, prazo). So' tabelas NOVAS (aditivo).
+// O item e' a decisao de portfolio; o andamento de verdade fica no Project do app, ligado por projectId (lido, nunca copiado).
+// ---------------------------------------------------------------------------
+model CarteiraItem {
+  id                String    @id @default(cuid())
+  numero            Int       @unique
+  nome              String
+  nomeCompleto      String?
+  tipo              String    @default("PROJETO") // PROJETO | MELHORIA | ROTINA | CHAMADO
+  area              String?
+  tema              String?
+  horizonte         Horizon? // nulo = triagem (ainda sem horizonte)
+  prioridade        String? // ALTA | MEDIA | BAIXA
+  etapa             String    @default("NAO_INICIADO") // NAO_INICIADO | EM_ANDAMENTO | EM_FINALIZACAO | CONCLUIDO
+  situacao          String? // NO_PRAZO | EM_RISCO | ATRASADO | BLOQUEADO (leitura manual; com projeto ligado vale a saude do projeto)
+  standby           Boolean   @default(false)
+  duvida            Boolean   @default(false)
+  arquivado         Boolean   @default(false)
+  responsavelId     String?
+  prazo             DateTime? @db.Date
+  proximoPasso      String?
+  proximoPassoData  DateTime? @db.Date
+  precisa           String?   @db.Text
+  resultadoEsperado String?   @db.Text
+  observacao        String?   @db.Text
+  onde              String?
+  bloqueio          String?
+  impacto           Int?
+  urgencia          Int?
+  esforco           Int?
+  risco             Int?
+  ordem             Int       @default(0)
+  projectId         String?   @unique
+  // "central:<id>" quando veio da carga da Central: a mesma origem nunca cria dois itens
+  origem            String?   @unique
+  // campos da Central que ainda nao tem coluna aqui (sprint, horas, tarefas...): guardados para nao perder nada
+  extra             Json?
+  criadoPor         String?
+  atualizadoPor     String?
+  criadoEm          DateTime  @default(now())
+  atualizadoEm      DateTime  @updatedAt
+
+  responsavel User?              @relation("CarteiraResponsavel", fields: [responsavelId], references: [id], onDelete: SetNull)
+  project     Project?           @relation("CarteiraProjeto", fields: [projectId], references: [id], onDelete: SetNull)
+  registros   CarteiraRegistro[]
+
+  @@index([horizonte])
+  @@index([responsavelId])
+  @@index([arquivado])
+}
+
+// Historico da Carteira: cada mudanca de campo e cada atualizacao semanal (campo "nota").
+model CarteiraRegistro {
+  id       String   @id @default(cuid())
+  itemId   String
+  autorId  String?
+  campo    String // "nota" = atualizacao da semana; "criado"; "projeto"; senao o nome do campo que mudou
+  de       String?  @db.Text
+  para     String?  @db.Text
+  criadoEm DateTime @default(now())
+
+  item  CarteiraItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  autor User?        @relation("CarteiraRegistroAutor", fields: [autorId], references: [id], onDelete: SetNull)
+
+  @@index([itemId, criadoEm])
+  @@index([campo, criadoEm])
 }

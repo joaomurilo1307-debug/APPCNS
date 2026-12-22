@@ -169,3 +169,13 @@ export function IconClipboard({ className }: IconProps) {
     </svg>
   );
 }
+
+/** Piramide em tres faixas: Carteira de projetos (horizontes). */
+export function IconPiramide({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M12 3.5 3.5 19.5h17L12 3.5Z" />
+      <path d="M7.7 11.5h8.6M5.6 15.5h12.8" />
+    </svg>
+  );
+}

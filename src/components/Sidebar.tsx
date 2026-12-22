@@ -13,6 +13,7 @@ import { modulosEfetivos, type ModuloId } from "@/lib/acesso/catalogo";
 import {
   IconHome,
   IconFolders,
+  IconPiramide,
   IconCheckSquare,
   IconZap,
   IconBarChart,
@@ -33,6 +34,7 @@ export type Modulo = "gestao" | "financeiro" | "aprovacoes_oc" | "diario_obra" |
 const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: any; modulos: ModuloId[] }[] = [
   { href: "/dashboard", module: "gestao", label: "Painel", icon: IconHome, modulos: ["painel"] },
   { href: "/projetos", module: "gestao", label: "Projetos", icon: IconFolders, modulos: ["projetos"] },
+  { href: "/carteira", module: "gestao", label: "Carteira", icon: IconPiramide, modulos: ["carteira"] },
   { href: "/tarefas", module: "gestao", label: "Tarefas (todas)", icon: IconCheckSquare, modulos: ["tarefas"] },
   { href: "/sprint", module: "gestao", label: "Sprint da Semana", icon: IconZap, modulos: ["sprint"] },
   { href: "/gantt", module: "gestao", label: "Gantt", icon: IconBarChart, modulos: ["gantt"] },
