@@ -1,16 +1,19 @@
 "use client";
 
-// Rito de Gestao, aba "Resultado geral": os quatro numeros da diretoria (faturamento, resultado operacional, custo ADM e lucro) em cartoes com a curva dos 12 meses, a curva mes a mes (ou
-// acumulada) das tres series juntas, a margem, a ponte da receita ao lucro e a tabela mes a mes. Por area ou por cliente ficam faturamento, resultado operacional e margem (o custo ADM e o
-// lucro sao da empresa). Nada e' digitado: sao os numeros do Resultado Operacional.
+// Rito de Gestao, aba "Resultado geral": os quatro numeros da diretoria (faturamento, resultado operacional, custo ADM e lucro) em cartoes com a curva dos 12 meses; numa segunda fileira, do que
+// eles se fazem (custos, impostos e custo de pessoal, da empresa inteira, com a divisao dentro do cartao); "Como o lucro fecha", a conta feita na tela com a prova de que bate ao centavo; a curva
+// mes a mes (ou acumulada) das tres series juntas, a margem, a ponte da receita ao lucro e a tabela mes a mes. Por area ou por cliente ficam faturamento, resultado operacional, margem e o que sai
+// dos contratos (o custo ADM e o lucro sao da empresa). Nada e' digitado: sao os numeros do Resultado Operacional.
 
 import { useState, type ReactNode } from "react";
 import { Cartao } from "@/components/custos/ui";
-import { moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
+import { mesLongo, moeda, moedaCompacta, percentual } from "@/lib/custos/formato";
 import { margemDe } from "@/lib/resultado/calculo";
 import type { QuadroDaArea } from "@/lib/rito/areaAdm";
 import { mesesDoAno, resumirMargem, resumirNumero, type AreaDoRito, type RealizadoDoAno } from "@/lib/rito/calculos";
+import type { PartesDoAno } from "@/lib/rito/partes";
 import { metricaDoPasso, type PassoDaPonte } from "@/lib/rito/ponte";
+import ContaQueFecha, { type ColunaDaConta, type ContaDoPeriodo } from "./ContaQueFecha";
 import { GraficoSerie, PonteExecutiva, SERIE, type SerieDoGrafico } from "./graficos";
 import IndicadorCartao from "./IndicadorCartao";
 import ResultadoDaArea from "./ResultadoDaArea";
@@ -34,8 +37,12 @@ const Pct = ({ v, onAbrir, dica }: { v: number | null; onAbrir?: () => void; dic
 );
 
 const arred = (v: number): number => Math.round(v * 100) / 100 || 0;
+// As cores dos cartoes da segunda fileira sao as mesmas dos passos da ponte "da receita ao lucro" (cada coisa tem a sua cor nas duas telas)
+const COR_CUSTOS = "#eb6834";
+const COR_IMPOSTOS = "#c0507a";
+const COR_PESSOAL = "#2a78d6";
 
-export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, real, realAnt, passos, rotuloBase, regime, notaAdm, quadroArea = null, enderecoRO, rateioLigado = false, onAbrir, aposCartoes }: {
+export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, real, realAnt, passos, partes = null, partesAnt = null, rotuloBase, regime, notaAdm, quadroArea = null, enderecoRO, rateioLigado = false, onAbrir, aposCartoes }: {
   ano: number; mesRef: number; mesParcial: string; area: FiltroArea;
   /** Abre "de onde vem este numero": os cartoes, os valores da tabela mes a mes, os passos da ponte e a margem. */
   onAbrir?: AbrirDetalhe;
@@ -51,6 +58,9 @@ export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, re
   real: RealizadoDoAno; realAnt: RealizadoDoAno;
   /** A ponte da receita ao lucro do periodo (jan ate o mes de referencia). */
   passos: PassoDaPonte[];
+  /** Custos, impostos e pessoal mes a mes (a empresa inteira, ou so' os contratos da area ou do cliente) e os do ano anterior: a segunda fileira de cartoes e a conta que fecha. */
+  partes?: PartesDoAno | null;
+  partesAnt?: PartesDoAno | null;
   /** "receita liquida" ou "receita bruta": a base dos percentuais da ponte. */
   rotuloBase: string;
   /** "custos por data de pagamento" ou "custos por competência". */
@@ -95,16 +105,88 @@ export default function PainelGeral({ ano, mesRef, mesParcial, area, recorte, re
   const margens: (number | null)[] = meses.map((m, i) => (real.temDado[i] && !(m === mesParcial && i !== ate) ? margemDe(sr.resultado[i], sr.faturamento[i]) : null));
   const margensAnt: (number | null)[] = meses.map((_, i) => (realAnt.temDado[i] ? margemDe(sa.resultado[i], sa.faturamento[i]) : null));
 
+  // A segunda fileira: do que o faturamento se faz de resultado e de lucro. Custos, impostos e pessoal da empresa inteira (contratos e nucleos ADM somados) ou, numa area ou cliente, so' dos
+  // contratos dela. Sem acesso ao pessoal (ou "antes do pessoal") o cartao de pessoal some e a conta segue sem ele; sem a linha de impostos eles ficam dentro dos custos.
+  const custos = partes ? resumirNumero(partes.custos.total, real.temDado, ate) : null;
+  const impostos = partes?.impostos ? resumirNumero(partes.impostos.total, real.temDado, ate) : null;
+  const pessoal = partes?.pessoal ? resumirNumero(partes.pessoal.total, real.temDado, ate) : null;
+  const doAnoAnterior = (v: ReadonlyArray<number> | undefined): number | null => (temAnt && v ? v[ate] ?? null : null);
+  const daPartida = (v: ReadonlyArray<number> | undefined): number => v?.[ate] ?? 0;
+  const nCartoes2 = (custos ? 1 : 0) + (impostos ? 1 : 0) + (pessoal ? 1 : 0);
+  // com 1 ou 3 cartoes na fileira o ultimo ocupa a largura toda onde a grade tem 2 colunas (nunca sobra um cartao sozinho de lado); com 3 colunas (a partir de ~1180 px, cada cartao com ~280 px) cada um tem o seu lugar
+  const ultimo = pessoal ? "pessoal" : impostos ? "impostos" : "custos";
+  const larguraDe = (id: string): string => (nCartoes2 % 2 === 1 && id === ultimo ? (nCartoes2 === 3 ? "min-[760px]:col-span-2 min-[1180px]:col-span-1" : "min-[760px]:col-span-2") : "");
+  const partesDaReceita = partes && partes.liquida ? [{ rotulo: "Receita bruta", valor: daPartida(partes.receitaBruta) }, { rotulo: "(−) Retenções", valor: daPartida(partes.retencoes) }] : undefined;
+  const impostoDoAdm = daPartida(partes?.impostos?.adm);
+  const partesDoAdm = partes && Math.abs(impostoDoAdm) >= 0.005 ? [{ rotulo: partes.pessoal ? "Custos e pessoal dos núcleos" : "Custos dos núcleos", valor: arred(daPartida(partes.custos.adm) + daPartida(partes.pessoal?.adm)) }, { rotulo: "Impostos da empresa", valor: impostoDoAdm }] : undefined;
+  const partesDoLucro = lucro && adm ? [{ rotulo: "Resultado operacional", valor: ro.mes }, { rotulo: "(−) Custo ADM", valor: adm.mes }] : undefined;
+  // o resultado operacional e' o dos contratos: o faturamento menos o que sai deles (custos, impostos e pessoal), as mesmas contas dos cartoes de baixo, so' a parte dos contratos
+  const partesDoRo = partes && custos
+    ? [
+      { rotulo: "Faturamento", valor: fat.mes },
+      { rotulo: "(−) Custos", valor: daPartida(partes.custos.contratos) },
+      ...(partes.impostos ? [{ rotulo: "(−) Impostos", valor: daPartida(partes.impostos.contratos) }] : []),
+      ...(partes.pessoal ? [{ rotulo: "(−) Pessoal", valor: daPartida(partes.pessoal.contratos) }] : []),
+    ]
+    : undefined;
+  const partesDeOnde = (p: { contratos: ReadonlyArray<number>; adm: ReadonlyArray<number> } | null | undefined) => (empresa && p ? [{ rotulo: "Nos contratos", valor: daPartida(p.contratos) }, { rotulo: "No ADM", valor: daPartida(p.adm) }] : undefined);
+
+  // "Como o lucro fecha": a conta dos cartoes, no mes e no acumulado. O resultado de cada linha e' o do cartao (nao e' recalculado): se nao fechar, a tela mostra a diferenca.
+  const rotuloDoMes = mesLongo(mesChave).replace(/^./, (c) => c.toUpperCase());
+  const contas: ContaDoPeriodo[] = [];
+  if (custos) {
+    const colunas: ColunaDaConta[] = [
+      { id: "fat", rotulo: "Faturamento", metrica: "fat" },
+      { id: "custos", rotulo: "Custos", metrica: "custos" },
+      ...(impostos ? [{ id: "impostos", rotulo: "Impostos", metrica: "impostosTotal" as const }] : []),
+      ...(pessoal ? [{ id: "pessoal", rotulo: "Pessoal", metrica: "pessoalTotal" as const }] : []),
+    ];
+    const valores = (k: "mes" | "acumulado"): number[] => [fat[k], custos[k], ...(impostos ? [impostos[k]] : []), ...(pessoal ? [pessoal[k]] : [])];
+    const fim = empresa && lucro ? { cartao: lucro, coluna: { id: "lucro", rotulo: "Lucro", metrica: "lucro" as const } } : { cartao: ro, coluna: { id: "ro", rotulo: "Resultado operacional", metrica: "ro" as const } };
+    contas.push({
+      id: "receita-ao-resultado", titulo: fim.coluna.id === "lucro" ? "Do faturamento ao lucro" : "Do faturamento ao resultado operacional", colunas, resultado: fim.coluna,
+      linhas: [
+        { id: "mes", rotulo: rotuloDoMes, acumulado: false, valores: valores("mes"), resultado: fim.cartao.mes },
+        { id: "acumulado", rotulo: `Acumulado até ${abrevDoMes(mesChave)}`, acumulado: true, valores: valores("acumulado"), resultado: fim.cartao.acumulado },
+      ],
+    });
+  }
+  if (empresa && adm && lucro) {
+    contas.push({
+      id: "duas-etapas", titulo: "Do resultado operacional ao lucro",
+      colunas: [{ id: "ro", rotulo: "Resultado operacional", metrica: "ro" }, { id: "adm", rotulo: "Custo ADM", metrica: "adm" }],
+      resultado: { id: "lucro", rotulo: "Lucro", metrica: "lucro" },
+      linhas: [
+        { id: "mes", rotulo: rotuloDoMes, acumulado: false, valores: [ro.mes, adm.mes], resultado: lucro.mes },
+        { id: "acumulado", rotulo: `Acumulado até ${abrevDoMes(mesChave)}`, acumulado: true, valores: [ro.acumulado, adm.acumulado], resultado: lucro.acumulado },
+      ],
+    });
+  }
+
   return (
     <div className="space-y-5">
       <div className={`grid grid-cols-1 gap-4 min-[760px]:grid-cols-2 ${empresa ? "min-[1360px]:grid-cols-4" : ""}`}>
-        <IndicadorCartao titulo="Faturamento" cor={SERIE.faturamento} resumo={fat} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.faturamento[ate] : null} serie={miniatura(sr.faturamento)} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("fat", null))} />
-        <IndicadorCartao titulo="Resultado operacional" cor={SERIE.resultado} resumo={ro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.resultado[ate] : null} margem={margem} serie={miniatura(sr.resultado)} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("ro", null))} />
-        {adm && <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={adm} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura(real.empresa.custoAdm)} nota={notaAdm} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("adm", null))} />}
-        {lucro && <IndicadorCartao titulo="Lucro" cor={SERIE.lucro} resumo={lucro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.lucro[ate] : null} serie={miniatura(real.empresa.lucro)} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("lucro", null))} />}
+        <IndicadorCartao titulo="Faturamento" cor={SERIE.faturamento} resumo={fat} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.faturamento[ate] : null} serie={miniatura(sr.faturamento)} partes={partesDaReceita} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("fat", null))} />
+        <IndicadorCartao titulo="Resultado operacional" cor={SERIE.resultado} resumo={ro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? sa.resultado[ate] : null} margem={margem} serie={miniatura(sr.resultado)} partes={partesDoRo} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("ro", null))} />
+        {adm && <IndicadorCartao titulo="Custo ADM" cor={SERIE.adm} resumo={adm} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.custoAdm[ate] : null} serie={miniatura(real.empresa.custoAdm)} partes={partesDoAdm} nota={notaAdm} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("adm", null))} />}
+        {lucro && <IndicadorCartao titulo="Lucro" cor={SERIE.lucro} resumo={lucro} sentido="maior" mes={mesChave} mesRef={ate} anteriorAno={temAnt ? realAnt.empresa.lucro[ate] : null} serie={miniatura(real.empresa.lucro)} partes={partesDoLucro} parcial={emAndamento} onAbrir={onAbrir && (() => onAbrir("lucro", null))} />}
       </div>
 
-      {quadroArea && <ResultadoDaArea quadro={quadroArea} ano={ano} mesRef={ate} mesParcial={mesParcial} temDado={real.temDado} enderecoRO={enderecoRO} rateioLigado={rateioLigado} />}
+      {partes && custos && (
+        <div data-segunda-fileira className={`grid grid-cols-1 gap-4 min-[760px]:grid-cols-2 ${nCartoes2 === 3 ? "min-[1180px]:grid-cols-3" : ""}`}>
+          <IndicadorCartao titulo="Custos" legenda="fornecedores e operação" cor={COR_CUSTOS} resumo={custos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.custos.total)} serie={miniatura(partes.custos.total)} partes={partesDeOnde(partes.custos)} parcial={emAndamento} className={larguraDe("custos")} onAbrir={onAbrir && (() => onAbrir("custos", null))} />
+          {impostos && partes.impostos && (
+            <IndicadorCartao titulo="Impostos" legenda={empresa ? "contratos e empresa" : "dos contratos"} cor={COR_IMPOSTOS} resumo={impostos} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.impostos?.total)} serie={miniatura(partes.impostos.total)} partes={empresa ? [{ rotulo: "Dos contratos", valor: daPartida(partes.impostos.contratos) }, { rotulo: "Da empresa (ADM)", valor: daPartida(partes.impostos.adm) }] : undefined} parcial={emAndamento} className={larguraDe("impostos")} onAbrir={onAbrir && (() => onAbrir("impostosTotal", null))} />
+          )}
+          {pessoal && partes.pessoal && (
+            <IndicadorCartao titulo="Custo de pessoal" legenda="CLT e PJ" cor={COR_PESSOAL} resumo={pessoal} sentido="menor" mes={mesChave} mesRef={ate} anteriorAno={doAnoAnterior(partesAnt?.pessoal?.total)} serie={miniatura(partes.pessoal.total)} partes={partes.pessoal.clt && partes.pessoal.pj ? [{ rotulo: "CLT", valor: daPartida(partes.pessoal.clt) }, { rotulo: "PJ da sede", valor: daPartida(partes.pessoal.pj) }] : partesDeOnde(partes.pessoal)} parcial={emAndamento} className={larguraDe("pessoal")} onAbrir={onAbrir && (() => onAbrir("pessoalTotal", null))} />
+          )}
+        </div>
+      )}
+
+      {contas.length > 0 && <ContaQueFecha titulo={empresa ? "Como o lucro fecha" : "Como o resultado operacional fecha"} contas={contas} onAbrir={onAbrir} />}
+
+      {quadroArea &&<ResultadoDaArea quadro={quadroArea} ano={ano} mesRef={ate} mesParcial={mesParcial} temDado={real.temDado} enderecoRO={enderecoRO} rateioLigado={rateioLigado} />}
 
       {aposCartoes}
 
