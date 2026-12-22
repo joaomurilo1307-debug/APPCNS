@@ -76,6 +76,7 @@ const baseLinks: { href: string; module: Modulo | "comum"; label: string; icon: 
   { href: "/resultado-operacional", module: "financeiro", label: "Resultado Operacional", icon: IconBarChart, modulos: ["resultado_operacional"] },
   // Rito de Gestao (19/12/2026): faturamento, resultado, custo ADM e lucro contra as metas do ano; restrito (ADMIN e quem for liberado)
   { href: "/rito-de-gestao", module: "financeiro", label: "Rito de Gestão", icon: IconBarChart, modulos: ["rito_gestao"] },
+  { href: "/assistente", module: "financeiro", label: "Assistente CNS1", icon: IconBarChart, modulos: ["assistente"] },
   // modulo proprio "Comercial" (17/12/2026): propostas e documentos externos dos contratos; restrito (ADMIN e quem for liberado)
   { href: "/comercial", module: "comercial", label: "Comercial", icon: IconBarChart, modulos: ["comercial"] },
   { href: "/usuarios", module: "comum", label: "Usuários", icon: IconShieldUser, modulos: ["usuarios"] },
