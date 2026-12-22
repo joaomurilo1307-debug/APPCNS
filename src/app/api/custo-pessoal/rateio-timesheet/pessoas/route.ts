@@ -8,8 +8,9 @@ import { nomeDoCentro } from "@/lib/custoPessoal/escopo";
 import { nomesDosCentros } from "@/lib/contratos/aoVivoServidor";
 import { carregarLinhasSemRateio, custoRateado } from "@/lib/timesheet/servidor";
 import { conferirRateioTimesheet } from "@/lib/timesheet/conferencia";
+import { juntarHoras } from "@/lib/timesheet/horas";
 
-// Pessoa a pessoa do rateio do timesheet num mes (aaaa-mm): quem teve o custo dividido, o centro de origem, e a parcela e o valor em cada centro. Dado de remuneracao:
+// Pessoa a pessoa do rateio do timesheet num mes (aaaa-mm): quem teve o custo dividido, o centro de origem, as horas aprovadas, e as horas, a parcela e o valor em cada centro. Dado de remuneracao:
 // so' o modulo restrito "custo_pessoal" le, e cada abertura fica registrada na auditoria (como a folha do centro). So' leitura.
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -23,6 +24,7 @@ export async function GET(req: Request) {
   const original = await carregarLinhasSemRateio(prisma);
   const rateado = await custoRateado(prisma, original);
   const doMes = conferirRateioTimesheet(original, rateado, true).pessoas.filter((p) => p.mes === mes);
+  const comHoras = juntarHoras(doMes, rateado.planos ?? new Map());
   await logAudit({ userId: usuario?.id, action: "custo_pessoal.ver_rateio_timesheet", entityType: "Competencia", entityId: mes, metadata: { pessoas: doMes.length } });
 
   const codigos = Array.from(new Set(doMes.flatMap((p) => [...p.origem.map((o) => o.codccu), ...p.partes.map((x) => x.codccu)])));
@@ -31,10 +33,12 @@ export async function GET(req: Request) {
   return NextResponse.json(
     {
       mes,
-      pessoas: doMes.map((p) => ({
+      pessoas: comHoras.map((p) => ({
         tipo: p.tipo,
         nome: p.nome,
         total: p.total,
+        minutos: p.minutos,
+        minutosSemCentro: p.minutosSemCentro,
         origem: p.origem.map((o) => ({ ...o, nome: nomeDe(o.codccu) })),
         partes: p.partes.map((x) => ({ ...x, nome: nomeDe(x.codccu) })),
       })),

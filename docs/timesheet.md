@@ -24,6 +24,19 @@ Pedido do João (16/12/2026): quem tem o timesheet **aprovado** no mês tem o **
 
 Em Custo de pessoal, a aba **Rateio timesheet** mostra mês a mês quantas pessoas (CLT e PJ) foram divididas, quanto custo, o total **antes e depois** (a diferença tem que ser 0,00), o que cada centro enviou e recebeu e, sob demanda, pessoa a pessoa (auditado: `custo_pessoal.ver_rateio_timesheet`). Lista também o que ficou sem dividir. Código: `src/lib/timesheet/conferencia.ts` (puro) e `src/app/api/custo-pessoal/rateio-timesheet/`. O custo dos núcleos ADM de quem **não** faz timesheet tem outra regra: `docs/rateio-adm.md`.
 
+## Da hora ao percentual e ao valor (conferência e Rito)
+
+Na aba **Rateio timesheet** e no demonstrativo do Rito, cada pessoa dividida mostra a conta inteira, do minuto ao centavo: **horas aprovadas no mês** (a soma das horas lançadas), **horas de cada destino**, **percentual** (horas do destino ÷ horas aprovadas, com 2 casas; a conta usa as horas exatas) e **valor**. A coluna "Fecha?" só diz "sim" quando as horas dos destinos somam as horas aprovadas **e** os valores somam o custo da pessoa, ao centavo.
+
+- O **valor** de cada destino vem da divisão em centavos inteiros do rateio (nunca é refeito pelo percentual); o centavo que sobra vai para o destino de maior resto. O percentual mostrado é a leitura das horas, por isso "custo × percentual" numa calculadora pode diferir em 1 centavo.
+- **Horas sem centro de custo** (contrato do Vindula sem mapa, férias, atestado) ficam no centro onde o custo já estava, e a linha desse centro mostra "inclui Xh sem centro de custo". Se o centro de origem também recebe horas lançadas, as duas somam na mesma linha. Quando o custo estava em mais de um centro, os minutos sem centro se repartem entre eles na proporção do custo de cada um, em minutos inteiros (o resto vai para as maiores sobras, como nos centavos).
+- Quem tem **CLT e PJ no mesmo mês** (o plano de horas é o mesmo) conta as horas **uma vez** nos totais do mês.
+- **Por contrato:** horas de cada contrato, horas e parcela das horas de cada pessoa dentro dele e as duas frases de conferência (valores = custo das pessoas; horas dos contratos = horas aprovadas das pessoas).
+- **O que cada centro enviou e recebeu:** acrescenta quantas pessoas enviaram e receberam e as horas lançadas por quem recebeu. A rota de resumo continua **sem nomes**; só a lista pessoa a pessoa (auditada) traz nome, horas e percentuais.
+- Sem plano de horas para a pessoa (não deveria acontecer: só se divide quem tem plano), a tela mostra o percentual do valor e "–" nas horas. Resposta de rota sem os campos novos mostra a tela como era.
+
+Código: `src/lib/timesheet/horas.ts` (puro: junta os planos do rateio aos valores), `porContrato.ts` (`conferirHorasDosContratos`), `servidor.ts` (`custoRateado` devolve também `planos`, campo opcional) e as rotas `rateio-timesheet` e `rateio-timesheet/pessoas`. Testes: `tests/timesheet-horas.test.ts` (dados inventados).
+
 ## Dados (só no banco: o repositório é público)
 
 - `TimesheetHoras` (mês, pessoa, contrato, rateio, minutos) · `TimesheetStatus` (mês, pessoa, situação, quem avaliou) · `TimesheetContrato` (contrato do Vindula → `codccu`; vazio = sem centro). Nenhum nome, hora ou valor fica no código, nos testes ou na documentação.
