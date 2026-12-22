@@ -137,7 +137,8 @@ export default function RitoDeGestaoView() {
   }, [params]);
   const mudarFiltro = useCallback((parcial: Record<string, string | null>) => { setFiltrosRestaurados(false); mudarUrl(parcial); }, [mudarUrl]);
   // "De onde vem este numero" (?det=metrica&detm=mes ou acum): a gaveta de composicao
-  const abrirDetalhe: AbrirDetalhe = (metrica, mes, acumulado) => mudarUrl({ det: metrica, detm: acumulado ? "acum" : mes === null ? null : String(mes + 1) });
+  // `detp` = a linha da gaveta que ja abre aberta (o clique numa parte do cartao: retencoes, notas fiscais...)
+  const abrirDetalhe: AbrirDetalhe = (metrica, mes, acumulado, parte) => mudarUrl({ det: metrica, detm: acumulado ? "acum" : mes === null ? null : String(mes + 1), detp: parte ?? null });
 
   const dados = api.estado === "ok" ? api.dados : null;
   const dadosCusto = custo.estado === "ok" ? custo.dados : null;
@@ -154,9 +155,10 @@ export default function RitoDeGestaoView() {
   const contratosCusto = useMemo(() => (dadosCusto ? descontarNotasPj(dadosCusto.contratos, dados?.notasPj ?? []) : []), [dadosCusto, dados]);
   const todasLinhas = useMemo(() => {
     if (!dados || !dadosCusto) return [];
-    const montadas = montarLinhas(dados.centros, contratosCusto, dados.meses, { base, tipo, impostosNosContratos: impNosContratos, rateioAdmNosContratos: rateioAdmNos });
+    // receita bruta: as retencoes das notas entram em Impostos (o resultado operacional e o lucro sao os mesmos da receita liquida)
+    const montadas = montarLinhas(dados.centros, contratosCusto, dados.meses, { base, tipo, impostosNosContratos: impNosContratos, rateioAdmNosContratos: rateioAdmNos, retencoesComoImposto: !liquida });
     return juntar ? juntarCentros(montadas) : montadas;
-  }, [dados, dadosCusto, contratosCusto, base, tipo, impNosContratos, rateioAdmNos, juntar]);
+  }, [dados, dadosCusto, contratosCusto, base, tipo, impNosContratos, rateioAdmNos, juntar, liquida]);
   const clientes = useMemo(() => Array.from(new Set(todasLinhas.filter((l) => l.tipo === "CONTRATO" && l.cliente).map((l) => l.cliente as string))).sort((a, b) => a.localeCompare(b, "pt-BR")), [todasLinhas]);
   const cliente = clientes.includes(filtros.cliente) ? filtros.cliente : "";
   // com cliente escolhido ficam so' os contratos dele (os centros ADM continuam na lista, mas a tela nao mostra custo ADM nem lucro nessa visao)
@@ -272,6 +274,8 @@ export default function RitoDeGestaoView() {
   }, [dados, aba, real, mesRef, area, recorte, cliente, meses, mesChave, mesParcial, contratosDoEscopo, admDaTela, contratosBase, tipo, opcoes, podePessoal, comPessoal, contratos, impNosContratos]);
   const detalheParam = params.get("det");
   const detalheMetrica = METRICAS_DA_GAVETA.find((m) => m === detalheParam) ?? null;
+  const detalhePParam = params.get("detp");
+  const detalheParte = detalhePParam !== null && /^[A-Za-z0-9:_|-]{1,40}$/.test(detalhePParam) ? detalhePParam : null;
   const detalheMesParam = params.get("detm");
   const detalheAcumulado = detalheMesParam === "acum";
   const detalheMesIdx = detalheMesParam !== null && /^\d{1,2}$/.test(detalheMesParam) && Number(detalheMesParam) >= 1 && Number(detalheMesParam) <= 12 ? Number(detalheMesParam) - 1 : mesRef;
@@ -304,7 +308,7 @@ export default function RitoDeGestaoView() {
   const criterios = [
     { id: "regime", texto: base === "competencia" ? "Custos por competência" : "Custos por data de pagamento", destaque: true },
     { id: "periodo", texto: `Período: ${periodoTexto}` },
-    { id: "receita", texto: liquida ? "Receita líquida" : "Receita bruta", destaque: false },
+    { id: "receita", texto: liquida ? "Receita líquida" : "Receita bruta (retenções em Impostos)", destaque: false },
     ...(tipo !== "todos" ? [{ id: "tipo", texto: tipo === "proprio" ? "Só custos próprios" : "Só custos reembolsáveis", destaque: false }] : []),
     { id: "pessoal", texto: podePessoal ? (comPessoal ? "Com pessoal" : "Antes do pessoal") : "Sem acesso ao pessoal", destaque: false },
     ...(mostrarRateioAdm && comPessoal ? [{ id: "rateio", texto: rateioAdmNos ? "Com rateio ADM" : "Sem rateio ADM", destaque: false }] : []),
@@ -323,7 +327,7 @@ export default function RitoDeGestaoView() {
     const mesesAno = mesesDoAno(ano);
     // o mes em andamento leva asterisco nos titulos (a tela marca "dez*"): os custos dele ainda nao estao completos
     const rotulo = (m: string): string => rotuloDoMesNaPlanilha(m, mesParcial, mesCurto(m));
-    const nota = `Rito de Gestão ${ano} · até ${mesLongo(mesChave)} · ${area !== "todas" ? `área ${ROTULO_AREA_RITO[area]} · ` : ""}${cliente ? `cliente ${cliente} · ` : ""}receita ${liquida ? "líquida (após retenções)" : "bruta"} · custo por ${base === "competencia" ? "competência" : "data de pagamento"} · ${comPessoal ? "com custo de pessoal" : podePessoal ? "antes do custo de pessoal" : "SEM custo de pessoal (sem acesso)"}${rateioLigado ? " · pessoal dos núcleos ADM dividido entre os contratos" : ""}${dados.selecaoAtiva ? ` · filtro de contratos ativo (${dados.selecaoAtiva})` : ""}${mesesAno.includes(mesParcial) ? " · * mês em andamento (os custos dele ainda não estão completos)" : ""}`;
+    const nota = `Rito de Gestão ${ano} · até ${mesLongo(mesChave)} · ${area !== "todas" ? `área ${ROTULO_AREA_RITO[area]} · ` : ""}${cliente ? `cliente ${cliente} · ` : ""}receita ${liquida ? "líquida (após retenções)" : "bruta (retenções em Impostos)"} · custo por ${base === "competencia" ? "competência" : "data de pagamento"} · ${comPessoal ? "com custo de pessoal" : podePessoal ? "antes do custo de pessoal" : "SEM custo de pessoal (sem acesso)"}${rateioLigado ? " · pessoal dos núcleos ADM dividido entre os contratos" : ""}${dados.selecaoAtiva ? ` · filtro de contratos ativo (${dados.selecaoAtiva})` : ""}${mesesAno.includes(mesParcial) ? " · * mês em andamento (os custos dele ainda não estão completos)" : ""}`;
     const dado = (i: number, v: number): number | null => (real.temDado[i] ? v : null);
     let geral: (string | number | null)[][];
     if (!recorte) {
@@ -561,13 +565,14 @@ export default function RitoDeGestaoView() {
 
       {detalheMetrica && financeira && !selecionado && (
         <GavetaDeComposicao
+          key={`${detalheMetrica}|${detalheParte ?? ""}`} parte={detalheParte}
           metrica={detalheMetrica} mesChave={detalheMes} periodo={detalheAcumulado ? "acumulado" : "mes"} mesesDoAno={mesesDoAno(ano)} temDado={real.temDado}
           contratos={escopoContratos} adm={escopoAdm} custos={contratosBase} meses={meses} tipo={tipo} opcoes={opcoes} mesParcial={mesParcial}
           regime={regime} rotuloBase={rotuloBase} enderecoRO={enderecoRO} impostosNosContratos={impNosContratos} podeAbrir={(c) => !!linhaDoCcu(todasLinhas, c)}
-          onAbrirContrato={(c) => mudarUrl({ ccu: c, det: null, detm: null })}
+          onAbrirContrato={(c) => mudarUrl({ ccu: c, det: null, detm: null, detp: null })}
           onMes={(m) => mudarUrl({ detm: String(Number(m.slice(5, 7))) })}
           onPeriodo={(pd) => mudarUrl({ detm: pd === "acumulado" ? "acum" : String(mesRef + 1) })}
-          onFechar={() => mudarUrl({ det: null, detm: null })}
+          onFechar={() => mudarUrl({ det: null, detm: null, detp: null })}
         />
       )}
     </div>

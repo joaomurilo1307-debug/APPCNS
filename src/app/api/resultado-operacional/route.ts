@@ -267,6 +267,9 @@ export async function GET() {
       receita: r.receita,
       retencoes: r.retencoes,
       semNota: r.semNota,
+      // a abertura da receita bruta: notas fiscais + notas de debito + medido ainda sem nota (o Rito mostra de que e' feito o faturamento)
+      nf: r.nf,
+      nd: r.nd,
       pessoal: podePessoal ? pessoal.get(codccu) ?? meses.map(() => 0) : null,
       rateioAdm: podePessoal ? rateioAdmPorCentro.get(codccu) ?? meses.map(() => 0) : null,
       timesheet: podePessoal ? timesheetPorCentro.get(codccu) ?? meses.map(() => 0) : null,

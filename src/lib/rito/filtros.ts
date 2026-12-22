@@ -129,14 +129,17 @@ export function guardarFiltros(armazem: Armazem | null, texto: string): void {
   }
 }
 
-/** O endereco do Resultado Operacional com os mesmos criterios e o mesmo periodo (de janeiro ao mes de referencia): e' onde se confere o numero do Rito. */
+/**
+ * O endereco do Resultado Operacional com os mesmos criterios e o mesmo periodo (de janeiro ao mes de referencia): e' onde se confere o numero do Rito.
+ * Na receita bruta do Rito as retencoes entram em Impostos e o resultado e' o da receita liquida; o Resultado Operacional abre entao na receita liquida (sem `rec`), onde o resultado operacional e o
+ * lucro sao os mesmos (e a receita bruta e as retencoes aparecem nos cartoes dele).
+ */
 export function enderecoDoResultadoOperacional(f: FiltrosDoRito, clienteValido: string, de: string, ate: string): string {
   const q = new URLSearchParams();
   if (de) q.set("de", de);
   if (ate) q.set("ate", ate);
   if (f.area !== "todas") q.set("vis", f.area);
   if (clienteValido) q.set("cli", clienteValido);
-  if (!f.liquida) q.set("rec", "bruta");
   if (f.tipo !== "todos") q.set("tipo", f.tipo);
   if (f.base === "competencia") q.set("base", "competencia");
   if (!f.comPessoal) q.set("pes", "0");

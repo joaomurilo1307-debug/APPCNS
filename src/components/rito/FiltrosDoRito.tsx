@@ -219,10 +219,13 @@ export default function FiltrosDoRito(p: PropsFiltrosDoRito) {
               <Segmentado
                 rotulo="Receita"
                 opcoes={[
-                  { id: "liquida", rotulo: "Líquida (após retenções)", dica: "Resultado sobre a receita depois das retenções", ativo: filtros.liquida, aoEscolher: () => mudarUrl({ rec: null }) },
-                  { id: "bruta", rotulo: "Bruta", dica: "Resultado sobre a receita bruta, sem tirar as retenções", ativo: !filtros.liquida, aoEscolher: () => mudarUrl({ rec: "bruta" }) },
+                  { id: "liquida", rotulo: "Líquida (após retenções)", dica: "O faturamento já sai sem as retenções das notas", ativo: filtros.liquida, aoEscolher: () => mudarUrl({ rec: null }) },
+                  { id: "bruta", rotulo: "Bruta", dica: "O faturamento é o total das notas e as retenções entram em Impostos; o resultado é o mesmo", ativo: !filtros.liquida, aoEscolher: () => mudarUrl({ rec: "bruta" }) },
                 ]}
               />
+              <p className="mt-1.5 text-[12px] leading-snug text-gray-600" data-legenda-receita>
+                {filtros.liquida ? "O faturamento já sai sem as retenções das notas." : "O faturamento é o total das notas; as retenções entram em Impostos."} O resultado operacional e o lucro são os mesmos.
+              </p>
             </Campo>
 
             <Campo rotulo="Custos">

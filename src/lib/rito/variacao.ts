@@ -108,8 +108,9 @@ type Bruto = { id: string; rotulo: string; sub: string | null; codccu: string | 
  * Arredonda cada valor para centavos de modo que a SOMA dos arredondados seja o arredondamento da soma (o maior resto leva o centavo que sobra).
  * Assim a lista fecha ao centavo com o total, mesmo quando a base e' uma media (que tem fracao de centavo).
  */
-export function ajustarCentavos(valores: ReadonlyArray<number>): { centavos: number[]; total: number } {
-  const alvo = Math.round(valores.reduce((s, v) => s + v, 0) * 100);
+export function ajustarCentavos(valores: ReadonlyArray<number>, alvoEmCentavos?: number): { centavos: number[]; total: number } {
+  // `alvoEmCentavos`: a soma que a lista tem que dar (o valor da linha que ela abre, ja arredondado); sem ele, e' o arredondamento da soma
+  const alvo = alvoEmCentavos ?? Math.round(valores.reduce((s, v) => s + v, 0) * 100);
   const piso = valores.map((v) => Math.floor(v * 100 + 1e-6));
   const restos = valores.map((v, i) => v * 100 - piso[i]);
   const centavos = [...piso];
@@ -119,16 +120,23 @@ export function ajustarCentavos(valores: ReadonlyArray<number>): { centavos: num
     centavos[ordem[k]] += 1;
     falta -= 1;
   }
+  // so' com um alvo forcado a soma dos pisos pode passar dele: o centavo sai de quem tem o menor resto
+  const inversa = [...ordem].reverse();
+  for (let k = 0; falta < 0 && inversa.length > 0; k = (k + 1) % inversa.length) {
+    centavos[inversa[k]] -= 1;
+    falta += 1;
+  }
   return { centavos, total: alvo };
 }
 
 const dividir100 = (c: number): number => c / 100 || 0;
 
 /** `manterZerados`: as origens de uma cadeia (lancado + timesheet + rateio = pessoal) aparecem sempre, mesmo em zero, para a conta ficar inteira a' vista. */
-function fecharLista(brutos: ReadonlyArray<Bruto>, manterZerados = false): Lista {
+function fecharLista(brutos: ReadonlyArray<Bruto>, manterZerados = false, alvos?: { atual: number; base: number | null }): Lista {
   const temBase = brutos.some((b) => b.base !== null);
-  const a = ajustarCentavos(brutos.map((b) => b.atual));
-  const b = temBase ? ajustarCentavos(brutos.map((x) => x.base ?? 0)) : null;
+  // `alvos` (em centavos): o que abre uma linha ja arredondada soma exatamente o valor dela
+  const a = ajustarCentavos(brutos.map((b) => b.atual), alvos?.atual);
+  const b = temBase ? ajustarCentavos(brutos.map((x) => x.base ?? 0), alvos?.base ?? undefined) : null;
   const itens: ItemDeVariacao[] = [];
   brutos.forEach((x, i) => {
     const atual = dividir100(a.centavos[i]);
@@ -230,7 +238,9 @@ export function contasDoEscopo(linhas: ReadonlyArray<LinhaDoResultado>, contrato
     const imposto = valorNoPeriodo(per, (i) => l.impostos?.[i] ?? 0);
     const pessoal = valorNoPeriodo(per, (i) => mesDoCentro(l, i, o).pessoal);
     const residuo = { atual: custo.atual - imposto.atual - contasAtual, base: custo.base === null || imposto.base === null ? null : custo.base - imposto.base - contasBase };
-    somar(ID_IMPOSTOS, ROTULO_IMPOSTOS, ID_IMPOSTOS, ROTULO_IMPOSTOS, l, imposto);
+    // receita bruta no Rito: as retencoes das notas estao dentro dos impostos do centro; o nome da linha diz isso
+    const rotuloImpostos = linhas.some((x) => x.retencoesNosImpostos) ? "Impostos (inclui as retenções das notas)" : ROTULO_IMPOSTOS;
+    somar(ID_IMPOSTOS, rotuloImpostos, ID_IMPOSTOS, rotuloImpostos, l, imposto);
     somar(ID_PESSOAL, ROTULO_PESSOAL, ID_PESSOAL, ROTULO_PESSOAL, l, pessoal);
     somar(ID_RESIDUO, ROTULO_RESIDUO, ID_RESIDUO, ROTULO_RESIDUO, l, residuo);
   }
@@ -288,7 +298,7 @@ export function listaDaNatureza(contratos: ReadonlyArray<LinhaDoResultado>, adm:
   const brutos: Bruto[] = [
     { id: "natureza:faturamento", rotulo: o.liquida ? "Faturamento (receita líquida)" : "Faturamento (receita bruta)", sub: null, codccu: null, ...fat },
     { id: "natureza:custos", rotulo: "(−) Custos de fornecedores e da operação", sub: null, codccu: null, ...negativo(custos) },
-    { id: "natureza:impostos", rotulo: "(−) Impostos dos contratos", sub: null, codccu: null, ...negativo(imposto) },
+    { id: "natureza:impostos", rotulo: contratos.some((l) => l.retencoesNosImpostos) ? "(−) Impostos (retenções das notas + dos contratos)" : "(−) Impostos dos contratos", sub: null, codccu: null, ...negativo(imposto) },
   ];
   if (o.comPessoal) brutos.push({ id: "natureza:pessoal", rotulo: adm ? "(−) Custo de pessoal dos contratos" : "(−) Custo de pessoal", sub: null, codccu: null, ...negativo(pessoal) });
   if (adm) brutos.push({ id: "natureza:adm", rotulo: "(−) Custo ADM", sub: null, codccu: null, ...negativo(em(adm, (l, i) => valorDaMedida(l, i, o, "custoLiquido"))) });
@@ -508,7 +518,11 @@ export function detalheDaComposicao(e: EntradaDeDetalhe): DetalheDoItem | null {
 }
 
 /** Uma linha do quadro "onde esta cada coisa": o valor no periodo (e na base), a parte da receita bruta e, no pessoal, o CLT e o PJ dela. */
-export type LinhaDoQuadro = { id: string; rotulo: string; sub: string | null; atual: number; base: number | null; esteNumero: boolean; pct: number | null; partes: { rotulo: string; valor: number }[] };
+export type LinhaDoQuadro = {
+  id: string; rotulo: string; sub: string | null; atual: number; base: number | null; esteNumero: boolean; pct: number | null; partes: { rotulo: string; valor: number }[];
+  /** O que ha dentro da linha, centro a centro (contratos ou nucleos ADM): cada lista soma, ao centavo, o valor da linha. Sem o que abrir, a linha nao tem o botao. */
+  detalhe?: DetalheDoItem;
+};
 export type QuadroDaExplicacao = {
   titulo: string;
   linhas: LinhaDoQuadro[];
@@ -517,9 +531,14 @@ export type QuadroDaExplicacao = {
   baseDoPct: number | null;
   nota: string | null;
 };
-type LinhaBruta = { id: string; rotulo: string; sub: string | null; atual: number; base: number | null; esteNumero?: boolean; partes?: { rotulo: string; valor: number }[] };
+type LinhaBruta = { id: string; rotulo: string; sub: string | null; atual: number; base: number | null; esteNumero?: boolean; partes?: { rotulo: string; valor: number }[]; detalhe?: { rotulo: string; itens: ReadonlyArray<Bruto> } };
 
-/** As linhas arredondadas de modo que a soma delas seja o total mostrado (ao centavo). */
+/** Os centros de um escopo (contratos ou nucleos ADM) com o que cada um tem numa medida do periodo: e' o que abre uma linha do quadro. */
+function porCentros(linhas: ReadonlyArray<LinhaDoResultado>, per: PeriodoDaVariacao, f: (l: LinhaDoResultado, i: number) => number): Bruto[] {
+  return linhas.map((l) => ({ id: l.codccu, rotulo: l.nome, sub: l.tipo === "CONTRATO" ? l.cliente : "Núcleo administrativo", codccu: l.codccu, ...valorNoPeriodo(per, (i) => f(l, i)) }));
+}
+
+/** As linhas arredondadas de modo que a soma delas seja o total mostrado (ao centavo); o que abre cada linha soma o valor dela, tambem ao centavo. */
 function montarQuadro(titulo: string, brutas: ReadonlyArray<LinhaBruta>, rotuloDoTotal: string, subDoTotal: string | null, partesDoTotal: { rotulo: string; valor: number }[], receitaBruta: number | null, nota: string | null, totalEsteNumero = false): QuadroDaExplicacao {
   const temBase = brutas.every((b) => b.base !== null);
   const a = ajustarCentavos(brutas.map((b) => b.atual));
@@ -527,7 +546,12 @@ function montarQuadro(titulo: string, brutas: ReadonlyArray<LinhaBruta>, rotuloD
   const pct = (v: number): number | null => (receitaBruta !== null && Math.abs(receitaBruta) >= 0.005 ? v / receitaBruta : null);
   const linhas: LinhaDoQuadro[] = brutas.map((x, i) => {
     const atual = dividir100(a.centavos[i]);
-    return { id: x.id, rotulo: x.rotulo, sub: x.sub, atual, base: b ? dividir100(b.centavos[i]) : null, esteNumero: !!x.esteNumero, pct: pct(atual), partes: x.partes ?? [] };
+    // o que abre a linha soma o valor ARREDONDADO dela (a linha pode ter levado ou perdido um centavo no ajuste do quadro): os centavos do detalhe fecham com o mesmo alvo
+    const itens = x.detalhe ? fecharLista(b ? x.detalhe.itens : x.detalhe.itens.map((y) => ({ ...y, base: null })), false, { atual: a.centavos[i], base: b ? b.centavos[i] : null }).itens : [];
+    return {
+      id: x.id, rotulo: x.rotulo, sub: x.sub, atual, base: b ? dividir100(b.centavos[i]) : null, esteNumero: !!x.esteNumero, pct: pct(atual), partes: x.partes ?? [],
+      ...(x.detalhe && itens.length > 0 ? { detalhe: { rotulo: x.detalhe.rotulo, itens } } : {}),
+    };
   });
   const atual = dividir100(a.total);
   return { titulo, linhas, total: { id: "total", rotulo: rotuloDoTotal, sub: subDoTotal, atual, base: b ? dividir100(b.total) : null, esteNumero: totalEsteNumero, pct: pct(atual), partes: partesDoTotal }, baseDoPct: receitaBruta, nota };
@@ -546,8 +570,8 @@ function quadroDoPessoal(contratos: ReadonlyArray<LinhaDoResultado>, adm: Readon
   return montarQuadro(
     "Onde está o custo de pessoal da empresa",
     [
-      { id: "contratos", rotulo: "Nos contratos", sub: "inclui o timesheet e o rateio ADM que chegaram aos contratos", atual: nosContratos.atual, base: nosContratos.base, esteNumero: !totalDaEmpresa, partes: partes(contratos) },
-      { id: "nucleos", rotulo: "Nos núcleos ADM", sub: "o que sobrou nos núcleos administrativos depois do rateio", atual: nosNucleos.atual, base: nosNucleos.base, partes: partes(adm) },
+      { id: "contratos", rotulo: "Nos contratos", sub: "inclui o timesheet e o rateio ADM que chegaram aos contratos", atual: nosContratos.atual, base: nosContratos.base, esteNumero: !totalDaEmpresa, partes: partes(contratos), detalhe: { rotulo: "Quais contratos", itens: porCentros(contratos, per, (l, i) => pessoalAberto(l, i, o).total) } },
+      { id: "nucleos", rotulo: "Nos núcleos ADM", sub: "o que sobrou nos núcleos administrativos depois do rateio", atual: nosNucleos.atual, base: nosNucleos.base, partes: partes(adm), detalhe: { rotulo: "Quais núcleos", itens: porCentros(adm, per, (l, i) => pessoalAberto(l, i, o).total) } },
     ],
     "Pessoal da empresa", "CLT e PJ juntos", partes(todos), receita,
     Math.abs(rateio) >= 0.005 ? "O rateio ADM só muda o custo de lugar: o que sai dos núcleos entra nos contratos, e o total da empresa não muda." : null,
@@ -561,19 +585,59 @@ function quadroDeImpostos(e: EntradaDeExplicacao, per: PeriodoDaVariacao, somaDa
   const nos = e.impostosNosContratos !== false;
   const receita = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + mesDoCentro(l, i, o).receita, 0));
   const retidos = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + mesDoCentro(l, i, o).retencoes, 0));
-  const dosContratos = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + (l.impostos?.[i] ?? 0), 0));
-  const daEmpresa = adm && adm.length > 0 ? valorNoPeriodo(per, (i) => adm.reduce((s, l) => s + (l.impostos?.[i] ?? 0), 0)) : null;
+  // receita bruta no Rito: as retencoes ja estao DENTRO de `impostos` de cada centro; aqui saem dos impostos dos contratos para nao contar duas vezes e passam a ser parte do numero do cartao
+  const comRetidos = contratos.some((l) => !!l.retencoesNosImpostos);
+  const semRetidas = (l: LinhaDoResultado, i: number): number => (l.impostos?.[i] ?? 0) - (l.retencoesNosImpostos ? mesDoCentro(l, i, o).retencoes : 0);
+  const dosContratos = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + semRetidas(l, i), 0));
+  const daEmpresa = adm && adm.length > 0 ? valorNoPeriodo(per, (i) => adm.reduce((s, l) => s + semRetidas(l, i), 0)) : null;
+  const oQueE = "o que o cliente retém ao pagar a nota fiscal (como PIS, COFINS, CSLL, IRRF e ISS): a diferença entre o valor bruto e o líquido da nota";
   const brutas: LinhaBruta[] = [
-    { id: "retidos", rotulo: "Retidos pelo cliente nas notas", sub: o.liquida ? "já descontados da receita líquida" : "a receita está em bruta: estes impostos não entram no resultado", atual: retidos.atual, base: retidos.base },
-    { id: "contratos", rotulo: "Impostos dos contratos", sub: nos ? "PIS e COFINS da empresa, divididos entre os contratos pela receita bruta de cada mês" : "o que o Senior lançou nos próprios contratos", atual: dosContratos.atual, base: dosContratos.base, esteNumero: true },
+    { id: "retidos", rotulo: "Retenções nas notas", sub: o.liquida ? `${oQueE}. Na receita líquida já saem direto do faturamento: não estão neste número` : comRetidos ? `${oQueE}. Na receita bruta entram aqui, em Impostos, e o resultado é o mesmo da receita líquida` : `${oQueE}. A receita está em bruta: estes impostos não entram no resultado`, atual: retidos.atual, base: retidos.base, esteNumero: comRetidos, detalhe: { rotulo: "Quais contratos", itens: porCentros(contratos, per, (l, i) => mesDoCentro(l, i, o).retencoes) } },
+    { id: "contratos", rotulo: "Impostos dos contratos", sub: nos ? "PIS e COFINS da empresa, divididos entre os contratos pela receita bruta de cada mês" : "o que o Senior lançou nos próprios contratos", atual: dosContratos.atual, base: dosContratos.base, esteNumero: true, detalhe: { rotulo: "Quais contratos", itens: porCentros(contratos, per, semRetidas) } },
   ];
   // no cartao "Impostos" (a soma da empresa) o numero e' o dos contratos mais o da empresa no ADM: as duas linhas levam a marca
-  if (daEmpresa) brutas.push({ id: "empresa", rotulo: "Impostos da empresa no ADM", sub: nos ? "IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios (ADM Financeiro)" : "PIS, COFINS e os demais impostos, onde o Senior os lançou nos núcleos ADM", atual: daEmpresa.atual, base: daEmpresa.base, esteNumero: somaDaEmpresa });
+  if (daEmpresa && adm) brutas.push({ id: "empresa", rotulo: "Impostos da empresa no ADM", sub: nos ? "IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios (ADM Financeiro)" : "PIS, COFINS e os demais impostos, onde o Senior os lançou nos núcleos ADM", atual: daEmpresa.atual, base: daEmpresa.base, esteNumero: somaDaEmpresa, detalhe: { rotulo: "Quais núcleos", itens: porCentros(adm, per, semRetidas) } });
+  // o total soma as retencoes nas duas receitas; na liquida o numero da tela nao as leva (ja saíram do faturamento), entao a frase diz qual e' qual
+  const soma = daEmpresa ? "retenções + contratos + empresa" : "retenções + contratos";
+  const subDoTotal = comRetidos ? `${soma}: é o número desta tela` : o.liquida ? `${soma}. O número desta tela não leva as retenções: na receita líquida elas já saíram do faturamento` : soma;
   return montarQuadro(
     "Onde estão os impostos",
     brutas,
-    daEmpresa ? "Total de impostos" : "Total nestes contratos", daEmpresa ? "retidos + contratos + empresa" : "retidos + contratos", [], receita.atual,
+    daEmpresa ? "Total de impostos" : "Total nestes contratos", subDoTotal, [], receita.atual,
     daEmpresa ? null : "Os impostos da empresa no ADM só aparecem na visão da empresa inteira.",
+    comRetidos,
+  );
+}
+
+/**
+ * De que e' feito o faturamento: notas fiscais + notas de debito + o medido ainda sem nota = receita bruta; na receita liquida, menos as retencoes (so' as notas fiscais retem imposto, a nota de
+ * debito nao). null quando a API nao trouxe a abertura ou as tres partes nao fecham com a receita bruta (a tela nao mostra uma abertura que nao bate).
+ */
+function quadroDaReceita(e: EntradaDeExplicacao, per: PeriodoDaVariacao): QuadroDaExplicacao | null {
+  const { contratos, opcoes: o } = e;
+  if (!contratos.some((l) => !!l.nf && !!l.nd)) return null;
+  const doCampo = (campo: "nf" | "nd" | "semNota") => valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + (l[campo]?.[i] ?? 0), 0));
+  const nf = doCampo("nf");
+  const nd = doCampo("nd");
+  const semNota = doCampo("semNota");
+  const receita = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + mesDoCentro(l, i, o).receita, 0));
+  const retidos = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + mesDoCentro(l, i, o).retencoes, 0));
+  if (Math.abs(nf.atual + nd.atual + semNota.atual - receita.atual) >= 0.01) return null;
+  const centros = (f: (l: LinhaDoResultado, i: number) => number) => ({ rotulo: "Quais contratos", itens: porCentros(contratos, per, f) });
+  const brutas: LinhaBruta[] = [
+    { id: "nf", rotulo: "Notas fiscais", sub: "medição faturada em nota fiscal (valor bruto da nota)", atual: nf.atual, base: nf.base, detalhe: centros((l, i) => l.nf?.[i] ?? 0) },
+    { id: "nd", rotulo: "Notas de débito", sub: "fazem parte do faturamento e não têm retenção", atual: nd.atual, base: nd.base, detalhe: centros((l, i) => l.nd?.[i] ?? 0) },
+    { id: "sem-nota", rotulo: "Medido ainda sem nota", sub: "medição já feita e ainda não faturada: conta no faturamento, sem retenção", atual: semNota.atual, base: semNota.base, detalhe: centros((l, i) => l.semNota?.[i] ?? 0) },
+  ];
+  if (o.liquida) brutas.push({ id: "retencoes", rotulo: "(−) Retenções", sub: "o que o cliente retém ao pagar a nota fiscal (como PIS, COFINS, CSLL, IRRF e ISS); nota de débito não tem. Em Impostos, só na receita bruta", atual: -retidos.atual, base: retidos.base === null ? null : -retidos.base, detalhe: centros((l, i) => -mesDoCentro(l, i, o).retencoes) });
+  return montarQuadro(
+    "De que é feito o faturamento",
+    brutas,
+    o.liquida ? "Faturamento (receita líquida)" : "Faturamento (receita bruta)",
+    o.liquida ? "notas fiscais + notas de débito + medido sem nota − retenções" : "notas fiscais + notas de débito + medido sem nota",
+    [], receita.atual,
+    o.liquida ? "Só as notas fiscais têm retenção. Na receita bruta as retenções não saem do faturamento: entram em Impostos." : "As retenções não saem daqui: entram em Impostos, e o resultado operacional é o mesmo da receita líquida.",
+    true,
   );
 }
 
@@ -646,7 +710,8 @@ export function explicar(e: EntradaDeExplicacao): Explicacao | null {
     const dims = [dim("contrato", "Por contrato", "maior", listaPorCentro(contratos, per, o, "faturamento"))];
     const areas = listaPorArea(contratos, per, o);
     if (areas.itens.length >= 2) dims.push(dim("area", "Por área", "maior", areas));
-    return montar("maior", dims);
+    const x = montar("maior", dims);
+    return x ? { ...x, quadro: quadroDaReceita(e, per) } : null;
   }
   if (metrica === "ro") {
     if (contratos.length === 0) return null;
