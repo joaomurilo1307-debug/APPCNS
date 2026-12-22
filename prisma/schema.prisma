@@ -730,6 +730,8 @@ model Project {
   orcamento      Float?
   // contrato (centro de custo = Contrato.codccu) a que o projeto pertence; opcional
   codccu         String?
+  // origem externa (Painel do Nucleo de Inovacao): "inovacao:<id>". Unica: a mesma origem nunca cria dois projetos.
+  origemExterna  String?        @unique
   actionPlanGoalId String? @unique
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
