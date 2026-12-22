@@ -14,7 +14,7 @@ O Rito **não tem conta própria**. Faturamento, resultado operacional, custo AD
 | Por contrato (`contratos`) | Resultado e margem por contrato, curva ABC (Pareto), mês a mês por contrato (mapa de calor), "De onde vem o pessoal de cada contrato" e o demonstrativo do timesheet | Mesmas linhas, só contratos |
 | Custo ADM (`adm`) | Custo dos núcleos administrativos: composição do mês, mês a mês por núcleo, custo ADM por categoria, conta a conta de um núcleo, "De onde vem o pessoal dos núcleos ADM", demonstrativo do rateio ADM (com o rateio ligado) e DRE por tipo de custo | Mesmas linhas, só centros administrativos |
 | Carteira (`carteira`) | Contratado, medido e saldo a medir por contrato; medição mês a mês | `/api/medicao` (Receita e Medição: pedidos de venda do Senior) |
-| Comercial (`comercial`) | Painel do módulo Comercial (propostas, taxa de fechamento, propostas por setor, fechado por ano, em andamento, contratos e vencimentos) e comparativo por ano | `/api/comercial`, com as regras do indicador do próprio módulo |
+| Comercial (`comercial`) | **Faturamento por ano de origem do contrato** (de que ano vêm os contratos que faturam e até quando o saldo deles sustenta o faturamento; seção "Comercial: faturamento por ano de origem", abaixo), o painel do módulo Comercial (propostas, taxa de fechamento, propostas por setor, fechado por ano, em andamento, contratos e vencimentos) e o comparativo por ano | `/api/comercial` (painel e cadastro de contratos), `/api/resultado-operacional` (faturamento) e `/api/medicao` (saldo e medição), com as regras do indicador do próprio módulo |
 
 O Rito só lê `/api/resultado-operacional`, `/api/custos-conta`, `/api/contratos`, `/api/medicao` e `/api/comercial`. Não grava nada.
 
@@ -89,15 +89,28 @@ A faixa "Confere com o Resultado Operacional e fecha com os totais" refaz, na pr
 
 ## Gaveta do contrato
 
-Clicar no nome do contrato (em Por contrato ou na Carteira) abre a ficha e a DRE do contrato, mês a mês, nos critérios da tela e no período de janeiro ao mês de referência. É a mesma gaveta do Resultado Operacional. O endereço guarda o contrato (`?ccu=`), então a gaveta abre direto pelo link.
+Clicar no nome do contrato (em Por contrato, na Carteira ou no bloco de origem dos contratos da aba Comercial) abre a ficha e a DRE do contrato, mês a mês, nos critérios da tela e no período de janeiro ao mês de referência. É a mesma gaveta do Resultado Operacional. O endereço guarda o contrato (`?ccu=`), então a gaveta abre direto pelo link.
 
 - Com 210 e 230 juntos, tanto o 210 quanto o 230 abrem a linha "210 + 230"; separados, cada um abre o seu.
-- Centro administrativo, código que não existe ou aba Comercial: nenhuma gaveta.
+- Centro administrativo ou código que não existe: nenhuma gaveta.
 - Fecha no ✕, clicando fora ou com Esc. Se houver outro diálogo aberto por cima (origem do número, lançamentos da conta), o Esc fecha só esse.
+
+## Comercial: faturamento por ano de origem do contrato
+
+Primeiro bloco da aba Comercial (`src/lib/rito/safra.ts` e `src/components/rito/SafraDoFaturamento.tsx`). Responde a duas perguntas: **de que ano vêm os contratos que fazem o faturamento da empresa** e **até quando o saldo deles ainda sustenta o faturamento**. É sempre da empresa inteira: os filtros de área e de cliente do Resultado não se aplicam (a tela avisa). O período é o do Rito (ano e mês de referência) e se escolhe no próprio bloco.
+
+- **Faturamento:** o do Resultado geral (receita dos centros de contrato, líquida das retenções ou bruta, de janeiro ao mês de referência), dividido por contrato e somado por ano de origem. A soma dos anos fecha com o faturamento do Resultado geral, ao centavo, e a tela diz isso (ou mostra a diferença).
+- **Ano de origem:** o ano da assinatura do contrato **inicial**; aditivo não muda o ano, só estende o prazo. Vale a data do contrato inicial no cadastro do módulo Comercial; para o contrato que não está lá, o início dele no Senior (`inicio` na `/api/medicao`); sem nenhuma das duas, "Sem data de início". A tela diz, contrato a contrato, qual fonte valeu.
+- **Ligação com o cadastro:** a sigla do cliente (as palavras do começo do nome do centro de custo) tem que estar na identificação do cadastro **e** ao menos um número de contrato tem que ser igual (3 ou mais dígitos, sem anos de 2000 a 2099 e sem o número que vem depois de "OS"). Sem ligação segura, o contrato fica com o início do Senior. Vários cadastros com o mesmo número (um por unidade) se separam pelas palavras soltas do nome (por exemplo, a sigla da unidade no fim do nome do centro de custo). Centro que junta mais de um contrato vale pelo mais antigo.
+- **Até quando:** saldo a medir (contratado menos medido) dividido pela média dos últimos 3 meses medidos, a mesma conta da aba Carteira. O saldo é distribuído mês a mês a partir do mês seguinte ao atual e **para no prazo do contrato** (a vigência mais distante entre o inicial e os aditivos, no cadastro); o que passa do prazo aparece à parte ("passam do prazo") e o contrato com prazo vencido que continua medindo é avisado. Saldo que dura mais de 10 anos no ritmo atual fica sem data ("mais de 10 anos"). É uma estimativa simples, no ritmo de hoje: não prevê novos contratos nem aditivos.
+- **Conciliação do saldo:** "no gráfico" + "sem medição recente" + "passa do prazo" − "medido acima do contratado" = saldo a medir da Carteira, ao centavo.
+- **Gráficos:** faturamento mês a mês por ano de origem (faixas de idade em azul, da mais escura, a mais antiga, à mais clara; cinza para "sem data") e medição prevista por ano civil.
+- **Gaveta e Excel:** o nome do contrato abre a gaveta do contrato; "Exportar Excel" gera a aba "Origem dos contratos", uma linha por contrato.
+- **Acesso:** precisa da Receita e Medição (sem ela o bloco mostra o aviso dentro dele e o resto do Comercial continua) e do módulo Comercial (o cadastro).
 
 ## Excel
 
-O botão "Exportar Excel" do topo gera as abas Resultado geral, Por contrato e Custo ADM, com os mesmos critérios da tela (escritos na observação da planilha); a Carteira tem o próprio botão. Na visão da empresa vão faturamento, resultado operacional, margem, custo ADM e lucro, mês a mês, com média e acumulado; nas visões por área e por cliente, faturamento, resultado operacional e margem. O mês em andamento leva asterisco no título (`dez/26*`), com a explicação na observação, porque os custos dele ainda não estão completos.
+O botão "Exportar Excel" do topo gera as abas Resultado geral, Por contrato e Custo ADM, com os mesmos critérios da tela (escritos na observação da planilha); a Carteira e o bloco de origem dos contratos (aba Comercial; aba "Origem dos contratos") têm o próprio botão. Na visão da empresa vão faturamento, resultado operacional, margem, custo ADM e lucro, mês a mês, com média e acumulado; nas visões por área e por cliente, faturamento, resultado operacional e margem. O mês em andamento leva asterisco no título (`dez/26*`), com a explicação na observação, porque os custos dele ainda não estão completos.
 
 ## P0
 
@@ -131,5 +144,6 @@ O módulo não grava nada (sem tabela nova, sem configuração no banco). Para d
 - **Variações e leitura executiva:** o que mais subiu e caiu (contas e contratos), com a soma das partes igual à variação, e frases da leitura que sempre trazem a conta atrás.
 - **Gráficos:** trechos com buracos, curva suave sem picos inventados, escala com o zero, mês mais próximo do cursor, cantos arredondados e número curto do eixo.
 - **Acesso ao módulo** `rito_gestao`.
+- **Origem dos contratos** (`tests/rito-safra.test.ts`, também em `npm run test:financeiro`): ligação do cadastro com o centro de custo (número do contrato sem ano e sem o da OS, sigla do cliente inteira, várias unidades com o mesmo número), ano de origem (cadastro, início do Senior, sem data), "até quando" (saldo no ritmo, limitado pelo prazo, prazo vencido, saldo esgotado ou negativo, 120 e 121 meses e, em mais de 300 combinações, a agenda mais o que passa do prazo igual ao saldo ao centavo), faturamento por ano de origem igual ao do Resultado geral, ao centavo (bruto e líquido), dois contratos do Senior no mesmo centro, conciliação do saldo e faixas de idade dos gráficos, mais os cenários de falha (sem cadastro, sem carteira, receita mais curta que os meses).
 
 A conta com os **números reais** não está nos testes (o repositório é público): ela é feita pela própria faixa de conferência na tela, contra o Resultado Operacional, no mesmo período e com os mesmos critérios.

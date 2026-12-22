@@ -182,6 +182,8 @@ export default function RitoDeGestaoView() {
   const real = useMemo(() => realizadoDoAno(linhas, meses, ano, opcoes), [linhas, meses, ano, opcoes]);
   // comparacao com o ano anterior: so' existe de 2027 em diante (a competencia e o custo de pessoal so' sao confiaveis a partir de 2026)
   const realAnt = useMemo(() => (anoValido(ano - 1) ? realizadoDoAno(linhas, meses, ano - 1, opcoes) : realizadoDoAno([], [], ano - 1, opcoes)), [linhas, meses, ano, opcoes]);
+  // faturamento da empresa mes a mes para o quadro de origem dos contratos (aba Comercial): e' o do Resultado geral; com cliente escolhido `real` e' so' dele, entao ali se usam todas as linhas
+  const faturamentoDaEmpresa = useMemo(() => (cliente ? realizadoDoAno(todasLinhas, meses, ano, opcoes) : real).empresa.faturamento, [cliente, todasLinhas, meses, ano, opcoes, real]);
   const ultimoDoAno = ultimoMesComDado(real.temDado);
   const padraoMes = padraoAte.startsWith(`${ano}-`) ? Number(padraoAte.slice(5, 7)) - 1 : ultimoDoAno >= 0 ? ultimoDoAno : 0;
   const mesParam = Number(params.get("mes")) - 1;
@@ -448,9 +450,9 @@ export default function RitoDeGestaoView() {
 
       <div className="space-y-2">
         {financeira && !!dados.faturamentoErro && <Aviso tom="atencao">Não foi possível ler a receita do Senior agora, então o faturamento pode estar incompleto. Detalhe: {dados.faturamentoErro}</Aviso>}
-        {(financeira || aba === "carteira") && !!dados.selecaoAtiva && (
+        {(financeira || aba === "carteira" || aba === "comercial") && !!dados.selecaoAtiva && (
           <Aviso tom="atencao">
-            O filtro de contratos está ligado ({dados.selecaoAtiva} {dados.selecaoAtiva === 1 ? "contrato escolhido" : "contratos escolhidos"}): estes números são só desses contratos, não os da empresa.{" "}
+            O filtro de contratos está ligado ({dados.selecaoAtiva} {dados.selecaoAtiva === 1 ? "contrato escolhido" : "contratos escolhidos"}): {aba === "comercial" ? "o quadro de origem dos contratos mostra só esses contratos, não os da empresa" : "estes números são só desses contratos, não os da empresa"}.{" "}
             <button type="button" className="font-semibold underline" onClick={() => { gravarSelecao(null); window.location.reload(); }}>Ver todos os contratos</button>
           </Aviso>
         )}
@@ -509,7 +511,16 @@ export default function RitoDeGestaoView() {
         </>
       )}
       {aba === "carteira" && <Carteira ano={ano} mesRef={mesRef} mesParcial={mesParcial} onAbrir={(c) => mudarUrl({ ccu: c })} podeAbrir={(c) => !!linhaDoCcu(todasLinhas, c)} />}
-      {aba === "comercial" && <ComercialRito hoje={dados.hoje} />}
+      {aba === "comercial" && (
+        <ComercialRito
+          hoje={dados.hoje}
+          origem={{
+            centros: dados.centros, meses, ano, mesRef, liquida, mesParcial, periodo: periodoTexto, faturamentoDoRito: faturamentoDaEmpresa, recorte,
+            onAbrir: (c) => mudarUrl({ ccu: c }), podeAbrir: (c) => !!linhaDoCcu(todasLinhas, c),
+            anos, temDadoDoAno: real.temDado, onPeriodo: (a, m) => mudarFiltro({ ano: String(a), mes: String(m + 1), det: null, detm: null }),
+          }}
+        />
+      )}
 
       {financeira && temAlgumDado && (escopoContratos.length > 0 || (escopoAdm?.length ?? 0) > 0) && (
         <VariacoesDoMes
@@ -531,16 +542,17 @@ export default function RitoDeGestaoView() {
           <li><b>Custo ADM:</b> custos, pessoal e impostos da empresa nos centros administrativos (estrutura da empresa e ADM de área). Com o rateio ADM ligado (como no Resultado Operacional), o pessoal dos núcleos ADM vai para os contratos e aqui fica o que sobrou nos núcleos; sem o rateio, o custo ADM aparece inteiro.</li>
           <li><b>Lucro:</b> resultado operacional menos custo ADM. É o resultado de todos os centros somados, já com os impostos pagos descontados, e fecha com o total da empresa no Resultado Operacional. Imposto ainda não pago não entra. O lucro não muda com o rateio ADM.</li>
           <li><b>Por tipo de custo:</b> a tabela “Da receita ao lucro” abre o resultado nos tipos de conta do Senior, mês a mês (como as visões de setor, contrato e ADM da Plataforma), e a última linha é o mesmo número dos cartões: o lucro na Empresa, o resultado operacional na área e no contrato, o custo ADM (com sinal negativo) na aba Custo ADM.</li>
-          <li><b>Gaveta do contrato:</b> clicar no contrato (Por contrato ou Carteira) abre a ficha e a DRE do contrato, mês a mês, nos mesmos critérios da tela.</li>
+          <li><b>Gaveta do contrato:</b> clicar no contrato (Por contrato, Carteira ou a origem dos contratos, no Comercial) abre a ficha e a DRE do contrato, mês a mês, nos mesmos critérios da tela.</li>
           <li><b>Comparações:</b> a linha tracejada dos gráficos é a média mensal do ano até o mês de referência. Os cartões comparam com o mês anterior e com o mesmo mês do ano anterior (esta só existe de 2027 em diante, porque a competência e o custo de pessoal do Senior só são confiáveis a partir de 2026). Não há meta digitada: tudo vem do que o Senior já registrou.</li>
           <li><b>Acumulado:</b> de janeiro até o mês de referência. O mês em andamento fica tracejado nos gráficos e só entra no acumulado se for o mês de referência.</li>
           <li><b>Carteira:</b> contratado, medido e saldo de cada contrato vêm da Receita e Medição (pedidos de venda do Senior). A cobertura é o saldo a medir dividido pela média dos últimos 3 meses medidos.</li>
           <li><b>Comercial:</b> propostas e contratos do módulo Comercial, com as mesmas regras do indicador (taxa de fechamento = valor ganho ÷ valor apresentado, contra a meta do módulo).</li>
+          <li><b>Origem dos contratos (Comercial):</b> o faturamento de cada contrato vai para o ano em que o contrato foi assinado: a data do contrato inicial no cadastro do Comercial e, para o contrato que não está lá, o início dele no Senior (a tela diz qual das duas valeu). A soma dos anos é o faturamento do Resultado geral, ao centavo. O “mede até” é o saldo a medir dividido pela média dos últimos 3 meses medidos, parando no prazo do contrato (o mais longo entre o inicial e os aditivos): é uma estimativa simples, no ritmo de hoje, que não prevê novos contratos nem aditivos. Este quadro é sempre da empresa inteira: os filtros de área e de cliente não se aplicam a ele.</li>
           <li><b>Contratos sem área:</b> entram na empresa e no lucro, mas não em Engenharia nem em Ambiental até a área ser definida no cadastro.</li>
         </ul>
       </details>
 
-      {selecionado && (financeira || aba === "carteira") && (
+      {selecionado && (financeira || aba === "carteira" || aba === "comercial") && (
         <GavetaDoContrato
           linha={selecionado} meses={meses} ano={ano} mesRef={mesRef} opcoes={opcoes} regime={base} tipo={tipo} mesParcial={mesParcial} hoje={dados.hoje}
           contratosBase={contratosBase} podePessoal={podePessoal} onFechar={() => mudarUrl({ ccu: null })}

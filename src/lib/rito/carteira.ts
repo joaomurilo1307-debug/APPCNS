@@ -9,6 +9,8 @@ export type ContratoMedicao = {
   codccu: string | null;
   ccuNome: string | null;
   maisDeUmCcu: boolean;
+  /** Inicio do contrato no Senior (aaaa-mm-dd); ausente em respostas antigas. */
+  inicio?: string | null;
   valorContratado: number;
   valorMedido: number;
   /** Contratado - medido (negativo = medido acima do contratado). */

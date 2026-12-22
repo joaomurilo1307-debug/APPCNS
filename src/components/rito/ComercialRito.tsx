@@ -14,6 +14,7 @@ import { comparativoPorAno, type SetorDoComercial } from "@/lib/rito/comercial";
 import { abreviar } from "@/lib/rito/curva";
 import ComercialPorSetor from "./ComercialPorSetor";
 import { ColunasEmpilhadas } from "./graficos";
+import SafraDoFaturamento, { type PropsDaSafra } from "./SafraDoFaturamento";
 import { Aviso } from "./ui";
 
 type Dados = { propostas: PropostaLeve[]; contratos: ContratoTela[] };
@@ -27,7 +28,11 @@ const hojeLocal = (): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-export default function ComercialRito({ hoje, setorInicial = "todos" }: { hoje?: string; setorInicial?: SetorDoComercial }) {
+export default function ComercialRito({ hoje, setorInicial = "todos", origem }: {
+  hoje?: string; setorInicial?: SetorDoComercial;
+  /** Os dados do Resultado para o quadro "faturamento por ano de origem do contrato" (o cadastro de contratos vem deste mesmo carregamento). Sem isto o quadro nao aparece. */
+  origem?: Omit<PropsDaSafra, "cadastro">;
+}) {
   const router = useRouter();
   const [carga, setCarga] = useState<Carga>({ estado: "carregando" });
 
@@ -57,6 +62,7 @@ export default function ComercialRito({ hoje, setorInicial = "todos" }: { hoje?:
 
   return (
     <div className="space-y-5">
+      {origem && <div className="border-b border-gray-200 pb-6"><SafraDoFaturamento {...origem} cadastro={carga.dados.contratos} /></div>}
       {anos.length > 0 && (
         <Cartao titulo="Comparativo por ano" subtitulo="Valor das propostas apresentadas em cada ano, separado entre o que fechamos e o restante. A taxa de fechamento é o valor ganho dividido pelo valor apresentado">
           <ColunasEmpilhadas

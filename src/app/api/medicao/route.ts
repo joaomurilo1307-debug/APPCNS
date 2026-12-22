@@ -84,7 +84,7 @@ export async function GET(req: Request) {
     const mesesComMedicao = [...s.keys()].sort();
     const ultimo = mesesComMedicao[mesesComMedicao.length - 1] ?? null;
     return {
-      numCtr: c.numCtr, numOfi: c.numOfi, codccu: c.codccu, ccuNome: c.codccu ? nomes.get(c.codccu) ?? `CC ${c.codccu}` : null, maisDeUmCcu: (c.codccusItens ?? "").includes(","),
+      numCtr: c.numCtr, numOfi: c.numOfi, codccu: c.codccu, ccuNome: c.codccu ? nomes.get(c.codccu) ?? `CC ${c.codccu}` : null, maisDeUmCcu: (c.codccusItens ?? "").includes(","), inicio: c.inicio ? new Date(c.inicio).toISOString().slice(0, 10) : null,
       valorContratado: c.valorContratado, valorMedido: c.valorMedido, saldo: Math.round((c.valorContratado - c.valorMedido) * 100) / 100, pct: c.valorContratado > 0 ? c.valorMedido / c.valorContratado : 0,
       pctFisico: (fisico.get(c.numCtr)?.pesos ?? 0) > 0 ? (fisico.get(c.numCtr)!.soma / fisico.get(c.numCtr)!.pesos) : 0, nLinhas: fisico.get(c.numCtr)?.linhas ?? 0, linhasEsgotadas: fisico.get(c.numCtr)?.esgotadas ?? 0, linhasAcima80: fisico.get(c.numCtr)?.acima80 ?? 0, temMedicao: temMedicao(c),
       ultimoMes: ultimo ? { mes: ultimo, valor: Math.round((s.get(ultimo) ?? 0) * 100) / 100 } : null,
