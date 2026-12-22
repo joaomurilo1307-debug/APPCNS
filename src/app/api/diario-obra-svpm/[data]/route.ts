@@ -27,6 +27,10 @@ export async function PUT(req: Request, { params }: { params: { data: string } }
   const problemas = problemasDoRdo(rdo);
   if (problemas.length) return NextResponse.json({ error: problemas.join(" ") }, { status: 422 });
   const user = session!.user as any;
-  await salvarRelatorio(params.data, rdo, { id: user.id, nome: user.name ?? null });
-  return NextResponse.json({ ...(await relatorioDoDia(params.data)), podeEditar: true });
+  // "base": a versao que a tela tinha ao comecar a editar (null = nao havia relatorio). Sem ela, grava como antes.
+  const base = corpo.base === null || typeof corpo.base === "string" ? (corpo.base as string | null) : undefined;
+  const { conflito } = await salvarRelatorio(params.data, rdo, { id: user.id, nome: user.name ?? null }, base);
+  const dia = { ...(await relatorioDoDia(params.data)), podeEditar: true };
+  if (conflito) return NextResponse.json({ error: "Este relatório foi alterado por outra pessoa depois que você começou a editar.", conflito: true, dia }, { status: 409 });
+  return NextResponse.json(dia);
 }

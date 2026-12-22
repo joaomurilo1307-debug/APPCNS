@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { chamar as chamarServidor } from "@/lib/diarioObra/aparelho";
+import { ID_LOCAL } from "@/lib/diarioObra/filaOffline";
 import { TIPOS_CADASTRO, opcoesComAtual, type Cadastro, type Cadastros, type TipoCadastro } from "@/lib/diarioObra/cadastros";
 
 const NOVO = "__cadastrar_novo__";
@@ -34,11 +36,11 @@ export function ListaCadastro({
   rotulo: string;
 }) {
   const base = compacto
-    ? "w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-800 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
-    : "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20";
+    ? "w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-base text-gray-800 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 md:text-sm"
+    : "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-base text-gray-800 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 md:text-sm";
   if (!editando) {
     return compacto ? (
-      <p className={`px-2 py-1.5 text-sm ${valor ? "text-gray-800" : "text-gray-300"}`}>{valor || "—"}</p>
+      <p className={`py-0.5 text-sm md:px-2 md:py-1.5 ${valor ? "text-gray-800" : "text-gray-300"}`}>{valor || "—"}</p>
     ) : (
       <p className={`rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2 text-sm ${valor ? "text-gray-800" : "text-gray-400"}`}>{valor || "—"}</p>
     );
@@ -73,6 +75,7 @@ export function JanelaCadastros({
   podeEditar,
   fechar,
   atualizar,
+  guardarNoAparelho,
   aoCadastrar,
 }: {
   tipoInicial: TipoCadastro;
@@ -80,6 +83,8 @@ export function JanelaCadastros({
   podeEditar: boolean;
   fechar: () => void;
   atualizar: (c: Cadastros) => void;
+  /** sem internet: o cadastro novo fica no aparelho e sobe depois */
+  guardarNoAparelho: (c: { tipo: TipoCadastro; nome: string; funcao: string }) => Promise<void>;
   /** chamado com o que acabou de ser cadastrado (a tela ja escolhe no campo que abriu a janela) */
   aoCadastrar?: (c: { tipo: TipoCadastro; nome: string; funcao: string }) => void;
 }) {
@@ -101,43 +106,57 @@ export function JanelaCadastros({
   const def = TIPOS_CADASTRO.find((t) => t.valor === tipo)!;
   const itens = cadastros[tipo];
 
-  async function chamar(url: string, metodo: string, corpo?: unknown) {
+  /** null = recusado (o motivo ja' esta' na tela); "sem_rede" = nao chegou ao servidor */
+  async function chamar(url: string, metodo: string, corpo?: unknown): Promise<any | null | "sem_rede"> {
     setErro("");
     setOcupado(true);
-    const r = await fetch(url, { method: metodo, headers: corpo ? { "Content-Type": "application/json" } : undefined, body: corpo ? JSON.stringify(corpo) : undefined });
-    const j = await r.json().catch(() => null);
+    const r = await chamarServidor(url, { method: metodo, headers: corpo ? { "Content-Type": "application/json" } : undefined, body: corpo ? JSON.stringify(corpo) : undefined });
     setOcupado(false);
+    if (!r) return "sem_rede";
     if (!r.ok) {
-      setErro(j?.error || "Não foi possível gravar o cadastro.");
+      setErro(r.json?.error || "Não foi possível gravar o cadastro.");
       return null;
     }
-    if (j?.cadastros) atualizar(j.cadastros);
-    return j;
+    if (r.json?.cadastros) atualizar(r.json.cadastros);
+    return r.json;
   }
 
   async function adicionar(e: React.FormEvent) {
     e.preventDefault();
-    const n = nome.trim();
-    const f = tipo === "PESSOA" ? funcao.trim() : "";
-    if (!(await chamar("/api/diario-obra-svpm/cadastros", "POST", { tipo, nome: n, funcao: f }))) return;
+    const n = nome.replace(/\s+/g, " ").trim();
+    const f = tipo === "PESSOA" ? funcao.replace(/\s+/g, " ").trim() : "";
+    if (itens.some((c) => c.nome === n)) return setErro(`"${n}" já está cadastrado.`);
+    const r = await chamar("/api/diario-obra-svpm/cadastros", "POST", { tipo, nome: n, funcao: f });
+    if (!r) return;
+    if (r === "sem_rede") {
+      try {
+        await guardarNoAparelho({ tipo, nome: n, funcao: f });
+      } catch {
+        return setErro("Não foi possível guardar o cadastro neste aparelho.");
+      }
+    }
     setNome("");
     setFuncao("");
     if (aoCadastrar) {
-      aoCadastrar({ tipo, nome: n.replace(/\s+/g, " "), funcao: f });
+      aoCadastrar({ tipo, nome: n, funcao: f });
       fechar();
     }
   }
 
+  const PRECISA_DE_REDE = "Sem internet: renomear e tirar da lista precisam de conexão. Cadastrar novo funciona normalmente.";
+
   async function salvarEdicao(id: string) {
-    if (await chamar(`/api/diario-obra-svpm/cadastros/${id}`, "PATCH", { tipo, nome: edNome, funcao: edFuncao })) setEditandoId(null);
+    const r = await chamar(`/api/diario-obra-svpm/cadastros/${id}`, "PATCH", { tipo, nome: edNome, funcao: edFuncao });
+    if (r === "sem_rede") setErro(PRECISA_DE_REDE);
+    else if (r) setEditandoId(null);
   }
 
   async function remover(c: Cadastro) {
     if (!window.confirm(`Tirar "${c.nome}" da lista? Os relatórios já salvos continuam com esse nome.`)) return;
-    await chamar(`/api/diario-obra-svpm/cadastros/${c.id}`, "DELETE");
+    if ((await chamar(`/api/diario-obra-svpm/cadastros/${c.id}`, "DELETE")) === "sem_rede") setErro(PRECISA_DE_REDE);
   }
 
-  const campo = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
+  const campo = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-base outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 md:text-sm";
 
   // vai direto no <body>: dentro da pagina a janela ficava atras do menu lateral e do topo
   return createPortal(
@@ -218,7 +237,8 @@ export function JanelaCadastros({
                         <p className="truncate text-sm font-medium text-gray-800">{c.nome}</p>
                         {tipo === "PESSOA" && <p className="text-xs text-gray-500">{c.funcao || "Sem função padrão"}</p>}
                       </div>
-                      {podeEditar && (
+                      {c.id.startsWith(ID_LOCAL) && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Esperando envio</span>}
+                      {podeEditar && !c.id.startsWith(ID_LOCAL) && (
                         <>
                           <button
                             type="button"

@@ -32,6 +32,8 @@ export default function AssinaturaDesenhada({
     const c = canvasRef.current;
     if (!c) return;
     const escala = Math.min(2, window.devicePixelRatio || 1);
+    // o quadro nao pode influenciar a medida do espaco que ele vai ocupar
+    c.style.width = "0px";
     const largura = c.parentElement?.clientWidth || 500;
     c.width = Math.round(largura * escala);
     c.height = Math.round(ALTURA * escala);
@@ -46,7 +48,11 @@ export default function AssinaturaDesenhada({
     ctx.lineWidth = 2.4;
     if (valor) {
       const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, largura, ALTURA);
+      img.onload = () => {
+        // assinada no computador e aberta no celular (ou o contrario): cabe no quadro sem esticar
+        const k = Math.min(largura / img.width, ALTURA / img.height);
+        ctx.drawImage(img, (largura - img.width * k) / 2, (ALTURA - img.height * k) / 2, img.width * k, img.height * k);
+      };
       img.src = valor;
     }
     setTemTraco(!!valor);
