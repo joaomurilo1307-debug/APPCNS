@@ -29,6 +29,7 @@ import { enderecoDoResultadoOperacional, enderecoTemFiltros, filtrosAlterados, f
 import { indicesDoAnoAteOMes, linhaDoCcu } from "@/lib/rito/gaveta";
 import { agruparContratos } from "@/lib/rito/matriz";
 import { conservacaoDePessoal, quadroDePessoal } from "@/lib/rito/pessoal";
+import { partesDoAno } from "@/lib/rito/partes";
 import { ponteDoAno } from "@/lib/rito/ponte";
 import { contasDoEscopo, explicar, listaPorCentro, listaPorConta, mesAnteriorDe, periodoDoMes, porImpacto, type Explicacao, type Lista, type MetricaId } from "@/lib/rito/variacao";
 import Carteira from "./Carteira";
@@ -86,7 +87,7 @@ function Esqueleto() {
 }
 
 const ROTULO_PARTE: Record<string, string> = { ENGENHARIA: "ADM de Engenharia", AMBIENTAL: "ADM de Ambiental" };
-const METRICAS_DA_GAVETA: ReadonlyArray<MetricaId> = ["fat", "ro", "adm", "lucro", "custo", "margem", "pessoal", "impostos"];
+const METRICAS_DA_GAVETA: ReadonlyArray<MetricaId> = ["fat", "ro", "adm", "lucro", "custo", "margem", "pessoal", "impostos", "custos", "impostosTotal", "pessoalTotal"];
 const armazemDaAba = (): Storage | null => {
   try {
     return typeof window === "undefined" ? null : window.sessionStorage;
@@ -205,6 +206,9 @@ export default function RitoDeGestaoView() {
   const contratosDoEscopo = useMemo(() => linhas.filter((l) => l.tipo === "CONTRATO" && (area === "todas" || l.area === area)), [linhas, area]);
   const admDoEscopo = useMemo(() => (recorte ? null : linhas.filter((l) => l.tipo === "ADMINISTRATIVO")), [linhas, recorte]);
   const passosDaPonte = useMemo(() => ponteDoAno(contratosDoEscopo, admDoEscopo, idxAno, opcoes, impNosContratos), [contratosDoEscopo, admDoEscopo, idxAno, opcoes, impNosContratos]);
+  // Custos, impostos e pessoal mes a mes (contratos e nucleos ADM somados): a segunda fileira de cartoes e a conta que fecha. O ano anterior so' existe de 2027 em diante, como o resto
+  const partes = useMemo(() => partesDoAno(contratosDoEscopo, admDoEscopo, meses, ano, opcoes), [contratosDoEscopo, admDoEscopo, meses, ano, opcoes]);
+  const partesAnt = useMemo(() => (anoValido(ano - 1) ? partesDoAno(contratosDoEscopo, admDoEscopo, meses, ano - 1, opcoes) : null), [contratosDoEscopo, admDoEscopo, meses, ano, opcoes]);
   // Visao de uma area (sem cliente): do resultado dos contratos ao resultado da area, depois do ADM que atende so' ela (a mesma conta da linha "Resultado da area" do Resultado Operacional)
   const quadroArea = useMemo(() => (area !== "todas" && !cliente ? quadroDaArea(linhas, meses, ano, mesRef, opcoes, area, real) : null), [linhas, meses, ano, mesRef, opcoes, area, cliente, real]);
   // De onde vem o pessoal de cada centro (pessoas lancadas, timesheet e rateio ADM): os contratos da tela e os nucleos administrativos
@@ -459,10 +463,10 @@ export default function RitoDeGestaoView() {
       {financeira && !temAlgumDado && <Aviso tom="info">Ainda não há realizado em {ano}: os números entram assim que o Senior trouxer receita e custo do ano.</Aviso>}
       {aba === "geral" && temAlgumDado && (
         <>
-          {recorte && <Aviso tom="info">Nesta visão aparecem faturamento, resultado operacional e margem{quadroArea ? `; o resultado da área, depois do ADM que atende só a ${ROTULO_AREA_RITO[quadroArea.area]}, está logo abaixo dos cartões` : ""}. O custo ADM da estrutura e o lucro são da empresa: escolha Empresa (e todos os clientes) para vê-los.</Aviso>}
+          {recorte && <Aviso tom="info">Nesta visão aparecem faturamento, custos, impostos, pessoal, resultado operacional e margem dos contratos{quadroArea ? `; o resultado da área, depois do ADM que atende só a ${ROTULO_AREA_RITO[quadroArea.area]}, está logo abaixo dos cartões` : ""}. O custo ADM da estrutura e o lucro são da empresa: escolha Empresa (e todos os clientes) para vê-los.</Aviso>}
           <PainelGeral
             ano={ano} mesRef={mesRef} mesParcial={mesParcial} area={area} recorte={recorte} real={real} realAnt={realAnt}
-            passos={passosDaPonte} rotuloBase={rotuloBase} regime={regime}
+            passos={passosDaPonte} partes={partes} partesAnt={partesAnt} rotuloBase={rotuloBase} regime={regime}
             notaAdm={rateioLigado ? "Depois do rateio do pessoal ADM nos contratos: aqui fica o que sobrou nos núcleos." : undefined}
             quadroArea={quadroArea} enderecoRO={enderecoRO} rateioLigado={rateioLigado} onAbrir={abrirDetalhe}
             aposCartoes={leituras.length > 0 ? <LeituraExecutiva leituras={leituras} mesChave={mesChave} onAbrir={abrirDetalhe} onIrParaAba={(a) => mudarFiltro({ aba: a, det: null, detm: null })} onAbrirContrato={(c) => mudarUrl({ ccu: c, det: null, detm: null })} /> : undefined}

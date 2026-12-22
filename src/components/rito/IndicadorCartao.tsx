@@ -31,8 +31,14 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
-export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota, parcial = false, onAbrir }: {
+export default function IndicadorCartao({ titulo, legenda, cor, resumo, sentido, mes, mesRef, anteriorAno, margem, serie, nota, parcial = false, onAbrir, partes, className = "" }: {
   titulo: string;
+  /** Duas ou tres palavras ao lado do titulo que dizem do que o numero e' feito ("fornecedores e operação"). */
+  legenda?: string;
+  /** Do que o numero do mes e' feito, em linhas que SOMAM o valor do cartao (ao centavo): a tela mostra a conta feita, sem a pessoa abrir nada. */
+  partes?: ReadonlyArray<{ rotulo: string; valor: number }>;
+  /** Classes a mais no cartao (a largura na grade). */
+  className?: string;
   /** A cor do numero nos graficos (o pontinho ao lado do titulo liga o cartao a curva). */
   cor: string;
   resumo: ResumoDoNumero;
@@ -59,10 +65,10 @@ export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mes
   const anoAnterior = Number(mes.slice(0, 4)) - 1;
   const subirE = sentido === "maior" ? "bom" : "ruim";
   return (
-    <article className="flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-5 shadow-soft">
+    <article data-cartao={titulo} className={`flex min-w-0 flex-col rounded-2xl border border-gray-100 bg-white p-5 shadow-soft ${className}`}>
       <header className="flex items-center gap-2">
         <i aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: cor }} />
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">{titulo}</h3>
+        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-gray-500">{titulo}{legenda && <span className="ml-1.5 font-normal normal-case tracking-normal text-gray-400">· {legenda}</span>}</h3>
       </header>
       {onAbrir ? (
         <button type="button" onClick={onAbrir} aria-label={`${titulo}: ver de onde vem este número`} title="Ver de onde vem este número e o que mudou" className="group mt-3 block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40">
@@ -76,6 +82,11 @@ export default function IndicadorCartao({ titulo, cor, resumo, sentido, mes, mes
         {resumo.mesAnterior === null ? <Pilula v={null} subirE={subirE} rotulo={abrevAnterior ? `vs ${abrevAnterior}` : "vs mês anterior"} /> : <Pilula v={variacaoPct(resumo.mes, resumo.mesAnterior)} subirE={subirE} rotulo={`vs ${abrevAnterior ?? "mês anterior"}`} />}
         {anteriorAno !== null && <Pilula v={variacaoPct(resumo.mes, anteriorAno)} subirE={subirE} rotulo={`vs ${abrev}/${anoAnterior}`} />}
       </div>
+      {partes && partes.length > 0 && (
+        <dl data-partes={titulo} aria-label={`${titulo}: de que é feito em ${mesLongo(mes)}`} className="mt-3 space-y-1 rounded-xl bg-gray-50 px-3 py-2 text-[12.5px]">
+          {partes.map((p) => <Linha key={p.rotulo} rotulo={p.rotulo} valor={moeda(p.valor)} />)}
+        </dl>
+      )}
       <div className="mt-3">
         <Sparkline valores={serie} cor={cor} mesRef={mesRef} rotulo={`${titulo}: curva dos 12 meses de ${mes.slice(0, 4)}`} />
         <p className="mt-0.5 flex justify-between text-[11px] text-gray-400"><span>jan</span><span>dez</span></p>

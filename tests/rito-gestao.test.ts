@@ -18,6 +18,7 @@ import {
 import { indicesDoAnoAteOMes, linhaDoCcu } from "../src/lib/rito/gaveta";
 import { contaDeQuemPreocupa, contaDeQuemSustenta, lerOMes, type EntradaDaLeitura, type Leitura } from "../src/lib/rito/leitura";
 import { conservacaoDePessoal, quadroDePessoal } from "../src/lib/rito/pessoal";
+import { diferencaDaConta, partesDoAno } from "../src/lib/rito/partes";
 import { metricaDoPasso, ponteDoAno, type PassoDaPonte } from "../src/lib/rito/ponte";
 import {
   ID_CLT, ID_IMPOSTOS, ID_LANCADO, ID_PESSOAL, ID_PJ, ID_RATEIO, ID_RESIDUO, ID_TIMESHEET, ajustarCentavos, altasEQuedas, centrosDaConta, contasDoEscopo, detalheDaComposicao, explicar, listaDaNatureza, listaDeMargem, listaPorArea, listaPorCentro,
@@ -1719,4 +1720,241 @@ test("leitura: a conta de quem sustenta e de quem preocupa soma ao numero da fra
   assert.equal(contaDeQuemPreocupa(negativos(3), -60, "março")?.nota, null, "com tres negativos a frase cita todos");
   assert.equal(contaDeQuemPreocupa(negativos(4), -100, "março")?.nota, "A frase cita os três de menor resultado; a tabela lista os 4.");
   assert.deepEqual(contaDeQuemPreocupa(negativos(4), -100, "março")?.linhas.map((x) => x.id), ["4", "3", "2", "1"], "do pior para o menos pior");
+});
+
+// ------------------------------------------------------------------------------------------------ segunda fileira de cartoes: custos, impostos e pessoal
+// Os mesmos tres centros INVENTADOS de cima (911 e 912, contratos; 913, nucleo ADM). A conta que a diretoria faz com os cartoes tem que fechar ao centavo: faturamento - custos - impostos - pessoal = lucro,
+// e resultado operacional - custo ADM = lucro. O lucro e o resultado vem do realizado (`realizadoDoAno`), que e' outro caminho de calculo: a igualdade prova os dois.
+
+const OPCOES_DAS_PARTES: Opcoes[] = [LIQ, BRUTA, { liquida: true, comPessoal: false }, { liquida: false, comPessoal: false }];
+const partesD = (o: Opcoes = LIQ) => partesDoAno(D_CONTRATOS, D_ADMS, MESES, 2026, o);
+const tresMeses = (v: ReadonlyArray<number>): number[] => v.slice(0, 3);
+const naoNulo = <T>(v: T | null | undefined): T => {
+  assert.ok(v !== null && v !== undefined);
+  return v;
+};
+
+test("partes do ano: custos, impostos e pessoal, cada um nos contratos e no ADM, e o total da empresa; o pessoal abre em CLT e PJ", () => {
+  const p = partesD();
+  assert.deepEqual([p.ano, p.liquida], [2026, true]);
+  assert.deepEqual(tresMeses(p.receitaBruta), [1500, 1500, 1500]);
+  assert.deepEqual(tresMeses(p.retencoes), [100, 100, 100]);
+  assert.deepEqual(tresMeses(p.faturamento), [1400, 1400, 1400], "a receita liquida: 1.500 - 100");
+  assert.deepEqual([tresMeses(p.custos.contratos), tresMeses(p.custos.adm), tresMeses(p.custos.total)], [[315, 315, 315], [35, 35, 35], [350, 350, 350]], "custo sem o imposto e sem o pessoal: 240 + 75 nos contratos; no ADM 250 - 15 - 200");
+  const imp = naoNulo(p.impostos);
+  assert.deepEqual([tresMeses(imp.contratos), tresMeses(imp.adm), tresMeses(imp.total)], [[85, 85, 85], [15, 15, 15], [100, 100, 100]]);
+  const pes = naoNulo(p.pessoal);
+  assert.deepEqual([tresMeses(pes.contratos), tresMeses(pes.adm), tresMeses(pes.total)], [[640, 690, 740], [200, 200, 200], [840, 890, 940]]);
+  assert.deepEqual([tresMeses(naoNulo(pes.clt)), tresMeses(naoNulo(pes.pj))], [[670, 720, 770], [170, 170, 170]], "CLT + PJ = o pessoal da empresa: o timesheet e o rateio ADM so' mudam o custo de lugar");
+  // os meses do ano que a API nao tem ficam em zero
+  assert.ok(p.custos.total.slice(3).every((v) => v === 0) && pes.total.slice(3).every((v) => v === 0) && p.faturamento.slice(3).every((v) => v === 0));
+  assert.equal(p.custos.total.length, 12);
+  // o mesmo acumulado da ponte: o que a ponte mostra nos contratos e no ADM e' o que os cartoes somam
+  const ponte = ponteDoAno(D_CONTRATOS, D_ADMS, D_IDX, LIQ);
+  const acum = (v: ReadonlyArray<number>): number => somar(tresMeses(v));
+  assert.equal(acum(p.custos.contratos), passo(ponte, "custos").valor);
+  assert.equal(acum(imp.contratos), passo(ponte, "impostos").valor);
+  assert.equal(acum(imp.adm), naoNulo(passo(ponte, "adm").partes)[1].valor, "os impostos da empresa no ADM");
+  assert.equal(acum(pes.contratos), passo(ponte, "pessoal").valor);
+  assert.equal(somar([acum(p.custos.adm), acum(pes.adm)]), naoNulo(passo(ponte, "adm").partes)[0].valor, "custos e pessoal dos nucleos");
+  assert.deepEqual(naoNulo(passo(ponte, "pessoal").partes).map((x) => x.valor), [acum(naoNulo(pes.clt)) - 540, acum(naoNulo(pes.pj)) - 60], "CLT e PJ dos contratos = os da empresa menos os dos nucleos (540 e 60)");
+});
+
+test("a conta fecha ao centavo com o lucro, o resultado e o custo ADM do realizado, mes a mes e no acumulado, em todos os criterios", () => {
+  let conferidas = 0;
+  for (const o of OPCOES_DAS_PARTES) {
+    const p = partesD(o);
+    const r = realizadoDoAno(D_TODAS, MESES, 2026, o);
+    const onde = `${o.liquida ? "liquida" : "bruta"}${o.comPessoal ? "" : " sem pessoal"}`;
+    assert.equal(p.pessoal === null, !o.comPessoal, `${onde}: sem pessoal nao ha cartao de pessoal`);
+    for (let i = 0; i < 12; i++) {
+      const saidas = [p.custos.total[i], ...(p.impostos ? [p.impostos.total[i]] : []), ...(p.pessoal ? [p.pessoal.total[i]] : [])];
+      assert.equal(p.faturamento[i], r.empresa.faturamento[i], `${onde} / mes ${i + 1}: o faturamento e' o do cartao`);
+      assert.equal(diferencaDaConta(p.faturamento[i], saidas, r.empresa.lucro[i]), 0, `${onde} / mes ${i + 1}: faturamento - custos - impostos - pessoal = lucro`);
+      const dosContratos = [p.custos.contratos[i], ...(p.impostos ? [p.impostos.contratos[i]] : []), ...(p.pessoal ? [p.pessoal.contratos[i]] : [])];
+      assert.equal(diferencaDaConta(p.faturamento[i], dosContratos, r.empresa.resultado[i]), 0, `${onde} / mes ${i + 1}: faturamento - o que sai dos contratos = resultado operacional`);
+      const dosNucleos = [p.custos.adm[i], ...(p.impostos ? [p.impostos.adm[i]] : []), ...(p.pessoal ? [p.pessoal.adm[i]] : [])];
+      assert.equal(diferencaDaConta(r.empresa.custoAdm[i], dosNucleos, 0), 0, `${onde} / mes ${i + 1}: custos + impostos + pessoal dos nucleos = custo ADM`);
+      if (p.pessoal?.clt && p.pessoal.pj) assert.equal(diferencaDaConta(p.pessoal.total[i], [p.pessoal.clt[i], p.pessoal.pj[i]], 0), 0, `${onde} / mes ${i + 1}: CLT + PJ = pessoal`);
+      conferidas += 3;
+    }
+    // no acumulado ate cada mes (a soma dos meses, como o cartao e a conta que fecha mostram)
+    for (let ate = 0; ate < 3; ate++) {
+      const a = (v: ReadonlyArray<number>): number => resumirNumero(v, r.temDado, ate).acumulado;
+      const saidas = [a(p.custos.total), ...(p.impostos ? [a(p.impostos.total)] : []), ...(p.pessoal ? [a(p.pessoal.total)] : [])];
+      assert.equal(diferencaDaConta(a(p.faturamento), saidas, a(r.empresa.lucro)), 0, `${onde} / acumulado ate o mes ${ate + 1}`);
+      conferidas += 1;
+    }
+  }
+  assert.equal(conferidas, 4 * (12 * 3 + 3));
+});
+
+test("partes do ano: sem a linha de impostos eles ficam dentro dos custos; sem a abertura do PJ nao ha CLT e PJ; ADM com receita lancada continua fechando", () => {
+  const semImpostos = partesDoAno(D_CONTRATOS.map((l) => ({ ...l, impostos: undefined })), D_ADMS.map((l) => ({ ...l, impostos: undefined })), MESES, 2026, LIQ);
+  assert.equal(semImpostos.impostos, null, "sem a informacao o cartao de impostos nao existe");
+  assert.deepEqual(tresMeses(semImpostos.custos.total), [450, 450, 450], "os 100 de imposto voltam para dentro dos custos: 350 + 100");
+  const r = realizadoDoAno(D_TODAS, MESES, 2026, LIQ);
+  assert.equal(diferencaDaConta(semImpostos.faturamento[1], [semImpostos.custos.total[1], naoNulo(semImpostos.pessoal).total[1]], r.empresa.lucro[1]), 0);
+  const semAbertura = partesDoAno(D_CONTRATOS.map((l) => ({ ...l, pj: undefined })), D_ADMS.map((l) => ({ ...l, pj: undefined })), MESES, 2026, LIQ);
+  const pes = naoNulo(semAbertura.pessoal);
+  assert.deepEqual([pes.clt, pes.pj], [null, null], "a tela nao inventa a divisao");
+  assert.deepEqual(tresMeses(pes.total), [840, 890, 940], "o valor do pessoal nao muda por causa da abertura");
+  // um centro ADM com receita lancada (nao deveria): o custo ADM abate a receita e a conta continua fechando com o lucro
+  const admComReceita = { ...D_ADM, receita: [10, 10, 10] };
+  const p = partesDoAno(D_CONTRATOS, [admComReceita], MESES, 2026, LIQ);
+  const rr = realizadoDoAno([D_A, D_B, admComReceita], MESES, 2026, LIQ);
+  assert.deepEqual(tresMeses(p.custos.adm), [25, 25, 25], "250 de custo e pessoal - 10 de receita = 240; menos 15 de imposto e 200 de pessoal");
+  for (let i = 0; i < 3; i++) assert.equal(diferencaDaConta(p.faturamento[i], [p.custos.total[i], naoNulo(p.impostos).total[i], naoNulo(p.pessoal).total[i]], rr.empresa.lucro[i]), 0, `mes ${i + 1}`);
+  // sem os centros do ADM o escopo e' so' de contratos (area ou cliente): o ADM fica zerado e a conta fecha com o resultado operacional da area
+  const area = partesDoAno([D_A], null, MESES, 2026, LIQ);
+  assert.ok(area.custos.adm.every((v) => v === 0) && naoNulo(area.impostos).adm.every((v) => v === 0) && naoNulo(area.pessoal).adm.every((v) => v === 0));
+  const ra = realizadoDoAno([D_A], MESES, 2026, LIQ);
+  for (let i = 0; i < 3; i++) assert.equal(diferencaDaConta(area.faturamento[i], [area.custos.total[i], naoNulo(area.impostos).total[i], naoNulo(area.pessoal).total[i]], ra.areas.ENGENHARIA.resultado[i]), 0, `area / mes ${i + 1}`);
+  assert.deepEqual(tresMeses(naoNulo(area.pessoal).total), [400, 450, 500]);
+});
+
+test("partes do ano sem dado: sem centros, sem meses ou num ano que a API nao tem, tudo zero e nenhum numero invalido", () => {
+  const casos = [partesDoAno([], null, [], 2026, LIQ), partesDoAno([], [], MESES, 2026, LIQ), partesD(LIQ), partesDoAno(D_CONTRATOS, D_ADMS, MESES, 2027, LIQ), partesDoAno(D_CONTRATOS, D_ADMS, [], 2026, BRUTA)];
+  assert.equal(casos[0].impostos, null);
+  assert.equal(casos[0].pessoal, null, "sem nenhum centro com pessoal nao ha cartao");
+  casos.forEach((p, k) => {
+    const series = [p.receitaBruta, p.retencoes, p.faturamento, p.custos.contratos, p.custos.adm, p.custos.total, ...(p.impostos ? [p.impostos.total] : []), ...(p.pessoal ? [p.pessoal.total] : [])];
+    assert.ok(series.every((s) => s.length === 12 && s.every((v) => Number.isFinite(v))), `caso ${k}: 12 meses, todos numeros`);
+  });
+  for (const k of [0, 1, 3, 4]) assert.ok([casos[k].faturamento, casos[k].custos.total].every((s) => s.every((v) => v === 0)), `caso ${k}: zerado`);
+  assert.ok(naoNulo(casos[3].impostos).total.every((v) => v === 0), "2027: os centros tem a linha de impostos, mas nao ha mes");
+});
+
+test("a conta da diretoria em centavos inteiros: sem ruido de ponto flutuante, e um ou dois centavos de diferenca aparecem", () => {
+  assert.equal(diferencaDaConta(0.3, [0.1, 0.2], 0), 0, "0,1 + 0,2 nao e' 0,30000000000000004 aqui");
+  assert.equal(diferencaDaConta(100, [30.01, 20], 49.99), 0);
+  assert.equal(diferencaDaConta(100, [30, 20], 49.99), 1, "sobra um centavo");
+  assert.equal(diferencaDaConta(100, [30, 20], 50.02), -2, "faltam dois centavos");
+  assert.equal(diferencaDaConta(0, [], 0), 0);
+  assert.equal(diferencaDaConta(-50, [10], -60), 0, "resultado negativo");
+});
+
+// Custo por conta do Senior dos mesmos tres centros: o PIS fica fora (o centro tem a linha de impostos) e o que o Senior nao detalha entra em "Outros custos sem conta"
+const CUSTOS_D: ContratoCusto[] = [
+  custoDoCentro("911", [contaDoSenior("Aço estrutural", 9001, "G1", "Materiais", [180, 180, 180]), contaDoSenior("PIS", 165, "G9", "Impostos e taxas", [60, 60, 60]), contaDoSenior("Combustível", 9002, "G2", "Operação", [60, 60, 60], true)]),
+  custoDoCentro("912", [contaDoSenior("Hospedagem", 9003, "G2", "Operação", [75, 75, 75])]),
+  custoDoCentro("913", [contaDoSenior("Material de escritório", 9005, "G4", "Administrativo", [30, 30, 30])]),
+];
+const explicarD = (metrica: MetricaId, periodo: PeriodoDaVariacao, extra: Partial<EntradaDeExplicacao> = {}): Explicacao | null =>
+  explicar({ metrica, contratos: D_CONTRATOS, adm: D_ADMS, custos: CUSTOS_D, meses: MESES, tipo: "todos", opcoes: LIQ, periodo, ...extra });
+
+test("explicar os custos (empresa): sem impostos e sem pessoal, por centro, por tipo de custo e por conta, fechando com o cartao", () => {
+  const ex = explicarD("custos", P_ACUM);
+  assert.ok(ex);
+  assert.deepEqual([ex.atual, ex.sentido], [1050, "menor"]);
+  assert.deepEqual(ex.dimensoes.map((d) => [d.id, d.rotulo, d.fecha]), [["centro", "Por centro (contratos e núcleos ADM)", true], ["tipo", "Por tipo de custo", true], ["conta", "Por conta", true]]);
+  assert.deepEqual(dimensao(ex, "centro").lista.itens.map((i) => [i.id, i.atual]).sort(), [["911", 720], ["912", 225], ["913", 105]], "240, 75 e 35 por mes, sem o imposto");
+  const tipos: Record<string, number> = {};
+  for (const i of dimensao(ex, "tipo").lista.itens) tipos[i.rotulo] = i.atual;
+  assert.deepEqual(tipos, { Materiais: 540, "Operação": 405, Administrativo: 90, "Outros custos sem conta no Senior": 15 });
+  assert.ok(dimensao(ex, "conta").lista.itens.every((i) => i.id !== `cod:${165}` && !i.id.startsWith("pseudo:") || i.id === ID_RESIDUO), "nem o PIS, nem o imposto da empresa, nem o pessoal estao nas contas");
+  assert.ok(!dimensao(ex, "tipo").lista.itens.some((i) => i.id === `grupo:${ID_IMPOSTOS}` || i.id === `grupo:${ID_PESSOAL}`));
+  // fevereiro contra janeiro: tudo igual, e a variacao tambem fecha
+  const fev = explicarD("custos", P_FEV);
+  assert.ok(fev);
+  assert.deepEqual([fev.atual, fev.base, fev.delta], [350, 350, 0]);
+  assert.ok(fev.dimensoes.every((d) => d.fecha));
+  // area ou cliente: so' os contratos; sem centros nao ha o que abrir
+  const area = explicarD("custos", P_ACUM, { adm: null });
+  assert.ok(area);
+  assert.deepEqual([area.atual, dimensao(area, "centro").rotulo], [945, "Por contrato"]);
+  assert.equal(explicarD("custos", P_ACUM, { contratos: [], adm: null }), null);
+  // sem a linha de impostos os impostos ficam dentro dos custos e o numero e' o custo inteiro dos centros
+  const semLinha = explicarD("custos", P_ACUM, { contratos: D_CONTRATOS.map((l) => ({ ...l, impostos: undefined })), adm: D_ADMS.map((l) => ({ ...l, impostos: undefined })) });
+  assert.ok(semLinha);
+  assert.equal(semLinha.atual, 1350);
+  assert.ok(semLinha.dimensoes.every((d) => d.fecha), "e as listas continuam fechando");
+});
+
+test("explicar os impostos (empresa): os dos contratos mais os da empresa no ADM; o quadro mostra tambem os retidos e marca as duas linhas que somam o numero", () => {
+  const ex = explicarD("impostosTotal", P_ACUM);
+  assert.ok(ex && ex.quadro);
+  assert.deepEqual([ex.atual, ex.sentido], [300, "menor"]);
+  assert.deepEqual(ex.dimensoes.map((d) => [d.id, d.fecha]), [["centro", true]]);
+  assert.deepEqual(dimensao(ex, "centro").lista.itens.map((i) => [i.id, i.atual]).sort(), [["911", 180], ["912", 75], ["913", 45]]);
+  assert.deepEqual(ex.quadro.linhas.map((l) => [l.id, l.atual, l.esteNumero]), [["retidos", 300, false], ["contratos", 255, true], ["empresa", 45, true]]);
+  assert.deepEqual([ex.quadro.total.rotulo, ex.quadro.total.atual, ex.quadro.total.esteNumero], ["Total de impostos", 600, false]);
+  assert.equal(somaCentavos([255, 45]), Math.round(naoNulo(ex.atual) * 100), "as duas linhas marcadas somam o numero do cartao");
+  // o numero dos contratos (o passo da ponte) continua abrindo o que sempre abriu
+  const dosContratos = explicarD("impostos", P_ACUM);
+  assert.ok(dosContratos && dosContratos.quadro);
+  assert.deepEqual([dosContratos.atual, dosContratos.quadro.linhas.map((l) => l.esteNumero)], [255, [false, true, false]]);
+  // area ou cliente: so' os contratos
+  const area = explicarD("impostosTotal", P_ACUM, { adm: null });
+  assert.ok(area && area.quadro);
+  assert.deepEqual([area.atual, area.quadro.linhas.map((l) => l.id)], [255, ["retidos", "contratos"]]);
+  assert.equal(explicarD("impostosTotal", P_ACUM, { contratos: [ENG, AMB], adm: [ADM] }), null, "sem a linha de impostos nao ha o que explicar");
+  assert.equal(explicarD("impostosTotal", P_ACUM, { contratos: [], adm: null }), null);
+});
+
+test("explicar o pessoal (empresa): CLT e PJ juntos, nos contratos e nos nucleos; o total do quadro e' o numero do cartao", () => {
+  const ex = explicarD("pessoalTotal", P_ACUM);
+  assert.ok(ex && ex.quadro);
+  assert.deepEqual([ex.atual, ex.sentido], [2670, "menor"]);
+  assert.deepEqual(ex.dimensoes.map((d) => [d.id, d.rotulo, d.fecha]), [["vinculo", "CLT e PJ", true], ["centro", "Por centro (contratos e núcleos ADM)", true]]);
+  assert.deepEqual(dimensao(ex, "vinculo").lista.itens.map((i) => [i.id, i.atual]), [[ID_CLT, 2160], [ID_PJ, 510]]);
+  assert.deepEqual(dimensao(ex, "centro").lista.itens.map((i) => [i.id, i.atual]).sort(), [["911", 1350], ["912", 720], ["913", 600]]);
+  assert.deepEqual(ex.quadro.linhas.map((l) => [l.id, l.atual, l.esteNumero]), [["contratos", 2070, false], ["nucleos", 600, false]]);
+  assert.deepEqual([ex.quadro.total.rotulo, ex.quadro.total.atual, ex.quadro.total.esteNumero, ex.quadro.total.partes.map((x) => x.valor)], ["Pessoal da empresa", 2670, true, [2160, 510]]);
+  assert.equal(ex.quadro.total.atual, ex.atual, "o total do quadro e' o numero da gaveta");
+  // o pessoal dos contratos (o passo da ponte) continua sendo o numero dos contratos
+  assert.equal(explicarD("pessoal", P_ACUM)?.atual, 2070);
+  // fevereiro contra janeiro
+  const fev = explicarD("pessoalTotal", P_FEV);
+  assert.ok(fev);
+  assert.deepEqual([fev.atual, fev.base, fev.delta], [890, 840, 50]);
+  // area ou cliente: so' os contratos e sem quadro; sem pessoal, sem a abertura do PJ e sem centros
+  const area = explicarD("pessoalTotal", P_ACUM, { adm: null });
+  assert.ok(area);
+  assert.deepEqual([area.atual, area.quadro], [2070, null]);
+  assert.equal(explicarD("pessoalTotal", P_ACUM, { opcoes: { liquida: true, comPessoal: false } }), null);
+  assert.deepEqual(explicarD("pessoalTotal", P_ACUM, { contratos: D_CONTRATOS.map((l) => ({ ...l, pj: undefined })), adm: D_ADMS.map((l) => ({ ...l, pj: undefined })) })?.dimensoes.map((d) => d.id), ["centro"]);
+  assert.equal(explicarD("pessoalTotal", P_ACUM, { contratos: [], adm: null }), null);
+});
+
+test("detalhe do pessoal da empresa: o CLT e o PJ abrem em contratos e nucleos, e cada centro abre em CLT e PJ; cada lista fecha com a linha que abre", () => {
+  const det = (dimId: DimensaoDaExplicacao["id"], itemId: string, extra: Partial<Parameters<typeof detalheDaComposicao>[0]> = {}) =>
+    detalheDaComposicao({ metrica: "pessoalTotal", dimId, itemId, contratos: D_CONTRATOS, adm: D_ADMS, periodo: P_ACUM, opcoes: LIQ, ...extra });
+  const valores = (d: ReturnType<typeof det>) => (d ? [d.rotulo, d.itens.map((i) => [i.id, i.atual])] : null);
+  assert.deepEqual(valores(det("vinculo", ID_CLT)), ["Onde está", [[`${ID_CLT}|contratos`, 1620], [`${ID_CLT}|nucleos`, 540]]]);
+  assert.deepEqual(valores(det("vinculo", ID_PJ)), ["Onde está", [[`${ID_PJ}|contratos`, 450], [`${ID_PJ}|nucleos`, 60]]]);
+  assert.deepEqual(valores(det("centro", "913")), ["CLT e PJ", [["913|clt", 540], ["913|pj", 60]]]);
+  assert.deepEqual(valores(det("centro", "911")), ["CLT e PJ", [["911|clt", 1100], ["911|pj", 250]]]);
+  assert.equal(det("centro", "999"), null);
+  assert.equal(det("vinculo", "pessoal:nao-existe"), null);
+  assert.equal(det("centro", "913", { adm: null }), null, "numa area o nucleo ADM nao esta no escopo");
+  assert.deepEqual(valores(det("vinculo", ID_CLT, { adm: null })), ["Onde está", [[`${ID_CLT}|contratos`, 1620]]], "sem ADM so' ha os contratos");
+  for (const clt of [det("vinculo", ID_CLT), det("vinculo", ID_PJ)]) assert.ok(clt && clt.itens.length === 2);
+  assert.equal(somaCentavos(naoNulo(det("vinculo", ID_CLT)).itens.map((i) => i.atual)), 216000, "contratos + nucleos = o CLT da empresa");
+});
+
+test("o numero do cartao e o da gaveta sao o mesmo: custos, impostos e pessoal em todos os periodos e criterios, e toda abertura fecha", () => {
+  const periodos: PeriodoDaVariacao[] = [P_FEV, P_MAR, P_ACUM, umPeriodo(periodoDoMes(MESES, "2026-03", "media", ""))];
+  let conferidas = 0;
+  for (const periodo of periodos) for (const o of OPCOES_DAS_PARTES) for (const tipo of ["todos", "proprio", "reembolsavel"] as const) for (const custos of [CUSTOS_D, []]) {
+    const p = partesD(o);
+    const doPeriodo = (v: ReadonlyArray<number>): number => somaCentavos(periodo.atual.map((i) => v[i] ?? 0)) / 100;
+    const onde = `${periodo.comparador} / ${o.liquida ? "liquida" : "bruta"}${o.comPessoal ? "" : " sem pessoal"} / ${tipo} / ${custos.length ? "com contas" : "sem contas"}`;
+    const casos: [MetricaId, number | null][] = [["custos", doPeriodo(p.custos.total)], ["impostosTotal", p.impostos ? doPeriodo(p.impostos.total) : null], ["pessoalTotal", p.pessoal ? doPeriodo(p.pessoal.total) : null]];
+    for (const [metrica, esperado] of casos) {
+      const ex = explicar({ metrica, contratos: D_CONTRATOS, adm: D_ADMS, custos, meses: MESES, tipo, opcoes: o, periodo });
+      if (esperado === null) { assert.equal(ex, null, `${onde} / ${metrica}: sem o que explicar`); continue; }
+      assert.ok(ex, `${onde} / ${metrica} existe`);
+      assert.equal(ex.atual, esperado, `${onde} / ${metrica}: o numero da gaveta e' o do cartao`);
+      for (const d of ex.dimensoes) { assert.ok(d.fecha, `${onde} / ${metrica} / ${d.id}: a soma da abertura e' o numero`); conferidas++; }
+      if (ex.quadro) {
+        assert.equal(somaCentavos(ex.quadro.linhas.map((l) => l.atual)), Math.round(ex.quadro.total.atual * 100), `${onde} / ${metrica}: as linhas do quadro somam o total`);
+        const marcadas = ex.quadro.linhas.filter((l) => l.esteNumero).map((l) => l.atual);
+        if (metrica === "impostosTotal") assert.equal(somaCentavos(marcadas), Math.round(ex.atual * 100), `${onde}: as linhas marcadas somam o numero do cartao`);
+        else assert.equal(ex.quadro.total.atual, ex.atual, `${onde}: o total do quadro e' o numero do cartao`);
+        conferidas++;
+      }
+    }
+  }
+  assert.ok(conferidas > 0);
 });

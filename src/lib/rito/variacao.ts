@@ -16,11 +16,15 @@ const partesDa = (l: LinhaDoResultado): string[] => (l.codccu === CENTROS_JUNTOS
 export type Comparador = "anterior" | "media";
 /**
  * Os numeros que a diretoria acompanha: faturamento, resultado operacional, custo ADM, lucro, margem e o custo total (contratos e ADM), mais o pessoal e os impostos dos contratos
- * (os passos da ponte "da receita ao lucro": cada um abre a composicao dele).
+ * (os passos da ponte "da receita ao lucro": cada um abre a composicao dele). Os tres do fim sao os cartoes "Custos", "Impostos" e "Custo de pessoal" da empresa inteira (contratos e
+ * nucleos ADM somados): cada um abre a composicao do MESMO numero do cartao.
  */
-export type MetricaId = "fat" | "ro" | "adm" | "lucro" | "custo" | "margem" | "pessoal" | "impostos";
-/** O que se mede em cada centro: o custo (custos + impostos + pessoal), o faturamento, o resultado, o custo depois da receita lancada no centro (o do ADM), so' o pessoal ou so' os impostos. */
-export type Medida = "custo" | "faturamento" | "resultado" | "custoLiquido" | "pessoal" | "impostos";
+export type MetricaId = "fat" | "ro" | "adm" | "lucro" | "custo" | "margem" | "pessoal" | "impostos" | "custos" | "impostosTotal" | "pessoalTotal";
+/**
+ * O que se mede em cada centro: o custo (custos + impostos + pessoal), o faturamento, o resultado, o custo depois da receita lancada no centro (o do ADM), so' o pessoal, so' os impostos
+ * ou so' os custos de fornecedores e da operacao (sem impostos e sem pessoal).
+ */
+export type Medida = "custo" | "faturamento" | "resultado" | "custoLiquido" | "pessoal" | "impostos" | "custosOperacao";
 
 export const ID_IMPOSTOS = "pseudo:impostos";
 export const ID_PESSOAL = "pseudo:pessoal";
@@ -153,6 +157,7 @@ function valorDaMedida(l: LinhaDoResultado, i: number, o: Opcoes, medida: Medida
   if (medida === "custoLiquido") return -m.resultado;
   if (medida === "pessoal") return m.pessoal;
   if (medida === "impostos") return l.impostos?.[i] ?? 0;
+  if (medida === "custosOperacao") return m.custo - (l.impostos?.[i] ?? 0);
   return m.custo + m.pessoal;
 }
 
@@ -450,6 +455,28 @@ export function detalheDaComposicao(e: EntradaDeDetalhe): DetalheDoItem | null {
     }
     return null;
   }
+  if (metrica === "pessoalTotal") {
+    // o pessoal da empresa (contratos e nucleos ADM): o CLT e o PJ abrem em "onde esta" (nos contratos e nos nucleos); cada centro abre em CLT e PJ
+    const centros = [...contratos, ...(adm ?? [])];
+    if (dimId === "vinculo" && (itemId === ID_CLT || itemId === ID_PJ)) {
+      const k = itemId === ID_CLT ? "clt" : "pj";
+      const partes = [{ id: `${itemId}|contratos`, rotulo: "Nos contratos", sub: "inclui o timesheet e o rateio ADM que chegaram aos contratos", codccu: null, ...somaDoPessoal(contratos, per, o, (p) => p[k]) }];
+      if (adm && adm.length > 0) partes.push({ id: `${itemId}|nucleos`, rotulo: "Nos núcleos ADM", sub: "o que sobrou nos núcleos administrativos depois do rateio", codccu: null, ...somaDoPessoal(adm, per, o, (p) => p[k]) });
+      return { rotulo: "Onde está", itens: fecharLista(partes, true).itens };
+    }
+    if (dimId === "centro" && temAberturaDePj(centros)) {
+      const l = centros.find((x) => x.codccu === itemId);
+      if (!l) return null;
+      return {
+        rotulo: "CLT e PJ",
+        itens: fecharLista([
+          { id: `${itemId}|clt`, rotulo: "CLT", sub: null, codccu: null, ...valorNoPeriodo(per, (i) => pessoalAberto(l, i, o).clt) },
+          { id: `${itemId}|pj`, rotulo: "PJ", sub: null, codccu: null, ...valorNoPeriodo(per, (i) => pessoalAberto(l, i, o).pj) },
+        ]).itens,
+      };
+    }
+    return null;
+  }
   if (dimId === "natureza") {
     const negativo = (v: { atual: number; base: number | null }) => ({ atual: -v.atual, base: v.base === null ? null : -v.base });
     if (itemId === "natureza:pessoal" && o.comPessoal && temAberturaDePj(contratos)) {
@@ -493,7 +520,7 @@ export type QuadroDaExplicacao = {
 type LinhaBruta = { id: string; rotulo: string; sub: string | null; atual: number; base: number | null; esteNumero?: boolean; partes?: { rotulo: string; valor: number }[] };
 
 /** As linhas arredondadas de modo que a soma delas seja o total mostrado (ao centavo). */
-function montarQuadro(titulo: string, brutas: ReadonlyArray<LinhaBruta>, rotuloDoTotal: string, subDoTotal: string | null, partesDoTotal: { rotulo: string; valor: number }[], receitaBruta: number | null, nota: string | null): QuadroDaExplicacao {
+function montarQuadro(titulo: string, brutas: ReadonlyArray<LinhaBruta>, rotuloDoTotal: string, subDoTotal: string | null, partesDoTotal: { rotulo: string; valor: number }[], receitaBruta: number | null, nota: string | null, totalEsteNumero = false): QuadroDaExplicacao {
   const temBase = brutas.every((b) => b.base !== null);
   const a = ajustarCentavos(brutas.map((b) => b.atual));
   const b = temBase ? ajustarCentavos(brutas.map((x) => x.base ?? 0)) : null;
@@ -503,11 +530,11 @@ function montarQuadro(titulo: string, brutas: ReadonlyArray<LinhaBruta>, rotuloD
     return { id: x.id, rotulo: x.rotulo, sub: x.sub, atual, base: b ? dividir100(b.centavos[i]) : null, esteNumero: !!x.esteNumero, pct: pct(atual), partes: x.partes ?? [] };
   });
   const atual = dividir100(a.total);
-  return { titulo, linhas, total: { id: "total", rotulo: rotuloDoTotal, sub: subDoTotal, atual, base: b ? dividir100(b.total) : null, esteNumero: false, pct: pct(atual), partes: partesDoTotal }, baseDoPct: receitaBruta, nota };
+  return { titulo, linhas, total: { id: "total", rotulo: rotuloDoTotal, sub: subDoTotal, atual, base: b ? dividir100(b.total) : null, esteNumero: totalEsteNumero, pct: pct(atual), partes: partesDoTotal }, baseDoPct: receitaBruta, nota };
 }
 
 /** Onde esta o pessoal da empresa: nos contratos (o numero da gaveta) e nos nucleos ADM (o que sobrou depois do rateio); so' na visao da empresa, que tem o ADM. */
-function quadroDoPessoal(contratos: ReadonlyArray<LinhaDoResultado>, adm: ReadonlyArray<LinhaDoResultado> | null, per: PeriodoDaVariacao, o: Opcoes): QuadroDaExplicacao | null {
+function quadroDoPessoal(contratos: ReadonlyArray<LinhaDoResultado>, adm: ReadonlyArray<LinhaDoResultado> | null, per: PeriodoDaVariacao, o: Opcoes, totalDaEmpresa = false): QuadroDaExplicacao | null {
   if (!adm || adm.length === 0 || !o.comPessoal) return null;
   const aberto = temAberturaDePj(contratos) || temAberturaDePj(adm);
   const nosContratos = somaDoPessoal(contratos, per, o, (p) => p.total);
@@ -519,16 +546,17 @@ function quadroDoPessoal(contratos: ReadonlyArray<LinhaDoResultado>, adm: Readon
   return montarQuadro(
     "Onde está o custo de pessoal da empresa",
     [
-      { id: "contratos", rotulo: "Nos contratos", sub: "inclui o timesheet e o rateio ADM que chegaram aos contratos", atual: nosContratos.atual, base: nosContratos.base, esteNumero: true, partes: partes(contratos) },
+      { id: "contratos", rotulo: "Nos contratos", sub: "inclui o timesheet e o rateio ADM que chegaram aos contratos", atual: nosContratos.atual, base: nosContratos.base, esteNumero: !totalDaEmpresa, partes: partes(contratos) },
       { id: "nucleos", rotulo: "Nos núcleos ADM", sub: "o que sobrou nos núcleos administrativos depois do rateio", atual: nosNucleos.atual, base: nosNucleos.base, partes: partes(adm) },
     ],
     "Pessoal da empresa", "CLT e PJ juntos", partes(todos), receita,
     Math.abs(rateio) >= 0.005 ? "O rateio ADM só muda o custo de lugar: o que sai dos núcleos entra nos contratos, e o total da empresa não muda." : null,
+    totalDaEmpresa,
   );
 }
 
 /** Onde estao os impostos: os retidos pelo cliente nas notas, os dos contratos (o numero da gaveta) e os da empresa no ADM; o total e a parte de cada um na receita bruta. */
-function quadroDeImpostos(e: EntradaDeExplicacao, per: PeriodoDaVariacao): QuadroDaExplicacao {
+function quadroDeImpostos(e: EntradaDeExplicacao, per: PeriodoDaVariacao, somaDaEmpresa = false): QuadroDaExplicacao {
   const { contratos, adm, opcoes: o } = e;
   const nos = e.impostosNosContratos !== false;
   const receita = valorNoPeriodo(per, (i) => contratos.reduce((s, l) => s + mesDoCentro(l, i, o).receita, 0));
@@ -539,7 +567,8 @@ function quadroDeImpostos(e: EntradaDeExplicacao, per: PeriodoDaVariacao): Quadr
     { id: "retidos", rotulo: "Retidos pelo cliente nas notas", sub: o.liquida ? "já descontados da receita líquida" : "a receita está em bruta: estes impostos não entram no resultado", atual: retidos.atual, base: retidos.base },
     { id: "contratos", rotulo: "Impostos dos contratos", sub: nos ? "PIS e COFINS da empresa, divididos entre os contratos pela receita bruta de cada mês" : "o que o Senior lançou nos próprios contratos", atual: dosContratos.atual, base: dosContratos.base, esteNumero: true },
   ];
-  if (daEmpresa) brutas.push({ id: "empresa", rotulo: "Impostos da empresa no ADM", sub: nos ? "IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios (ADM Financeiro)" : "PIS, COFINS e os demais impostos, onde o Senior os lançou nos núcleos ADM", atual: daEmpresa.atual, base: daEmpresa.base });
+  // no cartao "Impostos" (a soma da empresa) o numero e' o dos contratos mais o da empresa no ADM: as duas linhas levam a marca
+  if (daEmpresa) brutas.push({ id: "empresa", rotulo: "Impostos da empresa no ADM", sub: nos ? "IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios (ADM Financeiro)" : "PIS, COFINS e os demais impostos, onde o Senior os lançou nos núcleos ADM", atual: daEmpresa.atual, base: daEmpresa.base, esteNumero: somaDaEmpresa });
   return montarQuadro(
     "Onde estão os impostos",
     brutas,
@@ -651,6 +680,28 @@ export function explicar(e: EntradaDeExplicacao): Explicacao | null {
     if (contratos.length === 0 || !contratos.some((l) => !!l.impostos)) return null;
     const x = montar("menor", [dim("contrato", "Por contrato", "menor", listaPorCentro(contratos, per, o, "impostos"))]);
     return x ? { ...x, quadro: quadroDeImpostos(e, per) } : null;
+  }
+  // Os tres cartoes da segunda fileira (a empresa inteira: contratos e nucleos ADM somados; numa area ou cliente, so' os contratos). Cada lista fecha com o numero do cartao, ao centavo.
+  if (metrica === "custos") {
+    // custos de fornecedores e da operacao: sem os impostos e sem o pessoal, que tem cartao proprio (as contas de imposto e de pessoal saem da lista por conta e por tipo)
+    if (todos.length === 0) return null;
+    const contas = contasDe(todos).filter((c) => c.grupoCodigo !== ID_IMPOSTOS && c.grupoCodigo !== ID_PESSOAL);
+    return montar("menor", [dim("centro", adm && contratos.length > 0 ? "Por centro (contratos e núcleos ADM)" : adm ? "Por núcleo" : "Por contrato", "menor", listaPorCentro(todos, per, o, "custosOperacao")), dim("tipo", "Por tipo de custo", "menor", listaPorTipo(contas)), dim("conta", "Por conta", "menor", listaPorConta(contas))]);
+  }
+  if (metrica === "impostosTotal") {
+    // os impostos dos contratos (PIS e COFINS divididos) mais os da empresa no ADM; o quadro mostra tambem os retidos pelo cliente, que ja saem da receita liquida
+    if (todos.length === 0 || !todos.some((l) => !!l.impostos)) return null;
+    const x = montar("menor", [dim("centro", adm && contratos.length > 0 ? "Por centro (contratos e núcleos ADM)" : adm ? "Por núcleo" : "Por contrato", "menor", listaPorCentro(todos, per, o, "impostos"))]);
+    return x ? { ...x, quadro: quadroDeImpostos(e, per, true) } : null;
+  }
+  if (metrica === "pessoalTotal") {
+    // CLT e PJ juntos, nos contratos e nos nucleos: o timesheet e o rateio ADM so' mudam o custo de lugar, entao o total da empresa e' o mesmo com eles ligados ou desligados
+    if (!o.comPessoal || todos.length === 0 || !todos.some((l) => !!l.pessoal)) return null;
+    const dims: DimensaoDaExplicacao[] = [];
+    if (temAberturaDePj(todos)) dims.push(dim("vinculo", "CLT e PJ", "menor", listaPorVinculo(todos, per, o)));
+    dims.push(dim("centro", adm && contratos.length > 0 ? "Por centro (contratos e núcleos ADM)" : adm ? "Por núcleo" : "Por contrato", "menor", listaPorCentro(todos, per, o, "pessoal")));
+    const x = montar("menor", dims);
+    return x ? { ...x, quadro: quadroDoPessoal(contratos, adm, per, o, true) } : null;
   }
   // margem: o numero e' uma razao, entao a decomposicao e' por contrato (em pontos percentuais) e nao ha lista em reais; abaixo dela, de que e' feito o resultado (a conta da margem)
   if (contratos.length === 0) return null;

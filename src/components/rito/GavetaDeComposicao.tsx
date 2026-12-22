@@ -8,12 +8,13 @@ import type { ContratoCusto, TipoCusto } from "@/lib/custos/agregacao";
 import { mesLongo, moeda, percentual } from "@/lib/custos/formato";
 import type { LinhaDoResultado, Opcoes } from "@/lib/resultado/calculo";
 import { textoDoPeriodo } from "@/lib/rito/calculos";
-import { altasEQuedas, centrosDaConta, contasDoEscopo, detalheDaComposicao, explicar, listaPorConta, periodoAcumulado, periodoDoMes, porImpacto, porValor, type Comparador, type ItemDeVariacao, type MetricaId } from "@/lib/rito/variacao";
+import { ID_IMPOSTOS, ID_PESSOAL, altasEQuedas, centrosDaConta, contasDoEscopo, detalheDaComposicao, explicar, listaPorConta, periodoAcumulado, periodoDoMes, porImpacto, porValor, type Comparador, type ItemDeVariacao, type MetricaId } from "@/lib/rito/variacao";
 import { Aviso, Segmentado, abrevDoMes } from "./ui";
 import { LinhaDeVariacao, PilulaDeVariacao, corDoDelta, deltaTexto, rotuloDaBase, setaDoDelta } from "./variacoes-ui";
 
 export const TITULO_DA_METRICA: Record<MetricaId, string> = {
   fat: "Faturamento", ro: "Resultado operacional", adm: "Custo ADM", lucro: "Lucro", custo: "Custo total", margem: "Margem operacional", pessoal: "Custo de pessoal dos contratos", impostos: "Impostos dos contratos",
+  custos: "Custos de fornecedores e da operação", impostosTotal: "Impostos (contratos e empresa)", pessoalTotal: "Custo de pessoal",
 };
 const COMO: Record<MetricaId, string> = {
   fat: "Receita dos contratos no mês (líquida das retenções ou bruta, conforme o filtro), a mesma da tela Receita e Medição.",
@@ -24,12 +25,17 @@ const COMO: Record<MetricaId, string> = {
   margem: "Resultado operacional dividido pelo faturamento. A variação é repartida entre os contratos: cada um empurra a margem pelo quanto o resultado dele ficou acima ou abaixo do que a margem da comparação daria sobre o faturamento dele, dividido pelo faturamento do período.",
   pessoal: "Folha CLT (com encargos, provisões e pró-labore) e PJ da sede lançados pelo DP, nos contratos. Inclui o timesheet, que leva o custo de cada pessoa para os contratos em que as horas foram aprovadas, e o rateio ADM, que divide o custo dos núcleos administrativos entre os contratos. CLT e PJ somam o pessoal, ao centavo.",
   impostos: "PIS e COFINS que a empresa paga (contas 165 e 168 do Senior), divididos entre os contratos pela receita bruta de cada mês: quem fatura mais leva mais. Os demais impostos da empresa (IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios) ficam no ADM Financeiro e entram no Custo ADM. As retenções das notas já saem da receita e não contam duas vezes.",
+  custos: "Custo realizado no Senior, pago a fornecedores e à operação, nos contratos e nos núcleos administrativos, sem os impostos e sem o pessoal (que têm cartão próprio). Segue o critério escolhido: data de pagamento ou competência.",
+  impostosTotal: "Tudo o que a empresa paga de imposto por conta própria: o PIS e a COFINS (contas 165 e 168 do Senior), divididos entre os contratos pela receita bruta de cada mês, mais IRPJ, CSLL, IPTU, ITR, parcelamentos, taxas e IR dos sócios, que ficam no ADM Financeiro. As retenções das notas já saem da receita e não contam duas vezes.",
+  pessoalTotal: "Folha CLT (com encargos, provisões e pró-labore) e PJ da sede lançados pelo DP, nos contratos e nos núcleos administrativos. O timesheet e o rateio ADM só mudam o custo de lugar: somando todos os centros dão zero, então o total da empresa não muda. CLT e PJ somam o pessoal, ao centavo.",
 };
 const COMO_IMPOSTOS_LANCADOS = "Cada imposto está onde o Senior o lançou, sem dividir entre os contratos: aqui ficam os lançados nos próprios contratos e, no Custo ADM, os lançados nos núcleos administrativos. As retenções das notas já saem da receita e não contam duas vezes.";
+const COMO_IMPOSTOS_TOTAL_LANCADOS = "Cada imposto está onde o Senior o lançou, sem dividir entre os contratos: o total soma os lançados nos próprios contratos e nos núcleos administrativos. As retenções das notas já saem da receita e não contam duas vezes.";
 /** Com os impostos "onde foram lancados" o PIS e a COFINS nao sao divididos: os textos que falam deles mudam. */
 const comoSeCalcula = (m: MetricaId, nosContratos: boolean): string => {
   if (nosContratos) return COMO[m];
   if (m === "impostos") return COMO_IMPOSTOS_LANCADOS;
+  if (m === "impostosTotal") return COMO_IMPOSTOS_TOTAL_LANCADOS;
   if (m === "ro") return "Faturamento menos os custos, os impostos lançados nos próprios contratos e o pessoal dos contratos, antes do custo ADM.";
   if (m === "adm") return "Custos, pessoal e impostos lançados nos centros administrativos, incluindo o PIS e a COFINS, que aqui não são divididos entre os contratos. Com o rateio ADM ligado, o pessoal dos núcleos ADM vai para os contratos e aqui fica o que sobrou nos núcleos.";
   return COMO[m];
@@ -115,8 +121,10 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
   const { impostosNosContratos } = p;
   const expl = useMemo(() => (per ? explicar({ metrica, contratos, adm, custos, meses, tipo, opcoes, periodo: per, impostosNosContratos }) : null), [per, metrica, contratos, adm, custos, meses, tipo, opcoes, impostosNosContratos]);
   const contas = useMemo(() => {
-    if (!per || (metrica !== "adm" && metrica !== "custo")) return [];
-    return contasDoEscopo(metrica === "adm" ? adm ?? [] : [...contratos, ...(adm ?? [])], custos, meses, tipo, opcoes, per);
+    if (!per || (metrica !== "adm" && metrica !== "custo" && metrica !== "custos")) return [];
+    const todas = contasDoEscopo(metrica === "adm" ? adm ?? [] : [...contratos, ...(adm ?? [])], custos, meses, tipo, opcoes, per);
+    // "Custos" nao tem os impostos nem o pessoal: eles tem cartao proprio e as linhas deles ficam fora das listas por tipo e por conta
+    return metrica === "custos" ? todas.filter((c) => c.grupoCodigo !== ID_IMPOSTOS && c.grupoCodigo !== ID_PESSOAL) : todas;
   }, [per, metrica, contratos, adm, custos, meses, tipo, opcoes]);
 
   const dim = expl?.dimensoes.find((d) => d.id === dimId) ?? expl?.dimensoes[0] ?? null;
@@ -296,7 +304,7 @@ export default function GavetaDeComposicao(p: PropsDaGavetaDeComposicao) {
                   </ul>
                   <div className="flex items-start justify-between gap-3 border-t border-gray-200 pt-3" data-item="total">
                     <div className="min-w-0">
-                      <p className="text-[13.5px] font-semibold text-gray-900">{expl.quadro.total.rotulo}</p>
+                      <p className="text-[13.5px] font-semibold text-gray-900">{expl.quadro.total.rotulo}{expl.quadro.total.esteNumero && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand-dark">este número</span>}</p>
                       {expl.quadro.total.sub && <p className="text-[12px] text-gray-500">{expl.quadro.total.sub}</p>}
                       {expl.quadro.total.partes.length > 0 && <p className="text-[12px] tabular-nums text-gray-500">{expl.quadro.total.partes.map((x) => `${x.rotulo} ${moeda(x.valor)}`).join(" · ")}</p>}
                     </div>
