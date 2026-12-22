@@ -9,6 +9,7 @@ Acompanhamento das propostas comerciais e da lista de documentos externos dos co
 - **Propostas**: lista com filtros; abrir uma proposta mostra o acompanhamento mes a mes e o historico de alteracoes; criar e corrigir (nao ha exclusao).
 - **Contratos**: um contrato e' a *identificacao* do documento; esta vigente se algum documento dele ainda esta dentro da vigencia. A situacao (vigente, vence em ate 30 dias, finalizado) e' calculada **na hora**, nunca gravada.
 - **Importar planilhas** (so' ADMIN): carga inicial das duas planilhas.
+- **Rito de Gestao** (so' leitura): o bloco "Faturamento por ano de origem do contrato", na aba Comercial do Rito, le a lista de contratos (identificacao, contrato inicial e aditivos, emissao e vigencia) para dar o ano de assinatura e o prazo de cada contrato. Nada e' gravado aqui; ver `docs/rito-de-gestao.md`.
 
 ## Carga inicial
 1. Escolher o arquivo e **Conferir** (nao grava): mostra linhas lidas, avisos e, por ano e status, quantidade e valor (para bater com a planilha).
