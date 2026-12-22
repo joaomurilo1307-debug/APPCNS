@@ -7,7 +7,7 @@ import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { chaveTexto, compararItens, type Contexto } from "@/lib/carteira/regras";
 import { HORIZONTES, ROTULO_TIPO, TIPOS, type Horizonte, type TipoItem } from "@/lib/carteira/tipos";
 import type { Ambiente } from "./ambiente";
-import { AreaSolta, CartaoArrastavel, useSensoresDeArrastar, useTravaDeClique } from "./dnd";
+import { ACESSIBILIDADE_ARRASTAR, AreaSolta, CartaoArrastavel, useSensoresDeArrastar, useTravaDeClique } from "./dnd";
 import { botao, COR_HORIZONTE, entrada, Vazio } from "./ui";
 
 type Faixa = Horizonte | "SEM";
@@ -212,9 +212,9 @@ export default function Piramide({ amb }: { amb: Ambiente }) {
         <span className="ml-auto hidden text-[12px] text-gray-500 md:inline">{editar ? "Arraste o cartão para outra faixa para mudar o horizonte." : "Somente consulta."}</span>
       </div>
 
-      <DndContext sensors={sensores} onDragEnd={aoSoltar}>
+      <DndContext sensors={sensores} onDragEnd={aoSoltar} accessibility={ACESSIBILIDADE_ARRASTAR}>
         <div className="grid gap-5 xl:grid-cols-[340px_1fr]">
-          <aside className="space-y-3">
+          <aside className="space-y-3 xl:sticky xl:top-4 xl:self-start">
             <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-soft">
               <PiramideSvg n={contagem} />
               <ul className="mt-3 space-y-1.5 text-[12.5px] text-gray-700">
@@ -227,6 +227,21 @@ export default function Piramide({ amb }: { amb: Ambiente }) {
                     <span className="ml-auto text-gray-500">{COR_HORIZONTE[h].legenda}</span>
                   </li>
                 ))}
+              </ul>
+              <ul className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-gray-100 pt-3 text-[12px] text-gray-600" aria-label="Cor da borda do cartão">
+                <li className="text-gray-500">Borda do cartão:</li>
+                <li className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-1 rounded-full bg-rose-500" aria-hidden="true" />
+                  Alta
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-1 rounded-full bg-amber-400" aria-hidden="true" />
+                  Média
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <span className="h-3.5 w-1 rounded-full bg-gray-300" aria-hidden="true" />
+                  Baixa
+                </li>
               </ul>
             </div>
           </aside>

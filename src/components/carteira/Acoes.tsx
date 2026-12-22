@@ -136,7 +136,7 @@ function Linha({ c, amb }: { c: Contexto; amb: Ambiente }) {
         </button>
       </td>
       <td className={`sticky left-[52px] z-[1] border-r border-gray-100 px-2 py-2 ${fundo}`}>
-        <TextoEditavel valor={item.nome} rotulo={`Nome do item ${item.numero}`} desabilitado={ro} obrigatorio aoSalvar={(v) => void (v ? amb.salvar(item.id, { nome: v }) : undefined)} className="font-medium" />
+        <TextoEditavel valor={item.nome} rotulo={`Nome do item ${item.numero}`} desabilitado={ro} obrigatorio multilinha semQuebra estilo="celula" linhas={2} aoSalvar={(v) => void (v ? amb.salvar(item.id, { nome: v }) : undefined)} className="font-medium" />
         <div className="mt-0.5 flex flex-wrap items-center gap-1 px-1">
           <Estados c={c} />
         </div>
@@ -187,7 +187,7 @@ function CartaoLinha({ c, amb }: { c: Contexto; amb: Ambiente }) {
           #{item.numero}
         </button>
         <div className="min-w-0 flex-1">
-          <TextoEditavel valor={item.nome} rotulo={`Nome do item ${item.numero}`} desabilitado={ro} obrigatorio estilo="campo" aoSalvar={(v) => void (v ? amb.salvar(item.id, { nome: v }) : undefined)} className="font-medium" />
+          <TextoEditavel valor={item.nome} rotulo={`Nome do item ${item.numero}`} desabilitado={ro} obrigatorio multilinha semQuebra estilo="campo" linhas={2} aoSalvar={(v) => void (v ? amb.salvar(item.id, { nome: v }) : undefined)} className="font-medium" />
           <div className="mt-1 flex flex-wrap items-center gap-1">
             <Estados c={c} />
           </div>
@@ -371,14 +371,14 @@ export default function Acoes({ amb, filtro, aoMudarFiltro }: { amb: Ambiente; f
           {lista.length === 0 ? (
             <Vazio>{filtrando ? "Nenhum item com essa busca neste filtro." : "Nenhum item neste filtro."}</Vazio>
           ) : largo ? (
-            <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-soft">
-              <table className="w-full min-w-[1440px] table-fixed text-left text-[13px]">
+            <div className="relative overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-soft">
+              <table className="w-full min-w-[1524px] table-fixed text-left text-[13px]">
                 <colgroup>
                   <col style={{ width: 52 }} />
-                  <col />
+                  <col style={{ width: 260 }} />
                   <col style={{ width: 84 }} />
                   <col style={{ width: 100 }} />
-                  <col style={{ width: 160 }} />
+                  <col style={{ width: 176 }} />
                   <col style={{ width: 132 }} />
                   <col style={{ width: 132 }} />
                   <col style={{ width: 240 }} />

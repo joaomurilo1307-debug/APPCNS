@@ -244,7 +244,9 @@ export function SeletorPessoa({
                   className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-gray-50 ${p.id === valor ? "bg-[#e6f7f6]" : ""}`}
                 >
                   <AvatarMini pessoa={p} tamanho={20} />
-                  <span className="truncate">{p.nome}</span>
+                  <span className="truncate" title={p.nome}>
+                    {p.nome}
+                  </span>
                 </button>
               </li>
             ))}
@@ -265,6 +267,7 @@ export function TextoEditavel({
   desabilitado,
   multilinha,
   obrigatorio,
+  semQuebra,
   estilo,
   linhas = 2,
   className,
@@ -277,6 +280,8 @@ export function TextoEditavel({
   multilinha?: boolean;
   /** campo que nao pode ficar vazio: se a pessoa apagar tudo, volta ao que era */
   obrigatorio?: boolean;
+  /** caixa de varias linhas que guarda um texto de uma linha so' (nome do item): Enter confirma e quebras viram espaco */
+  semQuebra?: boolean;
   /** "celula" = sem borda ate' receber o foco (tabela); "campo" = caixa com borda (gaveta, cartoes). Padrao: celula, e campo quando multilinha */
   estilo?: "celula" | "campo";
   linhas?: number;
@@ -306,17 +311,26 @@ export function TextoEditavel({
     else setV(valor ?? "");
   }
 
+  // somente consulta: texto corrido (quebra a linha, sem caixa nem seta), em vez de um campo desligado que corta o que nao cabe
+  if (desabilitado) {
+    return (
+      <span className={`block min-w-0 whitespace-pre-wrap break-words px-2 py-1 text-[13px] ${valor ? "text-gray-800" : "text-gray-300"} ${className ?? ""}`}>
+        <span className="sr-only">{rotulo}: </span>
+        {valor ? valor : "—"}
+      </span>
+    );
+  }
+
   const campo = (estilo ?? (multilinha ? "campo" : "celula")) === "campo";
   const comum = {
     value: v,
-    disabled: desabilitado,
     placeholder,
     "aria-label": rotulo,
     onFocus: () => {
       emFoco.current = true;
     },
     onBlur: confirmar,
-    className: `${campo ? entrada : entradaCelula} ${multilinha ? (campo ? "resize-y" : "resize-none") : ""} ${className ?? ""}`,
+    className: `${campo ? entrada : entradaCelula} ${multilinha ? (campo && !semQuebra ? "resize-y" : "resize-none") : ""} ${className ?? ""}`,
   };
 
   if (multilinha) {
@@ -324,10 +338,13 @@ export function TextoEditavel({
       <textarea
         rows={linhas}
         {...comum}
-        onChange={(e) => setV(e.target.value)}
+        onChange={(e) => setV(semQuebra ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             cancelar.current = true;
+            (e.target as HTMLTextAreaElement).blur();
+          } else if (semQuebra && e.key === "Enter") {
+            e.preventDefault();
             (e.target as HTMLTextAreaElement).blur();
           }
         }}
@@ -351,18 +368,26 @@ export function TextoEditavel({
 }
 
 export function DataEditavel({ valor, aoSalvar, rotulo, desabilitado, vencida, className }: { valor: string | null; aoSalvar: (v: string | null) => void; rotulo: string; desabilitado?: boolean; vencida?: boolean; className?: string }) {
+  // somente consulta: a data escrita (ou um traco), e nao um campo vazio "dd/mm/aaaa"
+  if (desabilitado) {
+    return (
+      <span className={`block px-2 py-1 text-[13px] tabular-nums ${valor ? (vencida ? "text-rose-700" : "text-gray-800") : "text-gray-300"}`}>
+        <span className="sr-only">{rotulo}: </span>
+        {valor ? dataBr(valor) : "—"}
+      </span>
+    );
+  }
   return (
     <input
       type="date"
       aria-label={rotulo}
-      disabled={desabilitado}
       value={valor ?? ""}
       onChange={(e) => {
         const v = e.target.value;
         if (v === "") aoSalvar(null);
         else if (dataIso(v)) aoSalvar(v);
       }}
-      className={`${entradaCelula} ${vencida ? "!text-rose-700" : ""} ${className ?? ""}`}
+      className={`${entradaCelula} ${valor ? "" : "!text-gray-300 focus:!text-gray-900"} ${vencida ? "!text-rose-700" : ""} ${className ?? ""}`}
     />
   );
 }
@@ -384,10 +409,19 @@ export function Selecao<T extends string>({
   desabilitado?: boolean;
   className?: string;
 }) {
+  // somente consulta: o valor escolhido como texto (sem seta de lista)
+  if (desabilitado) {
+    const atual = opcoes.find((o) => o.valor === valor);
+    return (
+      <span className={`block truncate px-2 py-1 text-[13px] ${atual ? "text-gray-800" : "text-gray-300"}`}>
+        <span className="sr-only">{rotulo}: </span>
+        {atual ? atual.rotulo : "—"}
+      </span>
+    );
+  }
   return (
     <select
       aria-label={rotulo}
-      disabled={desabilitado}
       value={valor ?? ""}
       onChange={(e) => aoMudar(e.target.value === "" ? null : (e.target.value as T))}
       className={`${entradaCelula} ${className ?? ""}`}

@@ -53,8 +53,10 @@ function Frase({ r }: { r: RegistroCarteira }) {
 export default function Hoje({ amb }: { amb: Ambiente }) {
   const { cont, ctx, hoje, carga, irParaAcoes, abrir } = amb;
 
+  // "em andamento" entre os ativos (o total geral de em andamento inclui itens ainda sem horizonte ou em duvida, que nao entram em "Ativos")
+  const ativosEmAndamento = ctx.filter((c) => c.ativo && (c.estado.etapa === "EM_ANDAMENTO" || c.estado.etapa === "EM_FINALIZACAO")).length;
   const kpis: Array<{ rotulo: string; valor: number; sub: string; filtro: FiltroId | null; alerta?: boolean }> = [
-    { rotulo: "Ativos", valor: cont.ativos, sub: `${cont.emAndamento} em andamento`, filtro: "todos" },
+    { rotulo: "Ativos", valor: cont.ativos, sub: `${ativosEmAndamento} em andamento`, filtro: "todos" },
     { rotulo: "Entregues", valor: cont.concluidos, sub: cont.total ? `${Math.round((100 * cont.concluidos) / cont.total)}% da carteira` : "—", filtro: null },
     { rotulo: "Stand by", valor: cont.standby, sub: "fora do foco", filtro: "standby" },
     { rotulo: "Atrasados", valor: cont.atrasados, sub: cont.atrasados ? "passaram do prazo" : "nenhum", filtro: "atrasados", alerta: cont.atrasados > 0 },

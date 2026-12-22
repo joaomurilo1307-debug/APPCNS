@@ -6,7 +6,7 @@ import { DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { compararItens, pontuacao, prioridadeSugerida, type Contexto } from "@/lib/carteira/regras";
 import { ROTULO_PRIORIDADE, type Prioridade } from "@/lib/carteira/tipos";
 import { alteracaoCriterio, type Ambiente, type Criterio } from "./ambiente";
-import { AreaSolta, CartaoArrastavel, useSensoresDeArrastar, useTravaDeClique } from "./dnd";
+import { ACESSIBILIDADE_ARRASTAR, AreaSolta, CartaoArrastavel, useSensoresDeArrastar, useTravaDeClique } from "./dnd";
 import { Chip, Segmentado, Selecao, Vazio, type TomChip } from "./ui";
 
 type Visao = "quadro" | "criterios" | "matriz";
@@ -44,8 +44,28 @@ function Quadro({ amb }: { amb: Ambiente }) {
     void amb.salvar(id, { prioridade: nova });
   }
 
+  // no celular arrastar nao e' confiavel: o cartao ganha uma lista "prioridade" (some a partir de md)
+  function seletorPrioridade(c: Contexto) {
+    if (!amb.editar) return undefined;
+    return (
+      <div className="mt-2 md:hidden" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+        <select
+          aria-label={`Mover o item ${c.item.numero} para a prioridade`}
+          value={c.item.prioridade ?? ""}
+          onChange={(e) => void amb.salvar(c.item.id, { prioridade: e.target.value === "" ? null : (e.target.value as Prioridade) })}
+          className="w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-[12px] text-gray-700"
+        >
+          <option value="">Sem prioridade</option>
+          <option value="ALTA">Alta · fazer primeiro</option>
+          <option value="MEDIA">Média · planejar</option>
+          <option value="BAIXA">Baixa · quando sobrar fôlego</option>
+        </select>
+      </div>
+    );
+  }
+
   return (
-    <DndContext sensors={sensores} onDragEnd={aoSoltar}>
+    <DndContext sensors={sensores} onDragEnd={aoSoltar} accessibility={ACESSIBILIDADE_ARRASTAR}>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {COLUNAS.map((col) => (
           <AreaSolta key={col.id} id={`P:${col.id}`} className="flex min-h-[200px] flex-col rounded-2xl border border-gray-200 bg-white shadow-soft">
@@ -59,7 +79,7 @@ function Quadro({ amb }: { amb: Ambiente }) {
             </header>
             <div className="flex flex-1 flex-col gap-3 p-3">
               {colunas[col.id].map((c) => (
-                <CartaoArrastavel key={c.item.id} c={c} pessoas={amb.pessoas} aoAbrir={() => (trava.travada() ? undefined : amb.abrir(c.item.id))} arrastavel={amb.editar} />
+                <CartaoArrastavel key={c.item.id} c={c} pessoas={amb.pessoas} aoAbrir={() => (trava.travada() ? undefined : amb.abrir(c.item.id))} arrastavel={amb.editar} rodape={seletorPrioridade(c)} />
               ))}
               {colunas[col.id].length === 0 ? <Vazio>{amb.editar ? "Solte aqui um item." : "Nenhum item."}</Vazio> : null}
             </div>
@@ -103,7 +123,7 @@ function Criterios({ amb }: { amb: Ambiente }) {
           Só os sem critérios
         </label>
       </div>
-      <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-soft">
+      <div className="relative overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-soft">
         <table className="w-full min-w-[860px] text-left text-[13px]">
           <thead className="border-b border-gray-100 bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
             <tr>
@@ -197,10 +217,11 @@ function Matriz({ amb }: { amb: Ambiente }) {
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-soft">
+        {com.length === 0 ? <p className="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-[12.5px] text-gray-600">Nenhum item tem impacto e esforço preenchidos ainda. Dê as notas na visão Critérios e os itens aparecem aqui.</p> : null}
         <div className="grid grid-cols-[auto_repeat(5,minmax(0,1fr))] gap-1.5">
           {linhas.map((imp) => (
             <div key={imp} className="contents">
-              <div className="flex w-12 items-center justify-end pr-1 text-right text-[11px] leading-tight text-gray-500">{imp === 5 ? "Impacto 5" : imp === 1 ? "Impacto 1" : imp}</div>
+              <div className="flex w-[68px] items-center justify-end whitespace-nowrap pr-1 text-right text-[11px] leading-tight text-gray-500">{imp === 5 ? "Impacto 5" : imp === 1 ? "Impacto 1" : imp}</div>
               {colunas.map((esf) => {
                 const itens = com.filter((c) => c.item.impacto === imp && c.item.esforco === esf);
                 return (

@@ -9,13 +9,13 @@ import { ROTULO_STATUS_PROJETO } from "@/lib/carteira/tipos";
 import ProgressBar from "@/components/ProgressBar";
 import SeloSaude from "@/components/projetos/SeloSaude";
 import type { Ambiente } from "./ambiente";
-import { AvatarMini, botao, botaoPrimario, Chip, COR_HORIZONTE, Secao, Vazio, tempoRelativo } from "./ui";
+import { AvatarMini, botao, botaoPrimario, Chip, COR_HORIZONTE, Secao, tempoRelativo, useLargo, Vazio } from "./ui";
 
 function Indicador({ rotulo, valor, alerta }: { rotulo: string; valor: number; alerta?: boolean }) {
   return (
-    <div className="rounded-lg bg-gray-50 px-2.5 py-1.5 text-center">
+    <div className="min-w-0 rounded-lg bg-gray-50 px-1.5 py-1.5 text-center">
       <div className={`text-[15px] font-semibold tabular-nums ${alerta && valor > 0 ? "text-rose-700" : "text-gray-900"}`}>{valor}</div>
-      <div className="text-[10.5px] uppercase tracking-wide text-gray-500">{rotulo}</div>
+      <div className="truncate text-[11px] text-gray-500">{rotulo}</div>
     </div>
   );
 }
@@ -82,10 +82,46 @@ function CartaoLigado({ c, amb }: { c: Contexto; amb: Ambiente }) {
   );
 }
 
-function LinhaParaLevar({ c, amb }: { c: Contexto; amb: Ambiente }) {
+function LinhaParaLevar({ c, amb, largo }: { c: Contexto; amb: Ambiente; largo: boolean }) {
   const { item } = c;
   const resp = item.responsavelId ? amb.pessoas.get(item.responsavelId) : undefined;
   const prazo = prazoEfetivo(item, c.projeto);
+  if (!largo) {
+    // celular: nome inteiro na primeira linha, depois quem e quando, depois os botoes (lado a lado, grandes o bastante para o dedo)
+    return (
+      <li className="py-3">
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 w-8 shrink-0 text-[12px] font-semibold tabular-nums text-gray-400">#{item.numero}</span>
+          <button type="button" onClick={() => amb.abrir(item.id)} className="min-w-0 flex-1 text-left">
+            <span className="block text-[13.5px] font-medium leading-snug text-gray-900">{item.nome}</span>
+            <span className="mt-0.5 block text-[12px] text-gray-500">{item.proximoPasso ? `Próximo passo: ${item.proximoPasso}` : "Sem próximo passo definido"}</span>
+          </button>
+          {item.horizonte ? (
+            <span className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: COR_HORIZONTE[item.horizonte].hex }}>
+              {item.horizonte}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-3 pl-10 text-[12.5px] text-gray-600">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <AvatarMini pessoa={resp} tamanho={20} />
+            <span className="truncate">{resp ? resp.nome : "Sem responsável"}</span>
+          </span>
+          <span className="shrink-0 tabular-nums">{prazo ? dataBr(prazo) : "sem prazo"}</span>
+        </div>
+        {amb.editar ? (
+          <div className="mt-2.5 flex gap-2 pl-10">
+            <button type="button" className={`${botaoPrimario} flex-1`} onClick={() => amb.virarProjeto(item.id)}>
+              Levar ao app
+            </button>
+            <button type="button" className={`${botao} flex-1`} onClick={() => amb.vincularProjeto(item.id)}>
+              Já existe no app
+            </button>
+          </div>
+        ) : null}
+      </li>
+    );
+  }
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <span className="w-9 text-[12px] font-semibold tabular-nums text-gray-400">#{item.numero}</span>
@@ -118,6 +154,7 @@ function LinhaParaLevar({ c, amb }: { c: Contexto; amb: Ambiente }) {
 }
 
 export default function ProjetosNoApp({ amb }: { amb: Ambiente }) {
+  const largo = useLargo(768);
   const paraLevar = useMemo(() => {
     const f = FILTROS.find((x) => x.id === "levar");
     return f ? amb.ctx.filter(f.testa).sort((a, b) => compararItens(a.item, b.item)) : [];
@@ -142,7 +179,7 @@ export default function ProjetosNoApp({ amb }: { amb: Ambiente }) {
         ) : (
           <ul className="divide-y divide-gray-100">
             {paraLevar.map((c) => (
-              <LinhaParaLevar key={c.item.id} c={c} amb={amb} />
+              <LinhaParaLevar key={c.item.id} c={c} amb={amb} largo={largo} />
             ))}
           </ul>
         )}

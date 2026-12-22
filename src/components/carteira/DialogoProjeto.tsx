@@ -319,13 +319,15 @@ function Vincular({ amb, item, aoFechar }: { amb: Ambiente; item: ItemCarteira; 
 export default function DialogoProjeto({ amb, modo, itemId, aoFechar }: { amb: Ambiente; modo: Modo; itemId: string; aoFechar: () => void }) {
   const [aba, setAba] = useState<Modo>(modo);
   const item = amb.carga.itens.find((i) => i.id === itemId);
+  // so' avisa "ja esta ligado" se ja estava ligado ao abrir: depois de criar o projeto aqui, o item passa a ter projeto e a mensagem de sucesso precisa continuar na tela
+  const [ligadoAoAbrir] = useState(() => !!amb.carga.itens.find((i) => i.id === itemId)?.projectId);
   useEffect(() => {
     if (!item) aoFechar();
   }, [item, aoFechar]);
   if (!item) return null;
   return (
     <Dialogo titulo={`Levar ao app · #${item.numero} ${item.nome.length > 40 ? `${item.nome.slice(0, 40)}…` : item.nome}`} aoFechar={aoFechar} largura="max-w-2xl">
-      {item.projectId ? (
+      {ligadoAoAbrir ? (
         <Vazio>Este item já está ligado a um projeto. Desligue-o antes (na gaveta do item) para escolher outro.</Vazio>
       ) : (
         <>

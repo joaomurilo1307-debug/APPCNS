@@ -186,31 +186,34 @@ export default function CarteiraView() {
           {aba === "prioridades" ? <Prioridades amb={amb} /> : null}
           {aba === "acoes" ? <Acoes amb={amb} filtro={filtro} aoMudarFiltro={setFiltro} /> : null}
           {aba === "projetos" ? <ProjetosNoApp amb={amb} /> : null}
-          {abertoId ? <GavetaItem amb={amb} id={abertoId} aoFechar={() => setAbertoId(null)} /> : null}
-          {dialogo?.tipo === "novo" ? (
-            <NovoItem
-              amb={amb}
-              aoFechar={() => setDialogo(null)}
-              aoCriar={(id) => {
-                setDialogo(null);
-                void recarregar().then(() => setAbertoId(id));
-              }}
-            />
-          ) : null}
-          {dialogo?.tipo === "projeto" ? <DialogoProjeto amb={amb} modo={dialogo.modo} itemId={dialogo.id} aoFechar={() => setDialogo(null)} /> : null}
-          {dialogo?.tipo === "importar" ? <Importar amb={amb} aoFechar={() => setDialogo(null)} /> : null}
-          {dialogo?.tipo === "padroes" ? <Padroes amb={amb} aoFechar={() => setDialogo(null)} /> : null}
         </>
       ) : null}
 
-      {aviso ? (
-        <div
-          role="status"
-          className={`fixed bottom-4 left-1/2 z-[70] max-w-[92vw] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm shadow-elevated ${aviso.tom === "erro" ? "bg-rose-700 text-white" : "bg-gray-900 text-white"}`}
-        >
-          {aviso.texto}
-        </div>
-      ) : null}
+      {/* Gaveta, dialogos e aviso ficam num "contents": o space-y-5 deste container poe 20 px de margem em cada filho direto, e isso deslocaria o fundo escuro e a gaveta 20 px para baixo */}
+      <div className="contents">
+        {amb && abertoId ? <GavetaItem amb={amb} id={abertoId} aoFechar={() => setAbertoId(null)} /> : null}
+        {amb && dialogo?.tipo === "novo" ? (
+          <NovoItem
+            amb={amb}
+            aoFechar={() => setDialogo(null)}
+            aoCriar={(id) => {
+              setDialogo(null);
+              void recarregar().then(() => setAbertoId(id));
+            }}
+          />
+        ) : null}
+        {amb && dialogo?.tipo === "projeto" ? <DialogoProjeto amb={amb} modo={dialogo.modo} itemId={dialogo.id} aoFechar={() => setDialogo(null)} /> : null}
+        {amb && dialogo?.tipo === "importar" ? <Importar amb={amb} aoFechar={() => setDialogo(null)} /> : null}
+        {amb && dialogo?.tipo === "padroes" ? <Padroes amb={amb} aoFechar={() => setDialogo(null)} /> : null}
+        {aviso ? (
+          <div
+            role="status"
+            className={`fixed bottom-4 left-1/2 z-[70] max-w-[92vw] -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm shadow-elevated ${aviso.tom === "erro" ? "bg-rose-700 text-white" : "bg-gray-900 text-white"}`}
+          >
+            {aviso.texto}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
