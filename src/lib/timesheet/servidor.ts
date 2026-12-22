@@ -5,7 +5,7 @@
 import type { prisma as prismaReal } from "@/lib/prisma";
 import { folhaDeCentavos, folhaEmCentavos, type Componentes } from "@/lib/custoPessoal/componentes";
 import { chavePessoa } from "@/lib/pjs/mesclar";
-import { chaveContrato, ligarChaves, montarPlanos, ratearLinhas, religarPlanos, STATUS_QUE_RATEIA, type HoraTs, type LinhaRateada, type StatusTs } from "./rateio";
+import { chaveContrato, ligarChaves, montarPlanos, ratearLinhas, religarPlanos, STATUS_QUE_RATEIA, type HoraTs, type LinhaRateada, type PlanoRateio, type StatusTs } from "./rateio";
 
 /** Uma linha da folha CLT (pessoa x centro x mes), como as telas a leem. */
 export type LinhaClt = Componentes & {
@@ -33,7 +33,8 @@ export type InfoRateio = {
   erro?: string;
 };
 
-export type CustoRateado = { clt: LinhaRateada<LinhaClt>[]; pj: LinhaRateada<LinhaPj>[]; info: InfoRateio };
+/** `planos` (chave "aaaa-mm|pessoa"): as horas que geraram a divisao de cada pessoa, so' para a conferencia mostrar horas e percentuais (ausente sem timesheet ou com erro). */
+export type CustoRateado = { clt: LinhaRateada<LinhaClt>[]; pj: LinhaRateada<LinhaPj>[]; info: InfoRateio; planos?: Map<string, PlanoRateio> };
 
 // O rateio divide em centavos inteiros (a soma dos centros e' a mesma de antes, ao centavo): na folha, cada componente e o salario base; o total sai dos componentes.
 const pesoClt = (l: LinhaClt) => l.total + l.proLabore;
@@ -132,7 +133,7 @@ export async function custoRateado(db: typeof prismaReal, jaCarregadas?: { clt: 
       homonimos: homonimos.size,
       contratosSemCentro: Array.from(semCentro.values()).sort((a, b) => b.min - a.min).slice(0, 60).map((c) => ({ nome: c.nome, horas: Math.round(c.min / 60) })),
     };
-    return { clt: rClt.linhas, pj: rPj.linhas, info };
+    return { clt: rClt.linhas, pj: rPj.linhas, info, planos };
   } catch (e) {
     console.error("[timesheet] rateio falhou; o custo segue sem rateio:", e instanceof Error ? e.message : e);
     return semRateio(infoVazia(false, e instanceof Error ? e.message : "erro"));

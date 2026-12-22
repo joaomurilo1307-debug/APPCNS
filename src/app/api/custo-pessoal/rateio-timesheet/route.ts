@@ -7,6 +7,7 @@ import { grupoDoCentro, nomeDoCentro } from "@/lib/custoPessoal/escopo";
 import { nomesDosCentros } from "@/lib/contratos/aoVivoServidor";
 import { carregarLinhasSemRateio, custoRateado } from "@/lib/timesheet/servidor";
 import { conferirRateioTimesheet } from "@/lib/timesheet/conferencia";
+import { horasPorMes, juntarHoras, quemMovimentou } from "@/lib/timesheet/horas";
 
 // Aba "Rateio timesheet" do custo de pessoal (CONFERENCIA, so' leitura): quanto custo o timesheet aprovado dividiu em cada mes, o que cada centro enviou e recebeu, e se
 // o total de antes e de depois e' o mesmo (tem que ser, ao centavo). So' contagens e valores: nenhum nome de pessoa sai daqui (a lista pessoa a pessoa fica em ./pessoas,
@@ -18,7 +19,10 @@ export async function GET() {
 
   const original = await carregarLinhasSemRateio(prisma);
   const rateado = await custoRateado(prisma, original);
-  const conf = conferirRateioTimesheet(original, rateado, false);
+  // a lista pessoa a pessoa so' serve aqui para somar as horas e contar quem enviou e recebeu (contagens e horas): nenhum nome sai desta rota
+  const conf = conferirRateioTimesheet(original, rateado, true);
+  const comHoras = juntarHoras(conf.pessoas, rateado.planos ?? new Map());
+  const quem = quemMovimentou(comHoras);
 
   const [fechados, ultima] = await Promise.all([
     prisma.custoPessoalFechamento.findMany({ select: { mes: true } }),
@@ -31,7 +35,8 @@ export async function GET() {
     {
       ativo: info.ativo,
       meses: conf.meses,
-      movimentos: conf.movimentos.map((m) => ({ ...m, nome: nomeDoCentro(m.codccu, nomes.get(m.codccu)), grupo: grupoDoCentro(m.codccu) })),
+      horas: horasPorMes(comHoras),
+      movimentos: conf.movimentos.map((m) => ({ ...m, nome: nomeDoCentro(m.codccu, nomes.get(m.codccu)), grupo: grupoDoCentro(m.codccu), ...(quem.get(`${m.mes}|${m.codccu}`) ?? {}) })),
       info: {
         pessoasRateadas: info.pessoasRateadas,
         semLigacao: info.semLigacao.length,
