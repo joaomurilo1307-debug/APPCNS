@@ -108,6 +108,8 @@ type Titulo = {
   revisadoEm: string | null;
   revisadoObs: string | null;
   numOcpCorrigido: string | null;
+  codFpg?: string | null; // forma de pagamento na Senior (18 boleto, 19 PIX...)
+  formaPagamento?: string | null;
   cartaoCredito?: boolean;
   // Só vem nos títulos que já foram "jogados pra próxima programação".
   adiamento?: AdiamentoDoTitulo;
@@ -138,6 +140,11 @@ type AdiamentoHistorico = {
   vencimentoAtual: string | null;
 };
 
+/** Descrição da forma de pagamento da Senior; sem descrição no catálogo, mostra o código. */
+function nomeFormaPagamento(t: Pick<Titulo, "codFpg" | "formaPagamento">) {
+  return t.codFpg ? t.formaPagamento ?? `Forma ${t.codFpg}` : "";
+}
+
 type FiltrosColuna = {
   titulo: string;
   tipo: string;
@@ -150,7 +157,10 @@ type FiltrosColuna = {
   valorAberto: string;
   situacao: "" | "pago" | "aberto";
   oc: "" | "com" | "sem" | "sem-investigar" | "justificada" | "exata" | "parcela";
+  formaPagamento: string; // codigo da Senior ou SEM_FORMA_PAGAMENTO
 };
+
+const SEM_FORMA_PAGAMENTO = "sem-forma";
 
 const FILTROS_COLUNA_VAZIOS: FiltrosColuna = {
   titulo: "",
@@ -164,6 +174,7 @@ const FILTROS_COLUNA_VAZIOS: FiltrosColuna = {
   valorAberto: "",
   situacao: "",
   oc: "",
+  formaPagamento: "",
 };
 
 // yyyy-mm-dd (valor de <input type="date">) comparado com um ISO -- ambos
@@ -669,6 +680,7 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
       "Centro de custo": t.ccuNome || "",
       "Vencto programado": formatData(t.vencimentoProgramado),
       "Pago em": t.dataPagamento ? formatData(t.dataPagamento) : "",
+      "Forma de pagamento": nomeFormaPagamento(t),
       "Valor original": t.valorOriginal,
       "Valor em aberto": t.valorAberto,
       "Situação": t.pago ? "Pago" : "Não pago",
@@ -677,7 +689,7 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
     ws["!cols"] = [
       { wch: 14 }, { wch: 22 }, { wch: 40 }, { wch: 20 }, { wch: 20 }, { wch: 16 },
       { wch: 8 }, { wch: 12 }, { wch: 38 }, { wch: 22 }, { wch: 14 }, { wch: 14 },
-      { wch: 16 }, { wch: 16 }, { wch: 12 },
+      { wch: 24 }, { wch: 16 }, { wch: 16 }, { wch: 12 },
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Programação de Pagamento");
@@ -823,6 +835,15 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
     return naProximaProgramacao(t) ? t.adiamento!.programacaoOrigem ?? t.vencimentoProgramado : t.vencimentoProgramado;
   }
 
+  // Opções do filtro: só as formas que aparecem nos títulos carregados.
+  const formasPagamento = useMemo(() => {
+    const formas = new Map<string, string>();
+    for (const t of titulos) {
+      if (t.codFpg && !formas.has(t.codFpg)) formas.set(t.codFpg, nomeFormaPagamento(t));
+    }
+    return [...formas.entries()].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+  }, [titulos]);
+
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return titulos
@@ -864,6 +885,7 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
         if (mostrarColunaPagamento && !dataIgual(t.dataPagamento, f.pagamento)) return false;
         if (!valorContem(t.valorOriginal, f.valorOriginal)) return false;
         if (!valorContem(t.valorAberto, f.valorAberto)) return false;
+        if (f.formaPagamento && (t.codFpg || SEM_FORMA_PAGAMENTO) !== f.formaPagamento) return false;
         if (f.situacao === "pago" && !t.pago) return false;
         if (f.situacao === "aberto" && t.pago) return false;
         if (f.oc === "com" && !t.ocRelacionada) return false;
@@ -1090,6 +1112,20 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
             <input type="checkbox" checked={somenteComOC} onChange={(e) => setSomenteComOC(e.target.checked)} />
             só com OC vinculada
           </label>
+          <select
+            aria-label="Filtrar forma de pagamento"
+            value={filtrosColuna.formaPagamento}
+            onChange={(e) => atualizarFiltroColuna("formaPagamento", e.target.value)}
+            className="max-w-[220px] rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm focus:border-brand focus:outline-none"
+          >
+            <option value="">Forma de pagamento: todas</option>
+            {formasPagamento.map(([codigo, descricao]) => (
+              <option key={codigo} value={codigo}>
+                {codigo} — {descricao}
+              </option>
+            ))}
+            <option value={SEM_FORMA_PAGAMENTO}>Sem forma informada</option>
+          </select>
           <input
             type="text"
             placeholder="Buscar título, fornecedor ou nº da OC..."
@@ -1225,6 +1261,7 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
               <th className="px-1.5 py-2 font-medium">Centro de custo</th>
               <th className="px-1.5 py-2 font-medium">Vencto programado</th>
               {mostrarColunaPagamento && <th className="px-1.5 py-2 font-medium">Pago em</th>}
+              <th className="px-1.5 py-2 font-medium">Forma de pagamento</th>
               <th className="px-1.5 py-2 text-right font-medium">Valor original</th>
               <th className="px-1.5 py-2 text-right font-medium">Valor em aberto</th>
               <th className="px-1.5 py-2 font-medium">Situação</th>
@@ -1318,6 +1355,7 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
                   />
                 </th>
               )}
+              <th className="px-1.5 py-2" />
               <th className="px-1.5 py-2">
                 <input
                   aria-label="Filtrar valor original"
@@ -1542,6 +1580,9 @@ Precisa ser do mesmo fornecedor.`, t.ocRelacionada?.numOcp ?? "");
                 {mostrarColunaPagamento && (
                   <td className="px-1.5 py-1.5 tabular-nums text-gray-500">{formatData(t.dataPagamento)}</td>
                 )}
+                <td className="max-w-[120px] px-1.5 py-1.5 text-gray-500" title={t.codFpg ? `Forma ${t.codFpg} na Senior` : "Sem forma informada na Senior"}>
+                  {nomeFormaPagamento(t) || "—"}
+                </td>
                 <td className="px-1.5 py-1.5 text-right tabular-nums">{formatMoeda(t.valorOriginal)}</td>
                 <td className="px-1.5 py-1.5 text-right font-medium tabular-nums">{formatMoeda(t.valorAberto)}</td>
                 <td className="px-1.5 py-1.5">

@@ -87,6 +87,7 @@ export async function POST(req: Request) {
     "Revisado por": t.revisadoPorNome || "",
     "Centro de custo": t.ccuNome || "",
     "Vencto programado": formatData(t.vencimentoProgramado),
+    "Forma de pagamento": t.codFpg ? catalogoFormas.get(t.codFpg) ?? `Forma ${t.codFpg}` : "",
     "Valor original": t.valorOriginal,
     "Valor em aberto": t.valorAberto,
     "Situação": t.pago ? "Pago" : "Não pago",
@@ -94,7 +95,7 @@ export async function POST(req: Request) {
   }));
   linhas.push({
     "Título": "TOTAL",
-    "Fornecedor": "", "Status revisão": "", "Revisado por": "", "Centro de custo": "", "Vencto programado": "",
+    "Fornecedor": "", "Status revisão": "", "Revisado por": "", "Centro de custo": "", "Vencto programado": "", "Forma de pagamento": "",
     "Valor original": titulos.reduce((s, t) => s + t.valorOriginal, 0),
     "Valor em aberto": titulos.reduce((s, t) => s + t.valorAberto, 0),
     "Situação": `${titulos.length} título(s)`,
@@ -103,7 +104,7 @@ export async function POST(req: Request) {
   const ws = XLSX.utils.json_to_sheet(linhas);
   ws["!cols"] = [
     { wch: 14 }, { wch: 38 }, { wch: 20 }, { wch: 20 }, { wch: 22 },
-    { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 14 },
+    { wch: 16 }, { wch: 24 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 14 },
   ];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Selecionados p_ pagamento");
